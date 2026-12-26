@@ -1,7 +1,7 @@
 // Draw distance (TOTK_DRAW_DISTANCE = off, subtle, balanced or extended, read at start): trees, rocks, ruins and other
 // scenery that never moves appears further away, and keeps its middle level of detail for longer.
 //
-// romfs.c serves two files of the game with numbers changed where they stand (draw_distance_overlay):
+// rom_made.c serves two files of the game with numbers changed where they stand (draw_distance):
 //  - RSDB/ActorInfo.Product.<version>.rstbl.byml.zs, a record per actor. DisplayRadius, how far away an actor is shown,
 //    is multiplied and ends at 1000 m. LoadRadius, how far away it is loaded, becomes at least 20 m more, to 1050 m,
 //    and never less than it was.
@@ -18,7 +18,7 @@
 #include "cfg.h"
 #include "gamefile.h"
 #include "host.h"
-#include "restbl.h"
+#include "sarc.h"
 
 enum { BY_FLOAT = 0xd2 };
 
@@ -143,7 +143,7 @@ static void lod_member(const char *name, const uint8_t *data, size_t size, void 
 int draw_distance_patch_lod_pack(void *data, size_t n, int preset) {
     if (preset < 1 || preset >= PRESETS) return 0;
     Lod l = {data, presets[preset].middle, 0};
-    return restbl_sarc_each(data, n, lod_member, &l) ? l.changed : -1;
+    return sarc_each(data, n, lod_member, &l) ? l.changed : -1;
 }
 
 // ---- the files

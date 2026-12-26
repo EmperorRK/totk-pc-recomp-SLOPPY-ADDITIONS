@@ -55,7 +55,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
 - SDK boundary at the `nn::*` function level, matching MacNativeGames. Only `audren:u` and `sm:` are real IPC services (`ipc.c`). The console's own services are in `runtime/sys_*.c` (applet, account, time, language and fonts, amiibo reader), the sound renderer in `runtime/snd_*.c`; `tests/services_test.py` runs them without the game.
 - Window, keyboard and mouse: Win32 (`gfx_window_win.c`, `input_win.c`), on Linux SDL3 (`gfx_window_sdl.c`, `input_sdl.c`). Gamepad and audio output: SDL3. Voice: libopus (BSD). Movies: the SDK's `movie::Decoder` is replaced by a host VP9 decoder over libvpx (BSD, static; `runtime/movie.c`), because FFmpeg from MSYS2 is a GPL build.
 - zstd: most RomFS files of 1.4.3 are zstd frames. The patch set `zstd` sends the game's two decoder entry points to
-  libzstd on the host (`ov_zstd.c`, `TOTK_ZSTD_NATIVE`); the lifted decoder took almost three times as long.
+  libzstd on the host (`guest_zstd.c`, `TOTK_ZSTD_NATIVE`); the lifted decoder took almost three times as long.
 - Settings and menu: every key with its default is in one table (`cfg_table.c`), read from `totk.ini` and `TOTK_*`
   variables and written back when the in-game menu changes it. The menu and the performance overlay are Dear ImGui,
   drawn into the swapchain image (`runtime/ui/`); their text is in `ui_text.c` (English, Russian, Brazilian Portuguese,
@@ -125,12 +125,12 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   (MacNativeGames' sites); `resolution.c` sets them from `output_res` and `render_scale`; `heap_growth.c` grows the
   game's heaps and the application pool to match, through the game's own heap table (`heap_table.c`). When the window is larger than the output, `vk_fsr.c` runs AMD FSR 1 (EASU,
   RCAS) on the present. An `output_res` that is not 16:9 (more than 1% off, `res_is_16x9`) also switches on the
-  `aspect` patch set, which hands the output's ratio to the camera, and `romfs.c` `overlay_init` loads the
+  `aspect` patch set, which hands the output's ratio to the camera, and `rom_patches.c` `rom_patches_load` loads the
   `romfs-patches-<w>x<h>` overlay for it when it exists (`tools/make_romfs_patches.py --aspect`, laid out by
   `tools/ultrawide_layout.py`; `installer/core/shapes.py` builds one folder per needed display/output shape). A wider layout moves the HUD to the
   screen's corners (`hud_width = 21:9` or `16:9` keeps it in the middle of the screen instead, from the `-hud21x9` or
   `-hud16x9` variant of the folder), a narrower one to its top and bottom edges. Shapes generates a capped variant
-  only when selected, alongside the full layout and selected button prompts. `romfs.c` `shaped_name` checks the exact
+  only when selected, alongside the full layout and selected button prompts. `rom_folders.c` `rom_shaped` checks the exact
   size then its canonical shape; a missing cap falls back to full, while the menu still offers preparation for the cap.
   Without any matching layout the output falls back to 16:9. The `aspect` setting (`fit`, the default; `stretch`) decides what the present does
   when the window's shape differs from the output's: `fit` letterboxes, where a 16:9 game in a wider window used to be

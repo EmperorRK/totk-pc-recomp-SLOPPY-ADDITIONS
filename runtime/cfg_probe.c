@@ -489,7 +489,7 @@ static void probe_prompts(void) {
     }
 }
 
-// ---- screens of other shapes and their folders (romfs.c shaped_name, romfs_folders_missing)
+// ---- screens of other shapes and their folders (rom_folders.c rom_shaped, romfs_folders_missing)
 
 static void shaped_folder(const char *name, int there) {
     char path[1300];

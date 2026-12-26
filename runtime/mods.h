@@ -7,7 +7,7 @@
 //   <mod>/romfslite, <mod>/RomfsLiteEX (TKMM; the setup joins the parts of the second, installer/romfslite.py)
 //
 // The list is read once at start and is in the order of the menu, the top mod first: where two mods change the same
-// thing, the higher one wins. That holds for files (romfs.c), for bytes of main's data (mods_exefs.c) and for code
+// thing, the higher one wins. That holds for files (rom_mods.c), for bytes of main's data (mods_exefs.c) and for code
 // (patches.c rt_patch_picks); mods_conflict_at tells who won over whom. The player's choices are kept in totk.ini
 // [mods], as names with '|' between them: TOTK_MODS_ORDER, TOTK_MODS_DISABLED and TOTK_MODS_NO_CODE.
 //
@@ -28,7 +28,7 @@ enum {                             // ModPatch.code. They switch at once; files 
     MOD_PATCH_AUTO_HOOD,           // the hood goes up in rain, snow and cold
     MOD_PATCH_IDLE_POSES,          // a pose now and then while he is left alone
 };
-enum { MOD_PATCHES_MAX = 30 };     // for one mod: romfs.c MOD_PRIO has this many places between two mods
+enum { MOD_PATCHES_MAX = 30 };     // for one mod
 typedef struct {
     char id[64], label[128];       // its folder in mod-patches/, and its name in the menu
     char desc[512];                // for the menu; "" shows the general text
@@ -38,7 +38,7 @@ typedef struct {
     int state, start_state;        // MOD_PATCH_*, now and at the start
     int want, default_off;         // the player's switch, which a stale patch keeps, and what it is by default
     int cel_off, idle;             // only for a game started without cel shading; idle: it was started with it
-    uint32_t served, lost;         // romfs.c: its files in use, and those another patch of the mod has instead
+    uint32_t served, lost;         // rom_mods.c: its files in use, and those another patch of the mod has instead
 } ModPatch;
 
 // ---- a mod
@@ -85,7 +85,7 @@ typedef struct {
     ModPatch *patches;             // the lowest first
     int patch_count;
 
-    // its files (romfs.c)
+    // its files (rom_mods.c)
     uint32_t replaced, added;      // in use: in place of one of the game's, or new
     uint32_t overridden;           // not in use: a higher mod has the same file
     uint32_t merged;               // of an archive: shared with another one, used as the merge of both

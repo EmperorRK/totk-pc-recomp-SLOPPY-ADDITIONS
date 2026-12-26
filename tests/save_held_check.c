@@ -1,4 +1,4 @@
-// The production save commits (runtime/fs_host.c) on a private made-up profile, with files held open the way other
+// The save store (runtime/save_store.c, with dirtree.c and save_backup.c) on a private made-up profile, with files held open the way other
 // programs hold them, and with the process ended at any change on the disk. One process is one run of the game.
 #define _GNU_SOURCE
 #include <assert.h>
@@ -23,7 +23,12 @@ static int counted(int result) { return step(), result; }
 #define plat_fs_rmdir(a) (step(), counted(plat_fs_rmdir(a)))
 #define plat_fs_mkdir(a) (step(), counted(plat_fs_mkdir(a)))
 #define plat_fs_link(a, b) (step(), counted(plat_fs_link(a, b)))
-#include "save_startup.c"
+#include "save_store.c"
+
+#include "dirtree.c"
+#define WAIT_MS BACKUP_WAIT_MS   // it has its own
+#include "save_backup.c"
+#undef WAIT_MS
 
 void rt_log(const char *fmt, ...) {
     va_list ap;
@@ -33,22 +38,22 @@ void rt_fatal(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt), printf("FATAL "), vprintf(fmt, ap), puts(""), va_end(ap), exit(76);
 }
-const RtConfig *rt_config(void) { abort(); }
-const int rt_game_version = 121;
 int cfg_int(const char *name) { return (void)name, 3; }   // the backups to keep
 const char *cfg_get(const char *name) { return (void)name, "3"; }
-void account_uid(uint64_t uid[2]) { uid[0] = 1; uid[1] = 2; }
+
+static SaveStore store;
+#define join tree_join
 
 static void game_saves(int n) {   // the two files of slot_00 are written, the one of slot_01 only at the first save
     static const char *const file[] = {"slot_00/a", "slot_00/b", "slot_01/keep"};
     for (int i = 0; i < (n == 1 ? 3 : 2); i++) {
-        char *p = join(work_root, file[i]), *dir = strdup(p);
-        *strrchr(dir, '/') = 0, make_dirs(dir);
+        char *p = join(save_store_work(&store), file[i]), *dir = strdup(p);
+        *strrchr(dir, '/') = 0, tree_make(dir);
         assert(plat_file_write(p, &n, sizeof n));
         free(p), free(dir);
     }
-    save_dirty = 1;
-    assert(!save_commit_locked());
+    assert(save_store_commit(&store).result == SAVE_NEW);
+    save_store_settle(&store);
 }
 
 // A program that reads the file and lets nobody rename or delete it meanwhile.
@@ -74,7 +79,7 @@ static void let_go(Held h) {
 }
 
 static int number(const char *name) {   // what the game loads
-    char *p = join(work_root, name);
+    char *p = join(save_store_work(&store), name);
     uint64_t n = 0;
     int *v = (int *)plat_file_read(p, &n), got = v && n == sizeof *v ? *v : -1;
     return free(p), free(v), got;
@@ -87,10 +92,9 @@ static int number(const char *name) {   // what the game loads
 int main(int argc, char **argv) {
     assert(argc >= 3);
     int k = argc > 3 ? atoi(argv[3]) : 0, load = !strcmp(argv[2], "load");
-    fs_host_set_profile(argv[1]);
     if (load) kill_at = k, changes = 0;
-    storage_init(NULL);
-    work_create();
+    save_store_open(&store, argv[1], "00000000000000010000000000000002", "1.2.1");
+    save_store_make_work(&store);
     if (load) {
         kill_at = 0;
         printf("loaded %d %d %d\n", number("slot_00/a"), number("slot_00/b"), number("slot_01/keep"));
@@ -99,10 +103,10 @@ int main(int argc, char **argv) {
     int save = !strcmp(argv[2], "save"), commit = !strcmp(argv[2], "commit");
     game_saves(1);
     Held h = {0};
-    if (save || commit) h = hold(save_root);
+    if (save || commit) h = hold(save_store_committed(&store));
     game_saves(2);
     if (commit) {
-        Held waiting = hold(newest_save());
+        Held waiting = hold(save_store_newest(&store));
         let_go(h), h = waiting;
     }
     game_saves(3);

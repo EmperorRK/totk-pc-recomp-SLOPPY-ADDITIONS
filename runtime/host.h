@@ -315,18 +315,18 @@ void movie_tick(Cpu *c);                                   // at every present, 
                                                            // decoded movie frames over when due, signals their events
 // ---- camera speed (camera_speed.c): TOTK_STICK_SENS
 float cam_speed_wanted(void);                              // the factor TOTK_STICK_SENS asks for, 0.1 to 3
-float cam_speed_applied(void);                             // the factor in effect: 1 until romfs.c serves the pack
+float cam_speed_applied(void);                             // the factor in effect: 1 until rom_made.c serves the pack
 int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
                                                            // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
                                                            // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
-void cam_pack_served(void);                                // romfs.c serves the multiplied pack
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // restbl.c: where an
+void cam_pack_served(void);                                // rom_made.c serves the multiplied pack
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // sarc.c: where an
                                                            // unpacked SARC archive holds a member; 0 when it does not
-// The sound-link table with the sound mutes of the settings applied (sound_mutes.c); romfs.c serves it at start.
+// The sound-link table with the sound mutes of the settings applied (sound_mutes.c); rom_made.c serves it at start.
 int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 // Dream Home shop stock in the served actor pack.
 int house_shop_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-// The effect-link table with the item sparkle hidden (sound_mutes.c); romfs.c serves it at start.
+// The effect-link table with the item sparkle hidden (sound_mutes.c); rom_made.c serves it at start.
 int item_sparkle_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 // A pack unpacked, patch(raw, size, ctx) applied to its SARC archive and packed with the dictionary it came with
 // (scenery.c); malloc'd in *out, 0 when it cannot be read or patch returns 0.
@@ -390,7 +390,7 @@ uint64_t res_heapdef_file_tex_grow_kib(const char *romfs);   // the HeapDef unde
                                                            // TextureHeap by this (KiB); 0 = none (a texture pack's grows)
 int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n, int *actor_grown);   // the HeapDef table (.byml.zs) with
                                                            // the grown heaps, malloc'd; 0 = cannot (logged)
-void res_heapdef_served(void);                             // romfs.c serves the grown table
+void res_heapdef_served(void);                             // rom_made.c serves the grown table
 void res_init(void);                                       // after rt_patches_init: the patch page and the sets
 float res_dlss_lod_bias(void);                             // log2(scene / output) below native: texture LOD bias (<= 0)
 int res_dlss_mode(const char *mode);                       // TOTK_DLSS changed while running: new scene size
@@ -400,9 +400,9 @@ void res_fn_hit(uint64_t addr, uint64_t x0);               // guest_calls.c fnpr
 void res_present(Cpu *c);                                  // nvnQueuePresentTexture: applies a pending scene size
 void res_sizes(unsigned out[2], unsigned scene[2]);      // the output and scene sizes in effect (the game's own
                                                            // until res_init switched the sets on)
-int res_is_16x9(unsigned w, unsigned h);                   // within 1% of 16:9 (the test res_init and romfs.c share)
+int res_is_16x9(unsigned w, unsigned h);                   // within 1% of 16:9 (the test res_init and rom_folders.c share)
 int res_wants_wide_overlay(const unsigned out[2]);         // not 16:9 on a game version with the camera aspect patch
-int romfs_shaped_ready(unsigned w, unsigned h);            // romfs-patches-<w>x<h> has a manifest (romfs.c; works
+int romfs_shaped_ready(unsigned w, unsigned h);            // romfs-patches-<w>x<h> has a manifest (rom_folders.c; works
                                                            // before fs_init)
 int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h);   // the same for <folder>-<w>x<h>, a
                                                            // prompts' folder (romfs-patches-xbox, -xbox-label, -pc)
@@ -446,8 +446,8 @@ int frame_step_realtime(void);                             // the real-time step
 uint64_t frame_step_cap_ns(void);                          // with the real-time step: the shortest frame in ns
 double frame_step_limit_hz(void);                         // the frame rate the limit gives (overlay); 0 unknown
 uint64_t frame_bg_period_ns(void);                         // TOTK_BG_FPS while unfocused: the shortest present period, 0 none
-uint32_t fs_save_commit_count(void);                       // fs_host.c: save commits with changes so far (the game saved)
-uint32_t fs_save_load_count(void);                         // fs_host.c: the game's reads of a slot's progress.sav so far
+uint32_t fs_save_commit_count(void);                       // save_live.c: save commits with changes so far (the game saved)
+uint32_t fs_save_load_count(void);                         // save_live.c: the game's reads of a slot's progress.sav so far
 int gfx_world_to_screen(const float world[3], float out[2], float *dist);   // coop_view.c: a world position on the window
                                                            // (fractions), dist from the camera; 0 behind it or no camera
 int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before
@@ -509,6 +509,7 @@ int plugins_heap_known(void);                              // plugin_init.c: eve
 int probe_cfg(void);                                       // cfg_probe.c
 int probe_dpi(void);                                       // dpi_probe_win.c (Windows only)
 int probe_mods(void);                                      // mods_probe.c
+int layout_probe(void);                                    // layout_probe.c, a part of probe_mods
 void discord_init(void);                                   // discord_rpc.c: the Rich Presence thread, game runs only
 void playtime_init(void);                                  // playtime.c: the play time thread, game runs only
 void playtime_save(void);                                  // playtime.c: writes <profile>/playtime.txt; at exit

@@ -380,7 +380,7 @@ class Prompts(unittest.TestCase):
             sums.append((out / 'manifest.tsv').read_bytes())
         self.assertEqual(*sums)
 
-    # ---- a mod's archives in place of the game's (runtime/romfs.c prompts_mod_files)
+    # ---- a mod's archives in place of the game's (runtime/rom_patches.c prompts_on_mods)
     def test_a_mods_files_take_the_prompts_and_keep_what_is_theirs(self):
         romfs, folder, out = self.romfs['v121'], self.base / 'mod', self.base / 'mod-out'
         folder.mkdir()
@@ -429,7 +429,7 @@ class Prompts(unittest.TestCase):
         self.assertEqual({p: sha((base / '0' / p).read_bytes()) for p in rows}, {p: row[1] for p, row in rows.items()})
 
     def test_a_folder_appears_whole_whoever_makes_it(self):
-        # The game starts --background runs for a folder that it misses (runtime/romfs.c romfs_folders_prepare), so two can meet
+        # The game starts --background runs for a folder that it misses (runtime/rom_folders.c romfs_folders_prepare), so two can meet
         romfs, base = self.romfs['v121'], self.base / 'publish'
         out, want = base / 'folder', (self.made['v121', 'xbox'][0] / 'manifest.tsv').read_bytes()
         base.mkdir()

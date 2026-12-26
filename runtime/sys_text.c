@@ -89,7 +89,7 @@ static void system_language(Cpu *c) {
     ret_x(c, 0);
 }
 
-// ---- the Portuguese text of 1.4.3 for an earlier game (ptbr_import.c puts it there). romfs.c serves it in place of the
+// ---- the Portuguese text of 1.4.3 for an earlier game (ptbr_import.c puts it there). rom_patches.c serves it in place of the
 // European English one, which is what `available` picks for Portuguese.
 int ov_pt_br_pack_path(char *path, size_t room) {
     char found[2100];

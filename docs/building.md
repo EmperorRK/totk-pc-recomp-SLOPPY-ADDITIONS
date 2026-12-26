@@ -248,9 +248,9 @@ opens no window and needs no game.
 A change to the menus of other screen shapes (`tools/ultrawide_layout.py`) passes `.venv-py314\Scripts\python
 tests\hud_layout_test.py`: where every pane lands on wide and tall screens, on an archive the test makes itself. With
 `HUD_TEST_ROMFS=build\extracted\<ver>\romfs` the same rules are checked on the game's own archive.
-`python tests/romfs_shapes_check.py --cc <clang>` compiles the production folder-selection and preparation helpers
-to check canonical aliases, capped/full fallback, prompt arguments, the missing 16:9 prompts and generation
-deduplication without game files. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
+`python tests/files_test.py --cc <clang>` runs the unit tests of the file and save modules without game files; its
+`rom_start` starts a small made-up game with mods, prompts, screen shapes and missing folders, and checks which file
+serves each path, the resource size table and the commands that make a folder. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
 publish it once and that a folder with a manifest is kept.
 A change to the faster quick menus (`tools/fast_quick_menu.py`) passes `python tests\fast_quick_menu_check.py --romfs
 build\extracted\<ver>\romfs --version <ver>` on 1.2.1 and 1.4.3. It edits the ten Sequence modules of your own RomFS

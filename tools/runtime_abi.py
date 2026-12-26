@@ -61,7 +61,7 @@ PLUGIN_ABI_PATTERNS = (
     'cpu.h', 'simd.h', 'simd_fp.h',
     'host.h', 'hostfn.c',
     'patches.c',
-    'fs.h', 'fs_host.c', 'romfs_path.h',
+    'fs.h', 'fs_host.c', 'fs_fail.c', 'fs_mount.c', 'fs_mount.h', 'fs_table.c', 'fs_table.h', 'dirtree.c', 'dirtree.h',
     'sha256.c', 'sha256.h',
     'ui_text.c', 'ui_text.h', 'utf16.h',
     'platform/**',

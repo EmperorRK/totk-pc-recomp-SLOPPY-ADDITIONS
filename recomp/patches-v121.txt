@@ -1659,7 +1659,7 @@ site spurchime main 1af5240 f9400d00 f9400d00 bd405000 1e203920 1e260009 37f800c
 #   ldr x0, [x8, #0x18] (Recover); ldr s0, [x0, #0x50] (speed); fsub s0, s9, s0; fmov w9, s0;
 #   tbnz w9, #31, 0x1af5258 (frame < speed: skip Play)
 
-# The game's zstd decoder through the host's libzstd (runtime/ov_zstd.c), as in patches-v143.txt. In 1.2.1
+# The game's zstd decoder through the host's libzstd (runtime/guest_zstd.c), as in patches-v143.txt. In 1.2.1
 # ZSTD_decompressMultiFrame is main+0x7bd0b0 and its wrapper ZSTD_decompress_usingDDict main+0x7bd0a0 (the same
 # mov x7, x5; mov x5, xzr; mov x6, xzr; b as 1.4.3, so the arguments are unchanged). Each site below is the 1.2.1
 # counterpart of a 1.4.3 site: the caller has the same argument setup before the call. Not main+0x1386580: it is the

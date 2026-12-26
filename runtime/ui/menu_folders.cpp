@@ -182,7 +182,7 @@ int folders_state(int need) {
     return g_folders.run == Folders::UNDER_WAY ? 1 : -1;
 }
 
-// The game reads its button pictures once, at its start (romfs.c overlay_init), so a changed choice is not in the
+// The game reads its button pictures once, at its start (rom_patches.c rom_patches_load), so a changed choice is not in the
 // picture yet, and may need files that are not there. What stands in the way is said in the order it has to be solved:
 // files on their way, files that are missing, a reason the last start gave, and only then "after a restart".
 const char *prompts_note(bool *restart) {

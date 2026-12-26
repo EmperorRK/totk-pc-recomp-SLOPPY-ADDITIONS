@@ -51,7 +51,7 @@ const CfgMeta cfg_rows[] = {
     {"FOG", "100", "0..400", LOOK, "display"},
     {"FOV", "100", "70..140", LIVE, "display"},
     {"VERT_PLUS", "0", "0|1", LIVE, "display"},   // resolution.c
-    {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART, "display"},   // player_fade.c: the player pack romfs.c serves at start
+    {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART, "display"},   // player_fade.c: the player pack rom_made.c serves at start
     {"ANISO", "game", "game|2|4|8|16", RESTART, "display"},   // vk_sampler.c host_init
     // vk_color_grade.c: colour. The preset fills in the values below it, and the presenting pass reads those
     // default, neutral, punchy, filmic, lulu, daydream, custom or a file of color-presets/ (Name.ini)
@@ -87,11 +87,11 @@ const CfgMeta cfg_rows[] = {
     {"MODS_OVERLAY", "1", "0|1", LIVE, "mods"},   // ui/menu.cpp mods_overlay_draw: the list of mods in use, at start   // 1: a mod is used without the code module it cannot run (mods.c)
     {"MOD_HEAP_ROOM", "1", "0|1", RESTART, "mods"},   // 1: room for content mods in the heaps they fill (mod_heaps.c)
     {"HEAP_WATCH", "1", "0|1", RESTART, NULL},   // 1: name a game heap that runs out (heap_watch.c, patch set heapwatch)
-    {"AI_TURN_FIX", "1", "0|1", RESTART, "frame rate"},   // romfs.c: 1.2.1 Colgera turn rate
+    {"AI_TURN_FIX", "1", "0|1", RESTART, "frame rate"},   // rom_patches.c: 1.2.1 Colgera turn rate
     {"HIGHFPS_FIX", "1", "0|1", RESTART, "frame rate"},
     {"CLIMB_FIX", "1", "0|1", RESTART, "frame rate"},
     {"AUDIO_DRAIN_FIX", "1", "0|1", RESTART, "frame rate"},
-    {"SHUTTER_FIX", "1", "0|1", RESTART, "frame rate"},   // patch set shutter; romfs.c: the 1.2.1 Tenbez map mark
+    {"SHUTTER_FIX", "1", "0|1", RESTART, "frame rate"},   // patch set shutter; rom_patches.c: the 1.2.1 Tenbez map mark
     {"TRAVEL_FREEZE_FIX", "1", "0|1", RESTART, "frame rate"},   // patch set travelfreeze
     {"LIGHTNING_FIX", "1", "0|1", RESTART, "frame rate"},
     {"HORSE_SPUR_CHIME_FIX", "1", "0|1", RESTART, "frame rate"},
@@ -145,7 +145,7 @@ const CfgMeta cfg_rows[] = {
     {"VOLUME_MUSIC", "100", "0..100", LIVE, "audio"},
     {"VOLUME_SFX", "100", "0..100", LIVE, "audio"},
     {"VOLUME_VOICE", "100", "0..100", LIVE, "audio"},
-    {"MUTE_PICKUP_CHIME", "0", "0|1", RESTART, "audio"},   // sound_mutes.c, written into the sound-link table romfs.c serves
+    {"MUTE_PICKUP_CHIME", "0", "0|1", RESTART, "audio"},   // sound_mutes.c, written into the sound-link table rom_made.c serves
     {"MUTE_TALK_CUE", "0", "0|1", RESTART, "audio"},
     {"MUTE_ACTION_CUE", "0", "0|1", RESTART, "audio"},
     {"MUTE_POUCH_FULL_CUE", "0", "0|1", RESTART, "audio"},
@@ -278,7 +278,7 @@ const CfgMeta cfg_rows[] = {
     {"ANIM_LOOP", "1", "0|1", LIVE, "input"},
     {"ANIM_SPEED", "100", "10..300", LIVE, "input"},
     {"ANIM_NO_IDLE", "0", "0|1", LIVE, "input"},
-    // zgw_play.c: the key and combo of the next ZGW pose, and the favorites they step through; the chest mimics (romfs.c)
+    // zgw_play.c: the key and combo of the next ZGW pose, and the favorites they step through; the chest mimics (rom_made.c)
     {"ZGW_POSE_KEY", "none", NULL, LIVE, "input"},
     {"ZGW_POSE_PAD", "none", NULL, LIVE, "input"},
     {"ZGW_POSES", "", NULL, LIVE, "input"},
@@ -538,7 +538,7 @@ const CfgMeta cfg_rows[] = {
     {"SUN_SHAFTS", "0", "0..100", LOOK, "display"},
     {"HIDE_LENS_FLARE", "0", "0|1", LOOK, "display"},   // lens_flare.c: the patch set hide_lens_flare, switched live
     {"LENS_FLARE", "100", "0..300", LOOK, "display"},   // world_tune.c: the patch set lens_flare multiplies its brightness
-    // scenery.c: the environment packs romfs.c serves at start (fog, bloom, light, clouds); 100 / 1 / 0 = the game's own
+    // scenery.c: the environment packs rom_made.c serves at start (fog, bloom, light, clouds); 100 / 1 / 0 = the game's own
     {"SCENERY_SKY_FOG", "100", "25..400", RESTART, "display"},
     {"SCENERY_CAVE_FOG", "100", "0..300", RESTART, "display"},
     {"SCENERY_INDOOR_FOG", "1", "0|1", RESTART, "display"},
@@ -769,7 +769,7 @@ const CfgMeta cfg_rows[] = {
     {"DESCEND", "1", "0|1", LIVE, "cheats"},   // the built-in Descend (QOL tab; menu.cpp qol_apply, mods_exefs.c descend_apply)
     {"DESCEND_OWN", "0", "0|1", RESTART, "cheats"},   // the port's own Descend, in development (descend.c descend_init)
     {"HIDE_DIALOGUE_HINT", "0", "0|1", RESTART, "cheats"},
-    // romfs.c layout_edit_overlay (hud_elements.h): single HUD elements hidden in the served UI layout archive
+    // rom_made.c hidden_elements (hud_elements.h): single HUD elements hidden in the served UI layout archive
     {"HUD_HIDE_CLOCK", "0", "0|1", RESTART, "display"},
     {"HUD_HIDE_WEATHER", "0", "0|1", RESTART, "display"},
     {"HUD_HIDE_MINIMAP", "0", "0|1", RESTART, "display"},
@@ -779,17 +779,17 @@ const CfgMeta cfg_rows[] = {
     {"HUD_HIDE_TEMPERATURE", "0", "0|1", RESTART, "display"},
     {"HUD_HIDE_GEAR", "0", "0|1", RESTART, "display"},
     {"HUD_HIDE_ABILITY", "0", "0|1", RESTART, "display"},
-    {"QUICK_TRAVEL", "0", "0|1", RESTART, "cheats"},   // quick_travel.c: the fast travel events romfs.c serves at start
+    {"QUICK_TRAVEL", "0", "0|1", RESTART, "cheats"},   // quick_travel.c: the fast travel events rom_made.c serves at start
     {"HUD_HIDE_COUNTER", "0", "0|1", RESTART, "display"},
     {"HUD_HIDE_PICKUP", "0", "0|1", RESTART, "display"},
     {"HIDE_RUPEE_POPUP", "0", "0|1", LIVE, "display"},   // gfx_present.c patches_follow: the patch sets of these names
     {"HIDE_POE_POPUP", "0", "0|1", LIVE, "display"},
-    {"FAST_QUICK_MENU", "0", "0|1", RESTART, "cheats"},   // romfs.c: the quick menus' Sequence modules (tools/fast_quick_menu.py)
-    {"HIDE_ITEM_SPARKLE", "0", "0|1", RESTART, "cheats"},   // sound_mutes.c item_sparkle_build: the effect-link table romfs.c serves
+    {"FAST_QUICK_MENU", "0", "0|1", RESTART, "cheats"},   // rom_patches.c: the quick menus' Sequence modules (tools/fast_quick_menu.py)
+    {"HIDE_ITEM_SPARKLE", "0", "0|1", RESTART, "cheats"},   // sound_mutes.c item_sparkle_build: the effect-link table rom_made.c serves
     {"COORDS", "0", "0|1", LIVE, "display"},
     {"COORDS_FEED", "0", "0|1", LIVE, "display"},
-    {"SAVE_BACKUPS", "3", "1..50", LIVE, "files"},   // fs_host.c save_backups_limit
-    {"SAVE_BOOT_BACKUPS", "10", "0..50", LIVE, "files"},   // fs_host.c save_boot_backups_limit (0 turns boot snapshots off)
+    {"SAVE_BACKUPS", "3", "1..50", LIVE, "files"},   // save_backup.c
+    {"SAVE_BOOT_BACKUPS", "10", "0..50", LIVE, "files"},   // save_backup.c (0 turns boot snapshots off)
     {"LOD_BIAS", "0", "-1..1", LIVE, "display"},
     {"CHEAT_HEALTH", "0", "0|1", LIVE, "cheats"},
     {"CHEAT_DURABILITY", "0", "0|1", LIVE, "cheats"},

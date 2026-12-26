@@ -25,7 +25,7 @@ static const Mode modes[] = {
 #ifdef _WIN32
     {"--probe-dpi", probe_dpi, MODE_PROBE, "whether Windows leaves our pixels alone, and the monitor's size"},
 #endif
-    {"--probe-mods", probe_mods, MODE_PROBE, "the mods folder, its order and switches, and the size table of packs (restbl_probe.c)"},
+    {"--probe-mods", probe_mods, MODE_PROBE, "the mods folder, its order and switches, and the edits to the screen layouts (layout_probe.c)"},
     {"--probe-discord", probe_discord, MODE_PROBE, "what Discord is told, when it runs"},
     {"--probe-playtime", probe_playtime, MODE_PROBE, "the play time's file"},
     {"--probe-astc", probe_astc, MODE_PROBE, "ASTC textures unpacked by the GPU and by the CPU"},

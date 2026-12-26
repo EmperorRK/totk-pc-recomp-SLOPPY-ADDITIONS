@@ -3,14 +3,14 @@
 // The game fades the player out when the camera comes close. The test is a capsule around the player that the actor's
 // ActiveCameraAlphaParam describes (Pack/Actor/Player.pack.zs, member Component/ActiveCameraAlphaParam/
 // Player.game__component__ActiveCameraAlphaParam.bgyml: Radius 0.25, Height 1.25, LocalCenter 1 m up): the camera
-// inside it, the player fades. With the setting on, romfs.c serves a copy of the pack with Radius and Height set to 0,
+// inside it, the player fades. With the setting on, rom_made.c serves a copy of the pack with Radius and Height set to 0,
 // so the third-person camera never enters the capsule and the player stays drawn even with the camera against her.
 //
 // The Purah Pad camera, the scope and the port's first person hide the player another way, through the player
 // camera's own hide counter and alpha override (first_person.c, FP_PCAM_HIDE_CNT / FP_PCAM_ALPHA_OVR), so they still
 // hide her with the setting on.
 //
-// A mod's or the merged mods' Player pack is the base when one is served (romfs.c packed_overlay), so a character mod
+// A mod's or the merged mods' Player pack is the base when one is served (rom_made.c change), so a character mod
 // keeps its model. Both floats live in the parameter table's root entries, so the new values take the old ones' four
 // bytes and nothing moves.
 #include <stdint.h>
@@ -21,7 +21,7 @@
 #ifndef PLAYER_FADE_NO_RUNTIME
 #include "cfg.h"
 #include "host.h"
-#include "restbl.h"
+#include "sarc.h"
 #endif
 
 static int u32_at(const uint8_t *p, size_t n, size_t off, uint32_t *v) {
@@ -86,7 +86,7 @@ static void member_patch(const char *name, const uint8_t *data, size_t size, voi
 
 static int pack_patch(uint8_t *raw, size_t size, void *ctx) {
     FadeCtx *c = ctx;
-    if (!restbl_sarc_each(raw, size, member_patch, c)) {
+    if (!sarc_each(raw, size, member_patch, c)) {
         rt_log("player fade: the pack is not a SARC archive; the player fades near the camera as in the game");
         return 0;
     }
@@ -103,7 +103,7 @@ static int pack_patch(uint8_t *raw, size_t size, void *ctx) {
 int player_fade_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
     *out = NULL;
     if (!player_fade_off_wanted()) return 0;
-    if (!in) return 1;   // romfs.c asks whether the pack is needed before reading it
+    if (!in) return 1;   // rom_made.c asks whether the pack is needed before reading it
     FadeCtx c = {0};
     return pack_zs_rewrite("player fade: Pack/Actor/Player.pack.zs", in, n, zsdic, zsdic_n, out, out_n, pack_patch,
                            &c);

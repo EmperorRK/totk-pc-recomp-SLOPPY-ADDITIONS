@@ -1,6 +1,6 @@
 // totk.exe --probe-mods: the mod list (mods.h) on the real file system and with the real patch sets of patches.c. It
 // makes folders of mods in mods-probe/ next to totk.exe, looks at what the scan says about them and removes them
-// again. The rules in detail are checked without the game by tests/mods_list_check.py. Also runs restbl_probe.c.
+// again. The rules in detail are checked without the game by tests/mods_list_check.py. Also runs layout_probe.c.
 // Needs no game files.
 #include <stdarg.h>
 #include <stdio.h>
@@ -12,7 +12,6 @@
 #include "mods.h"
 #include "platform/platform.h"
 #include "plugin_writes.h"
-#include "restbl.h"
 #include "texpacks.h"
 
 static int failures;
@@ -603,5 +602,5 @@ int probe_mods(void) {
     cfg_set("TOTK_MODS_WITHOUT_CODE", "");
     probe_plugin_heap();
     printf("mods: %s\n", failures ? "FAIL" : "ok");
-    return restbl_probe() || failures;
+    return layout_probe() || failures;
 }

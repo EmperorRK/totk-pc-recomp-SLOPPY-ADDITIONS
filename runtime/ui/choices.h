@@ -65,7 +65,7 @@ inline std::vector<PixelSize> window_sizes(const PixelSize *monitor, const Pixel
 }
 
 // The widths the HUD can be held to in a picture of this shape: only those narrower than the picture itself. Shapes
-// within 1 % are the same shape, as for romfs.c hud_suffix and the setup.
+// within 1 % are the same shape, as for rom_folders.c rom_hud_suffix and the setup.
 inline std::vector<std::string> hud_width_caps(unsigned w, unsigned h) {
     std::vector<std::string> caps;
     if (!h) return caps;

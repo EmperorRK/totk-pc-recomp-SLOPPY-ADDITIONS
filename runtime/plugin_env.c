@@ -301,7 +301,7 @@ static const struct { const char *symbol; void (*run)(Cpu *c); } own_answers[] =
     {"_ZN2nn2ro12LookupSymbolEPmPKc", lookup_symbol},
 };
 
-// rt_original runs an import with a return address of the host, so a host function behind it (fs_host.c fail_caller)
+// rt_original runs an import with a return address of the host, so a host function behind it (fs_fail.c)
 // asks here which code of the plugin called.
 static __thread uint64_t called_from;
 uint64_t plugins_import_caller(void) { return called_from; }

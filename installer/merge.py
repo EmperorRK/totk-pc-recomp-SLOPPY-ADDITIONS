@@ -44,7 +44,7 @@ INDEX_NAME = 'index.tsv'
 OPTIONS_NAME = 'options.tsv'
 STAMP_FORMAT = '3'
 # The game's resource size table: every prepared archive writes one, and the game merges all the tables it is given
-# (runtime/romfs.c restbl_overlay), so it is never a shared file.
+# (runtime/rom_sizes.c rom_sizes_build), so it is never a shared file.
 RESTBL_PREFIX = 'System/Resource/ResourceSizeTable.'
 # The game reads one message archive, Mals/<locale>.Product.<n>.sarc.zs for the chosen language (game_locale,
 # text_target). That archive is the base layer of the mods' text: a folder mod that ships message archives for other
@@ -53,7 +53,7 @@ RESTBL_PREFIX = 'System/Resource/ResourceSizeTable.'
 # has no translation (text_base_needed, folder_conflicts).
 # Optional imported 1.4.3 Brazilian Portuguese text archive on a 1.2.1 install (tools/import_ptbr.py). With Portuguese
 # chosen, 1.2.1 reads Mals/EUen (runtime/sys_text.c ov_language) and the game serves this file in its place
-# (runtime/romfs.c pt_br_overlay_init), under every mod: it is then the text base, and every folder mod's messages are
+# (runtime/rom_patches.c portuguese), under every mod: it is then the text base, and every folder mod's messages are
 # merged onto it (ptbr_base), as texture packs sit under the mods.
 PTBR_REL = Path('romfs-pt-br') / 'Mals' / 'EUen.Product.121.sarc.zs'
 PTBR_TARGET = 'Mals/EUen.Product.121.sarc.zs'
@@ -64,7 +64,7 @@ def ptbr_pack_path(dest: Path) -> Path:
     return dest / PTBR_REL
 
 # RomFS file suffixes that TkSharp merges semantically (SARC/pack/BYML/MSBT/EventFlow). Non-mergeable assets
-# (textures, audio, shaders) are served directly by runtime/romfs.c in load order without copying into build-cache.
+# (textures, audio, shaders) are served directly by runtime/rom_mods.c in load order without copying into build-cache.
 MERGEABLE_EXTS = (
     '.pack.zs', '.sarc.zs', '.blarc.zs', '.bfarc.zs', '.byml.zs', '.bgyml.zs', '.msbt.zs', '.bfevfl.zs',
     '.pack', '.sarc', '.blarc', '.bfarc', '.byml', '.bgyml', '.msbt', '.bfevfl',

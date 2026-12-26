@@ -198,7 +198,7 @@ made on the player's machine by `tools/fast_quick_menu.py` when the RomFS overla
   the decide wait beside the close step, so control comes back at once.
 
 The idea and the behaviour come from the GameBanana mod "Faster Quick Menu" by Catzy123 (gamebanana.com/mods/732618).
-None of its files are used. The overlay rows carry the `fast_quick_menu` tag, and `runtime/romfs.c` skips them when
+None of its files are used. The overlay rows carry the `fast_quick_menu` tag, and `runtime/rom_patches.c` skips them when
 the setting is off, so changing it needs a restart but no new overlay. A player mod that ships its own copies of these
 files keeps them.
 

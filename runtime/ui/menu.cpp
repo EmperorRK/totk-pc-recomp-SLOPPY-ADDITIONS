@@ -1081,7 +1081,7 @@ static void tab_lighting(float scale) {
         if (opt_button("##emitter_clear", UI_MENU_EMITTER_CLEAR, UI_MENU_EMITTER_CLEAR_DESC)) vk_emitters_clear();
     }
 
-    // scenery.c: the game's own fog, light and cloud tables, changed when romfs.c serves them at start
+    // scenery.c: the game's own fog, light and cloud tables, changed when rom_made.c serves them at start
     opt_group(UI_MENU_GRP_SCENERY);
     // vk_frame.c: the fog rows of the game's light block, scaled as each frame's uniforms are taken; live
     opt_slider("TOTK_FOG", UI_MENU_SCENERY_FOG, 0, 400, UI_MENU_SCENERY_FOG_DESC, 5, "%.0f %%");
@@ -4195,7 +4195,7 @@ static void tab_qol(float scale) {
     opt_toggle("TOTK_HIDE_DIALOGUE_HINT", UI_MENU_HIDE_DIALOGUE_HINT, UI_MENU_HIDE_DIALOGUE_HINT_DESC);
     opt_toggle("TOTK_HIDE_ITEM_SPARKLE", UI_MENU_HIDE_ITEM_SPARKLE, UI_MENU_HIDE_ITEM_SPARKLE_DESC);
 
-    // single HUD elements (romfs.c layout_edit_overlay), applied to the UI layout archive at the next start
+    // single HUD elements (rom_made.c hidden_elements), applied to the UI layout archive at the next start
     opt_group(UI_MENU_GRP_HUD_ELEMENTS);
     opt_toggle("TOTK_HUD_HIDE_CLOCK", UI_MENU_HUD_HIDE_CLOCK, UI_MENU_HUD_HIDE_CLOCK_DESC);
     opt_toggle("TOTK_HUD_HIDE_WEATHER", UI_MENU_HUD_HIDE_WEATHER, UI_MENU_HUD_HIDE_WEATHER_DESC);
@@ -5141,7 +5141,7 @@ static void guides_draw(const MenuTarget *t, float scale) {
 // MODS_OVERLAY_MS of world time after a save loaded (frame_step_world_us), the top right corner lists the switched-on
 // mods in load order, top first, so a player sees at once whether a mod took. Timed by the world clock rather than
 // from the first frame, so a slow boot cannot use up the time before the title shows. A mod in
-// use shows the RomFS files it serves (romfs.c counts, as the Mods tab's rows do); a switched-on mod the scan left off
+// use shows the RomFS files it serves (rom_mods.c counts, as the Mods tab's rows do); a switched-on mod the scan left off
 // (ModInfo.problem, the reason is on its Mods tab row) is listed in amber. Switched-off mods are not listed. It reads
 // mods_at every frame it shows, which is the state at start until the menu edits it, and the menu hides it while open.
 // Under the performance overlay when that is on, which shares the corner. Fades out in its last second.

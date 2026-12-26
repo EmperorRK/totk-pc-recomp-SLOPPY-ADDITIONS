@@ -99,7 +99,7 @@ static const char *const merge_exts[] = {
     ".bslnk.zs", ".belnk.zs", ".bslnk", ".belnk",
 };
 
-// installer/merge.py is_mergeable_path: a file the setup's merge combines, except the resource size table (romfs.c
+// installer/merge.py is_mergeable_path: a file the setup's merge combines, except the resource size table (rom_sizes.c
 // merges the tables at every start) and textures.
 static int mergeable_path(const char *rel) {
     if (!strncasecmp(rel, "textogo/", 8) || !strncmp(rel, "System/Resource/ResourceSizeTable.", 34)) return 0;

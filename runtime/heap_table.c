@@ -5,7 +5,7 @@
 // Texture packs made for emulators bring a table of their own with a larger "TextureHeap" (HDPacks.com's 4K pack: 3.3 GiB
 // more, for an emulated 8 GB console). Handed to the game as it is, that table asks for memory the application pool does
 // not have, and the game dies at the start (#673). So the port reads how much each mod's table wants before it sizes the
-// pool, grows the pool by that, and romfs.c puts the same growth into a table without the pack's (heapdef_overlay).
+// pool, grows the pool by that, and rom_made.c puts the same growth into a table without the pack's (heap_sizes).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

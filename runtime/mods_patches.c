@@ -2,7 +2,7 @@
 // the recomp no-cel-shading changes for ZGW's Zelda) lives beside totk.exe in mod-patches/<id>/, never in the mods folder, so no
 // reorder, re-merge or mod update moves it below its mod. <id>/patch.txt names the target mod's folder (target=), the
 // menu text (label=) and every file of the target it was made from (source=<RomFS path> TAB <size> TAB <SHA-256>);
-// <id>/romfs holds the files. romfs.c serves them directly above the target while the target is used, the patch is
+// <id>/romfs holds the files. rom_mods.c serves them directly above the target while the target is used, the patch is
 // switched on and every source file still has its size and SHA-256. A patch is on unless its id is in
 // TOTK_MOD_PATCHES_OFF; one with the line default=off is off unless its id is in TOTK_MOD_PATCHES_ON. A patch.txt line when=cel_off (ZgwSkin's)
 // limits it further to runs that start with cel shading off (TOTK_CEL_SHADING = 0): the game picks its files once, at
@@ -10,7 +10,7 @@
 // update) keeps its own files until the setup makes the patch again: a patch made for other files is no fix for these.
 // A mod can have several patches (MOD_PATCHES_MAX); the menu shows their switches under the mod, with desc= as the
 // description. Where two give the same file, the one with the higher order= (then the later folder name) serves it, and
-// romfs.c logs it: whole files are served, never a mix of the two.
+// rom_mods.c logs it: whole files are served, never a mix of the two.
 // The port's own changes to what a mod does (ModPatch.code) stand in the same list: code built into the game instead of
 // files, listed under the mod whose files show it can use them, off by default and switched at once.
 #include <stdatomic.h>

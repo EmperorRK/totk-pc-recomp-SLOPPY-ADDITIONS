@@ -230,7 +230,7 @@ site mouse_direct main 23d0a34 bd4013e0 @host:f80   # ShieldSurfing: pitch turn,
 site mouse_direct main 23d087c bd403fe9 @host:f80   # ShieldSurfing: yaw
 
 # Faster loading: the game unpacks its files with zstd, and the host's libzstd does the same several times faster and
-# leaves the emulated core free meanwhile (runtime/ov_zstd.c). Four calls of ZSTD_decompressMultiFrame (main+0x3a1f0)
+# leaves the emulated core free meanwhile (runtime/guest_zstd.c). Four calls of ZSTD_decompressMultiFrame (main+0x3a1f0)
 # and three of ZSTD_decompress_usingDDict (main+0x3a1e0) go to the runtime. One more call, at main+0x547a04, must stay
 # the game's: it refuses some good data, and the game counts on that.
 set zstd     TOTK_ZSTD_NATIVE    1

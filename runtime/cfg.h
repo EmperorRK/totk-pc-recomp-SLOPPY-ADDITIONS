@@ -99,7 +99,7 @@ const char *cfg_device_profile(void);   // "deck", "ally", "legion_go", "claw" o
 // shape, or w x h itself between 4:3 and 32:9. 0: 16:9, which needs none, or a shape that has no layout.
 int cfg_shape_size(unsigned w, unsigned h, unsigned out[2]);
 // The size this screen's shape asks for while output_res is not set, also when it is not used yet because the button
-// prompts lack that shape: romfs.c has them made for it. 0: 16:9, a handheld, or output_res is set.
+// prompts lack that shape: rom_folders.c has them made for it. 0: 16:9, a handheld, or output_res is set.
 int cfg_screen_size(unsigned out[2]);
 // The settings the menu recommends for this machine, or for this graphics card and screen (0 x 0: unknown). label_out, if
 // given, gets a name for the machine. apply: sets and saves them. 0: not saved.
