@@ -39,7 +39,7 @@ enum { GOOD, BGRA, FONT, DEVICE, FORMAT, NOT_SHOWN, CHANNELS, ONE_PIXEL, LAST_PI
 static int fault;
 
 // ---- the window
-static int win_w = 640, win_h = 480, chain_w = 640, chain_h = 480, mode, wish, focused = 1, released, menu, capture, hdr = 1, started, down;
+static int win_w = 640, win_h = 480, chain_w = 640, chain_h = 480, mode, wish, focused = 1, released, menu, capture, hdr = 1, deep = 1, listed = 1, started, down;
 static unsigned told;
 static uint64_t clock_ns, wish_at;
 static volatile int32_t *counter;
@@ -66,7 +66,11 @@ int input_cursor_released(void) { return released; }
 void wsys_client_size(int *w, int *h) { *w = win_w, *h = win_h; }
 static void size(int w, int h) { win_w = w, win_h = h; if (fault != OLD_SIZE && (fault != OLD_MODE_SIZE || !mode)) chain_w = w, chain_h = h; }
 void gfx_window_resize(int w, int h) { if (fault != NO_SIZE) size(w, h); }
-void cfg_set(const char *n, const char *v) { CHECK(!strcmp(n, "TOTK_FULLSCREEN"), "sets %s", n); wish = !strcmp(v, "exclusive") ? 2 : atoi(v), wish_at = clock_ns + 100000000; }
+void cfg_set(const char *n, const char *v) {
+    if (!strcmp(n, "TOTK_COLOR_OUTPUT_DEPTH")) { deep = strcmp(v, "8bit"); return; }
+    if (!strcmp(n, "TOTK_MODS_OVERLAY")) { listed = strcmp(v, "0"); return; }
+    CHECK(!strcmp(n, "TOTK_FULLSCREEN"), "sets %s", n); wish = !strcmp(v, "exclusive") ? 2 : atoi(v), wish_at = clock_ns + 100000000;
+}
 int gfx_window_fullscreen_mode(void) { return mode; }
 static void window_thread(void) {
     if (!wish_at || clock_ns < wish_at) return;
@@ -111,7 +115,7 @@ void gfx_fit_rect(int cw, int ch, int dw, int dh, int o[4]) {
 }
 void vk_present_capture(int on) { capture = on; }
 void vk_present_image(VkImage img, VkImageLayout l, VkFormat f, int w, int h, const int crop[4]) {
-    CHECK(!hdr && capture && !submitted && f == VK_FORMAT_R8G8B8A8_UNORM && w == 640 && h == 360 && !crop && !menu, "the present");
+    CHECK(!hdr && !deep && !listed && capture && !submitted && f == VK_FORMAT_R8G8B8A8_UNORM && w == 640 && h == 360 && !crop && !menu, "the present");
     fake_use(img, l, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, 0);
     static uint8_t was[4];
     uint8_t c[4];
