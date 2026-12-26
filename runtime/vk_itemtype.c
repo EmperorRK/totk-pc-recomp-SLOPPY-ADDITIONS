@@ -607,6 +607,8 @@ int vk_itemtype_draw(VkExec *ex, VkFxDraw *d) {
     if (at < 0 || (!level && (type == VK_ITEM_NONE || vk_itemtype_gloss(type) == 0))) return 0;
     const GfxShader *v = copy_of(d->fs);
     if (!v) return 0;
+    // Weapons, enemies and what people wear are shaded as characters, where the material view paints a gloss without a material.
+    if (type <= VK_ITEM_PEOPLE) vk_matlayer_debug_gloss();
     d->fs_meanwhile = d->fs;
     d->fs = v;
     d->texture_slot2 = SLOT;

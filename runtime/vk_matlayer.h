@@ -113,3 +113,9 @@ void vk_matlayer_profile_reset(int kind);   // kind < 0 resets all materials
 void vk_matlayer_profile_save(void);
 int vk_matlayer_debug_get(void);
 void vk_matlayer_debug_set(int on);
+// The material view's legend. vk_matlayer_debug_kinds: a bit per kind that a surface drawn in the last frames has, bit 0 for
+// a gloss without a material; -1 while the view is not on the picture (switched off, or cel shading on). The draws tell it, so
+// a surface that something else covers counts too, and so do the other characters around Link.
+int vk_matlayer_debug_kinds(void);
+uint32_t vk_matlayer_debug_color(int kind);   // as it looks on the screen, about: 0xAABBGGRR
+void vk_matlayer_debug_gloss(void);           // vk_itemtype_draw: the draw just seen by vk_matlayer_draw got a gloss

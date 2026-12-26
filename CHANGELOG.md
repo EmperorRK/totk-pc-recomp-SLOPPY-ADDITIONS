@@ -93,6 +93,9 @@ The latest setup includes the features below. Each dated entry records what chan
   while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
 - **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
   camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
+- **Material colour view, explained:** the view now shows a legend on the screen with the materials in view and what each
+  one does. *F1 › Graphics › Cel shading* lists all the colours; select one to go to that material's sliders. Colours that
+  looked almost the same are now easy to tell apart.
 
 ## 1.9.2 — 2026-12-25
 
