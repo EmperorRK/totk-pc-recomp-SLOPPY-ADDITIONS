@@ -22,9 +22,11 @@ Windows is the supported platform. Each release also has an experimental, untest
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-## What's in 1.9.2
+## What's in 1.9.3
 
 [Full changelog](CHANGELOG.md) · [Compatibility requests](ROADMAP.md#compatibility-requests)
+
+1.9.3 fixes dream homes of more than 31 rooms, saves held open by backup tools, ZGW's two-colored skin and a calf shadow. New in 1.9.2:
 
 - **Outfit cards:** a portrait of Link that carries his outfit in the picture. Share it, or load someone else's
   (*F1 › Game › Outfits*).
@@ -35,12 +37,13 @@ Windows is the supported platform. Each release also has an experimental, untest
 - **[The companion](docs/companion.md)** shares mod lists, makes desktop shortcuts and works with a controller.
 
 > [!NOTE]
-> Update with Setup or from inside the game. The first update to 1.9.2 builds the game's code again, which takes about as long
+> Update with Setup or from inside the game. The first update to 1.9.3 builds the game's code again, which takes about as long
 > as a first install.
 
 <details>
 <summary><b>Earlier releases</b></summary>
 
+- **[1.9.2](CHANGELOG.md#192--2026-12-25)** added outfit cards, sound and effect mods together, gloss per item type and more ZGW options.
 - **[1.9.1](CHANGELOG.md#191--2026-12-25)** repaired Setup on Linux and in-game updates that got stuck.
 - **[1.9.0](CHANGELOG.md#190--2026-12-25)** added the new settings menu, weather and water, look presets, a stronger free camera and the actor randomizer.
 - **[1.8.0](CHANGELOG.md#180--2026-12-23)** added the actor spawner, trying on armor, the inventory layout editor and quick fast travel.
@@ -66,7 +69,7 @@ Windows is the supported platform. Each release also has an experimental, untest
 > **F1 → Graphics → Ray tracing**, choose **Low** and restart. Then switch levels while playing.
 > [Compare the levels](docs/settings-gallery.md#hardware-ray-tracing)
 
-**Settings gallery** · [Released 1.9.2 menu](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/v1.9.2/docs/settings-gallery.md) · [Current development menu](docs/settings-gallery.md)
+**Settings gallery** · [Released 1.9.3 menu](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/v1.9.3/docs/settings-gallery.md) · [Current development menu](docs/settings-gallery.md)
 
 Press **Ctrl+F** to search every page.
 
@@ -189,7 +192,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | [What's in 1.9.2](#whats-in-192) · [Download][latest-release] · [Release history](CHANGELOG.md) |
+| **Current release** | [What's in 1.9.3](#whats-in-193) · [Download][latest-release] · [Release history](CHANGELOG.md) |
 | **Stable** | The port itself and everything listed under [Also included](#also-included). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. |
 | **On by default** | The port's fixes, Descend, the higher Ultrahand part limit and muting in the background. First person, flowing garments, DualSense triggers, durability numbers, ray tracing and cheats start off. |

@@ -89,6 +89,18 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+## 1.9.3 — 2026-12-26
+
+In short: Dream homes past 31 rooms no longer stop the game, saves stay safe beside backup tools, and two looks are fixed.
+
+Highlights:
+
+- **Dream home:** the shop stops at 32 rooms; bigger houses stopped the game at "I'm done" or lost rooms.
+- **Saves:** a backup or sync tool holding a save file open can no longer make the game load an older save.
+- **ZGW's two-colored skin:** no more blurry grey spots on the back and chest with Cel shading off.
+- **Ray tracing:** the soft shadow on the back of a bare calf is back with detailed character shadows.
+- **Menu texts:** the dream home setting says 32 rooms in every language.
+
 - **Bigger dream home, fixed:** the shop now stops at 32 rooms instead of 128. Above that the game stopped at "I'm done",
   or lost rooms (`dream_home`).
 - **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
