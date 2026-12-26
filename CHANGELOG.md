@@ -107,6 +107,8 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Material colour view, explained:** the view now shows a legend on the screen with the materials in view and what each
   one does. *F1 › Graphics › Cel shading* lists all the colours; select one to go to that material's sliders. Colours that
   looked almost the same are now easy to tell apart.
+- **ZGW patches listed once:** with ZGW merged into another mod and its own folder still in the mods folder, the Mods tab
+  showed the ZGW patches under both. They now stand only under the one that is used.
 
 ## 1.9.3 — 2026-12-26
 

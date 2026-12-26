@@ -442,6 +442,20 @@ void mods_set_patch(int i, int p, int on) {
     mods_write_keys();
 }
 
+// ZGW often lies in the mods folder twice, merged into another mod and switched off on its own. Both list the code
+// patches, which are one set of switches, so the menu shows them once: under a mod that is used, else under one that is
+// switched on but cannot run yet, else under one that is off; the first in the list of its kind.
+int mods_code_patch_row(void) {
+    int row = -1, best = -1;
+    for (int i = 0; i < mod_list.n; i++) {
+        const ModInfo *m = &mod_list.at[i];
+        int has = 0, use = !m->enabled ? 0 : m->problem == MOD_OK ? 2 : 1;
+        for (int k = 0; k < m->patch_count && !has; k++) has = m->patches[k].code != 0;
+        if (has && use > best) row = i, best = use;
+    }
+    return row;
+}
+
 int mods_cel_patch_waiting(void) {
     int cel_on = cfg_own_bool("TOTK_CEL_SHADING") != 0;   // not what an effects bypass shows for a moment
     for (int i = 0; i < mod_list.n; i++)

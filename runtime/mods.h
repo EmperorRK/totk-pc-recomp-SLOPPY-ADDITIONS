@@ -152,6 +152,7 @@ const char *mods_mals_locale(void);      // the language the game takes its mess
 // ---- mod patches (mods_patches.c)
 void mods_set_patch(int i, int p, int on);   // patch p of mod i
 int mods_code_patch_on(int code);        // any thread: on, and its mod runs
+int mods_code_patch_row(void);           // the one mod whose rows show their switches; -1 without one
 const char *mods_zgw_poses(void);        // the pose list of the mod they run for, NULL without one
 int mods_patch_maps_used(const char *path);   // 0: the material maps in this patch folder stay out (matl_list.c)
 int mods_cel_patch_waiting(void);        // cel shading was switched, and a patch for it follows only at the next start

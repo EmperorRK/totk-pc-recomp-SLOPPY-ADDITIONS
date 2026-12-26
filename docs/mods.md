@@ -141,8 +141,8 @@ setup run makes it again from the new files.
 ### ZGW poses on the ability wheel
 
 A change to how ZGW plays, built into the port: it needs no files from the setup and works as soon as you switch it on.
-It is listed under every mod that holds ZGW's pose menu, so also under a merged TKMM folder, and is off by default
-(`zgw-pose-wheel` in `mod_patches_on`).
+It is listed under the mod that holds ZGW's pose menu, which can also be a merged TKMM folder, and is off by default
+(`zgw-pose-wheel` in `mod_patches_on`). When several mods hold it, only the one that is used lists it.
 
 The ability wheel's Map slot is then called ZGW and shows ZGW's logo, made at start from the title screen in your own ZGW
 files (without one, the first pose picture). Choosing it closes the wheel, keeps your current ability, and opens ZGW's
