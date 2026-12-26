@@ -186,7 +186,7 @@ void vk_exec_draw_shutdown(void) {
 // ---- TOTK_DRAWCUT
 
 int vk_drawcut;
-int vk_drawrest;
+static int vk_drawrest;
 
 // TOTK_TRACE=perf: the counts of the texture checks and the descriptors, every 60 frames.
 static uint64_t perf_frame;
