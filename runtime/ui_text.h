@@ -571,7 +571,7 @@ typedef enum {
     UI_MENU_PROMPTS_PC,
     // the notes under the prompts: their files are missing or damaged, they change after restart, or why they are off
     UI_MENU_PROMPTS_MISSING, UI_MENU_PROMPTS_FAILED, UI_MENU_PROMPTS_RESTART, UI_MENU_PROMPTS_OFF_SHAPE,
-    // the missing layout and prompts' folders, which the game makes in the background (ui/menu.cpp folders_tick)
+    // the missing layout and prompts' folders, which the game makes in the background (ui/menu_folders.cpp)
     UI_MENU_OUTPUT_RES_NO_LAYOUT, UI_MENU_OUTPUT_RES_PREPARING, UI_MENU_PROMPTS_PREPARING, UI_MENU_SHAPE_PREPARE_FAILED,
     UI_MENU_PREPARE_RETRY, UI_MENU_PREPARE_RETRY_DESC,
     UI_MENU_PROMPTS_OFF_MODS, UI_MENU_PROMPTS_OFF_PATCHES,

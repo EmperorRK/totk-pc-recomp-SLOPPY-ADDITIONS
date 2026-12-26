@@ -1,6 +1,5 @@
 // The Amiibo page of the menu: on the left the folder with the player's tag files, on the right the reader the game sees,
 // with the tag that lies on it. The tags themselves are amiibo.c's.
-#include "option_rows.h"
 #include <algorithm>
 #include <cfloat>
 #include <filesystem>
@@ -13,6 +12,7 @@
 
 #include "imgui.h"
 #include "ui/amiibo_page.h"
+#include "ui/option_rows.h"
 
 extern "C" {
 #include "amiibo.h"

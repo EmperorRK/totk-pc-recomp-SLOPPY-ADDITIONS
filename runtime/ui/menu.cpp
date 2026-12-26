@@ -2106,7 +2106,7 @@ static void row_menu_presets(void) {
 // The General tab's font row: a .ttf or .otf from the fonts folder next to totk.exe, or the built-in Roboto when
 // TOTK_MENU_FONT is empty. The folder is read once a second while the tab shows, so a file copied in while the menu is
 // open appears without reopening it. A chosen file that is gone keeps its name as the value with a note; a file the
-// font parser cannot read falls back to the built-in font with a log line (fonts_up).
+// font parser cannot read falls back to the built-in font with a log line (ui/menu_fonts.cpp menu_fonts_build).
 enum { MAX_MENU_FONTS = 64 };
 
 static int menu_font_list(char names[][128], int max) {

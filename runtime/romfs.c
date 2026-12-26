@@ -1846,7 +1846,7 @@ static void draw_distance_overlay(int actor_grown) {
 
 // The button prompts' folders (input_prompts_folder) and whether each had a manifest next to romfs-index.bin at start;
 // the one the settings asked for at start, the one overlay_init loaded (NULL: the game's own prompts) and why the first
-// did not load (ROMFS_PROMPTS_*). The menu compares them with the settings in effect (ui/menu.cpp prompts_note).
+// did not load (ROMFS_PROMPTS_*). The menu compares them with the settings in effect (ui/menu_folders.cpp prompts_note).
 // Each folder keeps its name, but at a game resolution of another shape than 16:9 its files come from dir,
 // <name>-<w>x<h> (overlay_init), and ready is that one's.
 #define PROMPTS_FOLDERS 7   // the three Xbox folders, the three PlayStation ones, the PC one (overlay_init)
@@ -2302,7 +2302,7 @@ int romfs_shaped_ready(unsigned w, unsigned h) { return shaped_folder_ready("rom
 // loads in its place with those prompts.
 int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h) { return shaped_folder_ready(folder, w, h, 1); }
 
-// ---- missing folders, made in the background (the settings menu, ui/menu.cpp folders_tick, and the start,
+// ---- missing folders, made in the background (the settings menu, ui/menu_folders.cpp folders_tick, and the start,
 // overlay_init)
 // The setup writes the 16:9 prompts' folders on every install (installer/steps.py Prepare, PcPrompts) and the shaped
 // folders for the displays connected when it ran (Shapes). An install by an older setup, a failed setup step, a

@@ -1895,7 +1895,7 @@ static const CfgMeta metas[] = {
     {"MENU_COLORS", "", NULL, LIVE},
     // A font file from the fonts folder next to totk.exe (.ttf or .otf) that draws the menu; empty is
     // the built-in Roboto. The General tab lists the folder; a file the font parser cannot read
-    // falls back to the built-in one (ui/menu.cpp fonts_up).
+    // falls back to the built-in one (ui/menu_fonts.cpp menu_fonts_build).
     {"MENU_FONT", "", NULL, LIVE},
     {"MAP_CLICK", "0", "0|1", LIVE},   // input.c: the left mouse button is A on the Purah Pad's map
     {"DIALOGUE_CLICK", "0", "0|1", LIVE},   // menu_cursor.c: in a dialogue box left click is B, right click A

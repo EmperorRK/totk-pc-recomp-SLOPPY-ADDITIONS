@@ -9,7 +9,7 @@
 // main+0x1f8ed24 queues the request with kind 4, as that node does. The game then writes one of its autosave slots and
 // commits the save; fs_host.c reports the slot folder that commit wrote (fs_save_commits), and quicksave copies it to
 // <profile>/quicksave/slot, its name to <profile>/quicksave/slot.txt. A toast at the top of the picture says "Game
-// saved" (ui/menu.cpp menu_toast), or why nothing was saved.
+// saved" (ui/menu_toast.cpp), or why nothing was saved.
 //
 // Quick load: the game starts a load only from its own load list (System tab) or its Game Over screen, and loads the
 // slot that screen names; nothing in play requests one. So quick load drives the load list as a player with a
