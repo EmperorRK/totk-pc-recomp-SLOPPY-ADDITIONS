@@ -600,7 +600,7 @@ void vk_hdr_present_source(const VkTexImage *win, VkImage *image, VkFormat *form
 int vk_hdr_copy_source(VkImage win, VkImage *src, VkFormat *fmt);
 void vk_hdr_image_gone(VkImage image);
 // vk_caps.null_attach: empty colour slots of a pass get a dummy VK_EXEC_NULL_ATTACH_FMT attachment, and the pipelines
-// name that format for them with writes masked off (vk_standin.c standin_empty, vk_pipeline.c gkey_fill).
+// name that format for them with writes masked off (vk_standin.c standin_empty, vk_pipebuild.c).
 #define VK_EXEC_NULL_ATTACH_FMT VK_FORMAT_R8_UNORM
 void vk_exec_null_attach_release(void);   // vk_device.c, before the device goes: frees the dummy attachments
 // A render target remembered across frames. No texture pin or image pointer survives in this reference.
@@ -775,10 +775,8 @@ int vk_replay_async(void);                 // TOTK_REPLAY_ASYNC (default 0): sub
 void vk_backend_shutdown(void);            // presents, vk_sync_shutdown, vk_mem_shutdown, vk_shutdown in that order
 
 // ---- pipelines (vk_pipeline.c)
-// Binding model (comment block at the top of vk_pipeline.c): one descriptor set, set 0, per pipeline. Binding 0 is
-// Ryujinx's support buffer (a uniform buffer every stage shares); the vertex stage keeps its own bindings, the fragment
-// stage's follow them (its SPIR-V is renumbered). Set 0 is a push-descriptor set unless the pipeline needs more than
-// maxPushDescriptors (32 here) descriptors; VkPipeInfo.bindings says what goes where. No push constants.
+// How shaders are bound is at the top of vk_pipeline.c; VkPipeInfo.bindings says what goes where. A set that needs no more
+// than the device's maxPushDescriptors is pushed. No push constants.
 // Everything a graphics pipeline depends on, as the op stream carries it. Fields covered by dynamic state are read by
 // vk_pipeline_set_dynamic only and left out of the pipeline key.
 typedef struct VkPipeState {
@@ -906,7 +904,7 @@ int vk_pipeline_set_indep(int on);
 typedef struct { uint64_t graphics, compute, failures, hits, layouts, push_layouts, async_built, pending_skips; } VkPipeStats;
 void vk_pipeline_stats(VkPipeStats *s);
 void vk_pipeline_save(void);               // writes the VkPipelineCache to pipeline-cache.bin next to totk.exe
-void vk_pipeline_autosave(void);           // vk_pipeline_save in the background, about every 30 min (autosave_once)
+void vk_pipeline_autosave(void);           // vk_pipeline_save in the background, now and then (vkpc_tick)
 void vk_pipeline_shutdown(void);           // waits for background builds, saves, destroys pipelines, layouts and the
                                            // cache; before vk_shutdown
 int vk_pipeline_selftest(void);            // one graphics and one compute pipeline from census shaders; 0 on success

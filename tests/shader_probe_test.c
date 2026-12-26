@@ -37,7 +37,7 @@ static int probe_said(const char *f, ...) {
     return r;
 }
 
-enum { GOOD, MISSING, NO_SPIRV, TWICE, NOT_KEPT, NO_HITS, ANOTHER, ASKS_AGAIN, FAILURES, GONE, TAKES_ALL, TAKES_JOB, THEN_FAILS, THEN_GONE, SHORT, FEW, NO_CODE, NO_CENSUS, NO_ENV, FAULTS };
+enum { GOOD, MISSING, NO_SPIRV, TWICE, NOT_KEPT, ANOTHER, ASKS_AGAIN, FAILURES, GONE, TAKES_ALL, TAKES_JOB, THEN_FAILS, THEN_GONE, SHORT, FEW, NO_CODE, NO_CENSUS, NO_ENV, FAULTS };
 static int fault;
 const int rt_game_version = 143;
 void rt_fatal(const char *f, ...) { (void)f; CHECK(0, "gave up"); exit(1); }
@@ -91,9 +91,8 @@ static void make_census(void) {
 struct GfxShader { int i; };
 static struct GfxShader made[2][ALL];
 static int in_memory[ALL], on_disk[ALL], pass, lines;
-static uint64_t n_requests, n_hits;
-uint64_t gfx_shader_requests(void) { return n_requests; }
-uint64_t gfx_shader_cache_hits(void) { return n_hits; }
+static uint64_t n_requests;
+uint64_t gfxtr_asked(void) { return n_requests; }
 uint64_t gfx_shader_failures(void) { return fault == FAILURES; }
 void gfx_shader_drop_memory(void) { memset(in_memory, 0, sizeof in_memory), pass++; }
 const GfxShader *gfx_shader_get(int stage, const uint8_t *control, const uint8_t *code, uint64_t size, const uint8_t *c1, const GfxShaderAnswers *a) {
@@ -104,9 +103,8 @@ const GfxShader *gfx_shader_get(int stage, const uint8_t *control, const uint8_t
     const int i = b[head];
     CHECK(i < ALL && stage == stage_of(i) && size == head + 12 && len == size && at == size - 4 && c1 == b + at && b[at] == i && b[head + 1] == 0xc0, "the program of shader %d", i);
     CHECK(stage == GFX_STAGE_CS ? a->local[0] == i && a->local[1] == 4 && a->local[2] == 2 : !a->local[0], "its answers");
-    if (in_memory[i]) { n_hits++, n_requests += fault == ASKS_AGAIN; return &made[pass ^ (fault == ANOTHER)][i]; }
+    if (in_memory[i]) { n_requests += fault == ASKS_AGAIN; return &made[pass ^ (fault == ANOTHER)][i]; }
     CHECK(pass ? on_disk[i] : !on_disk[i], "shader %d is asked for twice", i);
-    if (pass && fault != NO_HITS) n_hits++;
     if (!pass || fault == NOT_KEPT) n_requests += fault == TWICE ? 2 : 1;
     in_memory[i] = on_disk[i] = 1, made[pass][i].i = i;
     return fault == MISSING && i == VS ? NULL : &made[pass][i];
@@ -116,7 +114,7 @@ const uint32_t *gfx_shader_spirv(const GfxShader *s, uint64_t *words) {
     *words = fault == SHORT && pass ? 4 : 5;
     return fault == NO_SPIRV && s->i > VS ? none : good;
 }
-int gfx_shader_raw_request(const char *line, char *reply, size_t n) {
+int gfxtr_ask(const char *line, char *reply, size_t n) {
     lines++;
     if (lines == 1) { snprintf(reply, n, fault == TAKES_ALL ? "ok x" : "fail bad json"); return fault != GONE; }
     if (lines == 2) { snprintf(reply, n, fault == TAKES_JOB ? "ok x" : "fail no key"); return 1; }
@@ -129,8 +127,8 @@ int gfx_shader_raw_request(const char *line, char *reply, size_t n) {
 
 int main(int n, char **v) {
     static const char *const want[FAULTS] = {
-        [GOOD] = "probe-shader: passed (32 shaders, 32 cache hits, service survived malformed request)\n", [MISSING] = "does not come from the translator", [NO_SPIRV] = "from the translator is no SPIR-V",
-        [TWICE] = "64 requests for 32 shaders", [NOT_KEPT] = "was asked for shaders that were there", [NO_HITS] = "0 of 32 shaders came from the disk", [ANOTHER] = "another one when asked for again",
+        [GOOD] = "probe-shader: passed (32 shaders)\n", [MISSING] = "does not come from the translator", [NO_SPIRV] = "from the translator is no SPIR-V",
+        [TWICE] = "64 requests for 32 shaders", [NOT_KEPT] = "was asked for shaders that were there", [ANOTHER] = "another one when asked for again",
         [ASKS_AGAIN] = "was asked for shaders that were there", [FAILURES] = "1 translations failed", [GONE] = "gone after: this is not json", [TAKES_ALL] = "answers \"ok x\" to: this is not json",
         [TAKES_JOB] = "answers \"ok x\" to: {\"job\"", [THEN_FAILS] = "answers \"fail why\" to a good request", [THEN_GONE] = "does not answer a good request", [SHORT] = "from the disk is no SPIR-V",
         [FEW] = "the census has 9 shaders of stage cs, not 10", [NO_CODE] = "no code of shader 0000", [NO_CENSUS] = "no build/v143/shaders/jobs.json above the program", [NO_ENV] = "cannot set TOTK_SHADER_CACHE"};

@@ -2758,7 +2758,7 @@ class RomfsPatches(Step):
 # ---- 6b. prepare the shaders
 
 TRANSLATED = re.compile(r'gfx_shader: prepare: (\d+) of (\d+) pairs')
-# runtime/vk_pipeline.c lb_warm_prepared: variants the driver crashed on in an earlier run (tools/prepare_shaders.py
+# runtime/vk_warm.c vkwm_prepare: variants the driver crashed on in an earlier run (tools/prepare_shaders.py
 # runs the driver step again after such a crash)
 SKIPPED = re.compile(r'prepare-shaders: (\d+) variants skipped: the graphics driver crashed')
 

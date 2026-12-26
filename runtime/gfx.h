@@ -40,10 +40,10 @@ uint64_t vk_reflex_frame(void);                     // the number of the frame t
 void vk_reflex_marker(int marker, uint64_t frame);  // VK_LATENCY_MARKER_*_NV
 void vk_antilag_input(uint64_t frame);              // before the frame's input is read; may wait
 
-// ---- shaders (gfx_shader.c): the game's Maxwell programs as SPIR-V, from memory, from disk or freshly translated
+// ---- shaders (gfx_shader.c, and the gfx_*.h it is built on): the game's Maxwell programs as SPIR-V, from memory, from disk or freshly translated
 enum { GFX_STAGE_VS, GFX_STAGE_TCS, GFX_STAGE_TES, GFX_STAGE_GS, GFX_STAGE_FS, GFX_STAGE_CS };
 enum { GFX_TYPE_FLOAT, GFX_TYPE_SINT, GFX_TYPE_UINT };
-enum {   // the order of gfx_shader.c tex_names; 0 is "not asked"
+enum {   // their names: gfx_translator.c kind_name; 0 is "not asked"
     GFX_TEX_1D = 1, GFX_TEX_1D_ARRAY, GFX_TEX_BUFFER, GFX_TEX_2D, GFX_TEX_2D_ARRAY, GFX_TEX_2D_MS, GFX_TEX_2D_MS_ARRAY,
     GFX_TEX_3D, GFX_TEX_CUBE, GFX_TEX_CUBE_ARRAY
 };
@@ -60,10 +60,12 @@ typedef struct {
 } GfxShaderAnswers;
 typedef struct GfxShader GfxShader;       // belongs to the cache unless a function says otherwise
 
-// The shader of a program with these answers. NULL: it cannot be translated, which is counted and not tried again.
+void gfx_shader_open(void);               // finds the cache folder and the translator; the others do it themselves
+// The shader of a program with these answers. NULL: it cannot be translated, which is counted.
 const GfxShader *gfx_shader_get(int stage, const uint8_t *control, const uint8_t *code, uint64_t code_size,
                                 const uint8_t *c1, const GfxShaderAnswers *a);   // waits for a translation
-// Without waiting: NULL with *pending 1 while a translation in the background is under way. c1 is in the code.
+// Without waiting: NULL with *pending 1 while a translation in the background is under way; one that failed is not tried
+// again. c1 is in the code.
 const GfxShader *gfx_shader_get_async(int stage, const uint8_t *control, const uint8_t *code, uint64_t code_size,
                                       const GfxShaderAnswers *a, int *pending);
 // The same request when it cannot wait any longer: goes to the front of the queue and waits.
@@ -72,6 +74,7 @@ const GfxShader *gfx_shader_await(int stage, const uint8_t *control, const uint8
 uint64_t gfx_shader_async_done(void);     // translations the background has finished
 void gfx_shader_counts(uint64_t *keys, uint64_t *translated);   // shaders in memory; translations made (TOTK_TRACE=perf)
 uint64_t gfx_shader_failures(void);       // translations that failed
+void gfx_shader_drop_memory(void);        // for tests: as if the game had just started. All that was handed out is gone
 // What translations must know of the GPU, once before the first (vk_caps.c decides it): 64-bit floats, the storage
 // buffer alignment (0: any), lanes of vertex, fragment and compute shaders, bits to move gathers by, variables from 0.
 void gfx_shader_set_host(int float64, uint32_t sbuf_align, const uint32_t subgroup[3], uint32_t gather_bits, int zero_locals);
@@ -81,19 +84,13 @@ const uint8_t *gfx_shader_key(const GfxShader *s);        // 32 bytes
 const uint8_t *gfx_shader_input_id(const GfxShader *s);   // 32 bytes
 uint64_t gfx_shader_code_id(const GfxShader *s);          // the game's code alone, with any answers; 0 unknown
 
-// Shaders before they are needed.
+// Shaders before they are needed (gfx_ahead.c; what was met in play: gfx_met.h).
 const GfxShader *gfx_shader_load_input(const uint8_t iid[32], int xlate);   // from the cache; xlate 1: or translated from its stored input
 // out[i] is the shader of iids[i]; then every other stored input this translator has not done. Logs how far it is.
 void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **out, int threads, int procs, int cel_off);
-// From this call on, each program and its answers met in play are noted beside keys_path (shader-programs.bin,
-// shader-answers.bin).
-void gfx_shader_record_at(const char *keys_path);
-void gfx_shader_record_flush(int force);                  // to disk; force 0: at most every 2 s
 void gfx_shader_prepare_recorded(int threads, int procs); // translates all that was noted (TOTK_TEST_PREPARE_SHADERS)
 int gfx_shader_prepare_seed(const char *dir, int threads, int procs);   // totk.exe --prepare-shaders: the list of
                                                           // tools/prepare_shaders.py in dir -> shader-prepared.bin; 0 done
-typedef struct { uint8_t iid[32]; uint8_t stage, prio; } GfxWarmEnt;    // prio 0: met in play, 1 to 3: prepared
-size_t gfx_shader_warm_list(GfxWarmEnt **out);            // those met in play first; the caller frees it
 const GfxShader *gfx_shader_load_private(const uint8_t iid[32], int *owned);   // *owned 1: release it; 0: the cache's
 void gfx_shader_release_private(const GfxShader *s);
 
@@ -129,7 +126,6 @@ uint32_t gfx_shader_slot_mask(const GfxShader *s);        // the texture slots w
 uint32_t gfx_shader_inputs(const GfxShader *s, GfxShaderIo io[32]);    // the locations as a mask
 uint32_t gfx_shader_outputs(const GfxShader *s, GfxShaderIo io[32]);
 uint32_t gfx_shader_mvprev_banks(const GfxShader *s);     // with answers.mvprev: bit n, last frame's position reads c[n]
-void gfx_shader_local_size(const GfxShader *s, uint32_t local[3]);     // compute; 1, 1, 1 for others
 
 // ---- back end (gfx_backend.c chooses: gfx_null.c or vk_backend.c). The front end calls it on the game's threads.
 typedef struct {

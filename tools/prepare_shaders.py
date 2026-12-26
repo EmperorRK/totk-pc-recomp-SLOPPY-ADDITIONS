@@ -5,7 +5,7 @@
 
 One shader needs several translations: it depends on the kinds of textures, vertex inputs and outputs it meets. This
 tool asks for each shader as it is used by default (2D textures, floats everywhere) and for the variants that the
-shader list of MacNativeGames knows from play. It writes them next to the game, in the formats runtime/gfx_shader.c
+shader list of MacNativeGames knows from play. It writes them next to the game, in the formats runtime/gfx_met.h
 uses for variants met in play:
 
     seed-programs.bin   the shaders
@@ -40,7 +40,7 @@ PACKAGED_LISTS = (ROOT / 'tools' / 'data' / 'shader_list.tsv', ROOT / 'data' / '
 
 # runtime/gfx.h GFX_STAGE_*
 STAGES = {'vs': 0, 'ps': 4, 'cs': 5}
-# The numbers runtime/gfx_shader.c gives to what the list spells out: the place in its own tables, 0 for unknown.
+# The numbers runtime/gfx_translator.c and gfx_reflect.c give to what the list spells out: the place in its own tables, 0 for unknown.
 TEXTURE_KINDS = {name: i for i, name in enumerate(
     '1d 1darray buffer 2d 2darray 2dms 2dmsarray 3d cube cubearray'.split(), 1)}
 CHANNELS = {'8': ('Unorm', 'Snorm', 'Uint', 'Sint'), '16': ('Float', 'Unorm', 'Snorm', 'Uint', 'Sint'),
@@ -54,7 +54,7 @@ NUMBER_TYPES = {'float': 0, 'sint': 1, 'uint': 2}
 DEFAULT_ANSWERS = {'tex': dict.fromkeys(range(32), '2d')}
 FIRST, WARM, REST = range(3)       # order of preparation: title and menus, seen in play, never seen
 ANSWERS_SIZE, RECORD_SIZE = 147, 216
-JOURNAL, JOURNAL_SLOT = 'shader-prepare-journal.bin', 64   # runtime/vk_pipeline.c skip_init
+JOURNAL, JOURNAL_SLOT = 'shader-prepare-journal.bin', 64   # runtime/vk_crashlist.c
 RETRIES = 3
 
 
@@ -99,7 +99,7 @@ def parse_list(text):
     return variants, order
 
 
-# ---- the records of runtime/gfx_shader.c
+# ---- the records of runtime/gfx_met.h
 
 def pack_answers(answers, stage, control):
     """GfxShaderAnswers as pack_answers writes it: one byte per texture slot, image slot, image format, vertex input

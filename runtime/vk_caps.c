@@ -2,7 +2,7 @@
 // the driver (Facts), decide (vk_caps and what the translator is told), write both to the log.
 //
 // The home case is a GPU with 64-bit floats, storage buffers at any 4 bytes and shaders 32 lanes wide; with it the names
-// in the shader cache carry nothing extra (gfx_shader.c gfx_shader_set_host). Everything else is a way around something
+// in the shader cache carry nothing extra (gfx_program.h). Everything else is a way around something
 // a GPU lacks, and each can be forced on a GPU that lacks nothing, to try it there:
 //   TOTK_VK_NO_FLOAT64=1     no 64-bit floats: the translator works them out in 32 bits
 //   TOTK_VK_SSBO_ALIGN=<n>   storage buffers only at multiples of n: the translator adds the rest of the address in the
@@ -142,8 +142,8 @@ static uint32_t decide_gather(const VkCtx *c) {
 // Colour slots without a target below the last one with a target: with a dummy target there or empty. AMD's LLPC
 // compiler, in Windows' driver for RDNA 3 and 4 and in AMDVLK, drops what a fragment shader writes to slot 1 when slot 0
 // has no format and blending is dynamic. The pass that notes which object is where writes there, so Ultrahand, Fuse and
-// Ascend find nothing (issue #1971). Decided before the first pipeline, whose key has the formats (vk_pipeline.c
-// gkey_fill; the dummy: vk_standin.c standin_empty).
+// Ascend find nothing (issue #1971). Decided before the first pipeline, whose key has the formats (vk_fixedfn.c;
+// the dummy: vk_standin.c standin_empty).
 static void decide_empty_slots(void) {
     const char *v = cfg_get("TOTK_NULL_ATTACH");
     const int llpc = (vk_caps.amd_prop && !vk_caps.amd_sc) || facts.driver.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;

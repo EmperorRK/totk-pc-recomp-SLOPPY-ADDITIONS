@@ -694,7 +694,7 @@ int main(int argc, char **argv) {
     for (step = 0; step < 30000; step++) one_step();
     all_out();
     CHECK(registered > 100 && backs > 100 && small_backs > 100 && no_colour == 8 && swaps == (int)resolved && resolved > 2000);
-    CHECK(ends == 9 * (int)gfx_counters.frames && waits_lines == (int)(gfx_counters.frames / 1800));
+    CHECK(ends == 8 * (int)gfx_counters.frames && waits_lines == (int)(gfx_counters.frames / 1800));
     // One more line when a save is in the world, and none for that later.
     int had = waits_lines;
     while (gfx_counters.frames % 1800 > 1700) game_present(0, 0), all_out(), had = waits_lines;

@@ -20,8 +20,8 @@ import re
 from pathlib import Path
 
 # Runtime sources that can change what `totk.exe --prepare-shaders` writes (translated game shaders, the driver cache,
-# shader-prepared.bin) or how the stage-library warm build makes pipelines: gfx_shader.c translates the seed programs,
-# and vk_pipeline.c (with vk_device.c, vk_caps.c, vk_formats.c, vk_cel.c, vk_hwrt.c and vk_rt_shader.c) builds the
+# shader-prepared.bin) or how the stage-library warm build makes pipelines: gfx_ahead.c translates the seed programs
+# through gfx_shader.c and its gfx_*.c files, and vk_pipeline.c (with the vk_*.c files of the list below) builds the
 # stage libraries into the driver cache. Host post-processing passes (runtime/shaders/** and the other vk_*.c files
 # such as vk_dof.c, vk_ssrt.c, vk_gtao.c, vk_color_grade.c, vk_matlayer.c, vk_exec_draw.c) are never built or warmed
 # by --prepare-shaders, so edits to them keep the prepared shaders.
@@ -29,8 +29,12 @@ SHADER_ABI_PATTERNS = (
     'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c',
     'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'gfx.h', 'gfx_shader.c',
+    'gfx_ahead.c', 'gfx_met.c', 'gfx_met.h', 'gfx_program.c', 'gfx_program.h', 'gfx_reflect.c', 'gfx_reflect.h',
+    'gfx_store.c', 'gfx_store.h', 'gfx_translator.c', 'gfx_translator.h', 'sha256.c', 'sha256.h',
     'vk.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
     'vk_hwrt.c', 'vk_hwrt.h', 'vk_matlayer.h', 'vk_pass.h', 'vk_pipeline.c',
+    'vk_allow.c', 'vk_allow.h', 'vk_dynamic.c', 'vk_dynamic.h', 'vk_fixedfn.c', 'vk_fixedfn.h', 'vk_layout.c', 'vk_layout.h', 'vk_pipebuild.c',
+    'vk_pipebuild.h', 'vk_pipes.c', 'vk_pipes.h', 'vk_spirv.c', 'vk_spirv.h', 'vk_varying.c', 'vk_varying.h', 'vk_warm.c',
     'vk_rt_shader.c', 'vk_rt_shader.h',
     'host.h', 'loadwin.h', 'memx.h', 'nvn_hmap.h', 'tex.h',
     'platform/**',

@@ -1,4 +1,4 @@
-"""The unit tests of the renderer's memory, submissions, uniforms and pipelines: each compiles its files against a pretended driver.
+"""The unit tests of the renderer's memory, submissions, uniforms, shaders and pipelines: each compiles its files against a pretended driver.
 
 Like tests/present_units_check.py, but these run real threads and touch real memory, through runtime/platform. No game, window or GPU.
 --only <name> ... runs some.
@@ -47,6 +47,17 @@ UNITS = {
     'last_block': ('last_block', [[]], []),
     'object_motion': ('object_motion last_block', [[]], []),
     'support_block': ('support_block', [[]], []),
+    'met':          ('', [[]], []),
+    'store':        ('', [[]], []),
+    'program':      ('gfx_store sha256', [[]], []),
+    'reflect':      ('gfx_reflect', [[]], []),
+    'translator':   ('gfx_reflect gfx_store', [[]], []),
+    'shader':       ('gfx_shader gfx_store gfx_program gfx_reflect', [[]], []),
+    'shader_ahead': ('gfx_ahead', [[]], []),
+    'pipecache':    ('vk_pipecache', [[]], []),
+    'pipekeys':     ('', [[]], []),
+    'warm':         ('', [[]], []),
+    'allow':        ('vk_allow', [[]], []),
 }
 
 

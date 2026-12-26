@@ -38,7 +38,7 @@
 ## GPU portability
 
 - New Vulkan code queries the feature, extension, format or limit it uses and keeps a working path or a logged
-  fallback without it (provoking vertex and subgroup size pinning in `vk_pipeline.c` are examples).
+  fallback without it (provoking vertex in `vk_allow.c` and subgroup size pinning in `vk_caps.c` are examples).
 - Never hardcode what one GPU reports: alignments, subgroup size (RDNA4 may run wave64, old AMD Vega is wave64 only),
   depth formats, `maxPushDescriptors`.
 - One queue: every submit and present takes `vk_queue_lock`. Presenting from its own thread on a second queue gave

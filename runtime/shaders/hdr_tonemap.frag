@@ -24,7 +24,7 @@ layout(location = 0) out vec4 color;
 
 layout(set = 0, binding = 0, std140) uniform SupportBuffer {
     vec4 pad[92];
-    vec4 hdr;     // byte 1472 (vk_exec_draw.c support_fill): game white / HUD white, peak / game white, hue correction
+    vec4 hdr;     // byte 1472 (support_block.c): game white / HUD white, peak / game white, hue correction
     vec4 cg[4];   // bytes 1488..1551: HDR colour grading parity (Milestone 1 Phase 1.5); cg[3].y = OkLab chroma
 } support_buffer;
 layout(set = 0, binding = 1) uniform sampler2D fp_t_tcb_8;

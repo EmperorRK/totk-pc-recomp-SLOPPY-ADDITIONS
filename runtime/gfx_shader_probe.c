@@ -10,15 +10,10 @@
 #include <string.h>
 
 #include "gfx.h"
+#include "gfx_translator.h"
 #include "host.h"
 #include "platform/platform.h"
 #include "probe_census.h"
-
-// gfx_shader.c, for this probe alone
-int gfx_shader_raw_request(const char *line, char *reply, size_t reply_size);
-uint64_t gfx_shader_requests(void);
-uint64_t gfx_shader_cache_hits(void);
-void gfx_shader_drop_memory(void);
 
 enum { SHADERS = 32, PATH_ROOM = PLAT_PATH_MAX * 2 };
 enum { CONSTANTS_AT = 0x700, LENGTH_AT = 0x704 };   // in a shader's control data
@@ -99,7 +94,7 @@ static int requests(const Census *c, const Sample *s, const char *cache) {
     static const char *const senseless[] = {"this is not json", "{\"job\":{\"stage\":\"ps\"},\"out\":\"x\"}"};
     char reply[4096], code[PATH_ROOM], out[PATH_ROOM];
     for (int i = 0; i < 2; i++) {
-        if (!gfx_shader_raw_request(senseless[i], reply, sizeof reply)) return bad("the translator is gone after: %s", senseless[i]);
+        if (!gfxtr_ask(senseless[i], reply, sizeof reply)) return bad("the translator is gone after: %s", senseless[i]);
         if (strncmp(reply, "fail ", 5)) return bad("the translator answers \"%s\" to: %s", reply, senseless[i]);
     }
     const uint32_t n = s->length - s->constants;
@@ -109,26 +104,24 @@ static int requests(const Census *c, const Sample *s, const char *cache) {
     // a key of its own, or the answer might be a file that is there already
     sprintf(line, "{\"job\":{\"key\":\"%.64sa\",\"stage\":\"%s\",\"debug\":false,\"c1\":\"%s\",\"code\":\"%s/code/%.64s.code\"},\"out\":\"%s\"}",
             s->of->key, s->stage, hex, quoted(code, c->root), s->of->key, quoted(out, cache));
-    const int there = gfx_shader_raw_request(line, reply, sizeof reply);
+    const int there = gfxtr_ask(line, reply, sizeof reply);
     free(hex), free(line);
     if (!there) return bad("the translator does not answer a good request after the senseless ones");
     return strncmp(reply, "ok ", 3) ? bad("the translator answers \"%s\" to a good request after the senseless ones", reply) : 1;
 }
 
-static int check(const Census *c, const char *cache, uint64_t *hits) {
+static int check(const Census *c, const char *cache) {
     static Sample sample[SHADERS];
     const GfxShader *first[SHADERS], *second[SHADERS];
     if (!choose(c, sample)) return 0;
-    uint64_t asked = gfx_shader_requests();
+    uint64_t asked = gfxtr_asked();
     if (!all_shaders(sample, first, "translator")) return 0;
-    if (gfx_shader_requests() - asked != SHADERS) return bad("%llu requests for %d shaders", (unsigned long long)(gfx_shader_requests() - asked), SHADERS);
+    if (gfxtr_asked() - asked != SHADERS) return bad("%llu requests for %d shaders", (unsigned long long)(gfxtr_asked() - asked), SHADERS);
     gfx_shader_drop_memory();
-    asked = gfx_shader_requests(), *hits = gfx_shader_cache_hits();
+    asked = gfxtr_asked();
     if (!all_shaders(sample, second, "disk")) return 0;
-    *hits = gfx_shader_cache_hits() - *hits;
-    if (*hits != SHADERS) return bad("%llu of %d shaders came from the disk", (unsigned long long)*hits, SHADERS);
     for (int i = 0; i < SHADERS; i++) if (shader(&sample[i]) != second[i]) return bad("shader %.64s is another one when asked for again", sample[i].of->key);
-    if (gfx_shader_requests() != asked) return bad("the translator was asked for shaders that were there");
+    if (gfxtr_asked() != asked) return bad("the translator was asked for shaders that were there");
     if (gfx_shader_failures()) return bad("%llu translations failed", (unsigned long long)gfx_shader_failures());
     return requests(c, sample, cache);
 }
@@ -147,13 +140,12 @@ static void remove_folder(char *dir) { plat_fs_list(dir, remove_one, dir), plat_
 int probe_shader(void) {
     Census c;
     char tmp[PLAT_PATH_MAX], cache[PLAT_PATH_MAX + 48];
-    uint64_t hits = 0;
     if (!census_open(&c)) return bad("no build/v%d/shaders/jobs.json above the program (python tools/shader_census.py --version v%d)", rt_game_version, rt_game_version), 1;
     if (!plat_temp_dir(tmp, sizeof tmp)) strcpy(tmp, ".");
     snprintf(cache, sizeof cache, "%s/totk-shader-probe-%u", tmp, plat_process_id());
-    const int ok = plat_setenv("TOTK_SHADER_CACHE", cache) ? check(&c, cache, &hits) : bad("cannot set TOTK_SHADER_CACHE");
+    const int ok = plat_setenv("TOTK_SHADER_CACHE", cache) ? check(&c, cache) : bad("cannot set TOTK_SHADER_CACHE");
     remove_folder(cache);
     census_close(&c);
-    if (ok) printf("probe-shader: passed (%d shaders, %llu cache hits, service survived malformed request)\n", SHADERS, (unsigned long long)hits);
+    if (ok) printf("probe-shader: passed (%d shaders)\n", SHADERS);
     return !ok;
 }

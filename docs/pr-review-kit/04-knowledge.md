@@ -44,7 +44,7 @@ If a PR touches this code, confirm the fix still holds.
 | 20 fps | a yield back-off starting before 2 ms | `kernel.c` SVC 0x0B: no back-off |
 | weapons locked after a Fuse (#18) | timer remainder in (0, FLT_EPSILON] with the real-time step | patch under the `realtime` setting |
 | magenta/blue garbage or device lost on RDNA1/2 (#5) | writes into 3D BC block views | in `dev` |
-| black window after a driver update | a pipeline cache from another driver | `vk_pipeline.c` drops the cache by UUID |
+| black window after a driver update | a pipeline cache from another driver | `vk_pipecache.c` drops the cache by UUID |
 
 ## Known open risks
 

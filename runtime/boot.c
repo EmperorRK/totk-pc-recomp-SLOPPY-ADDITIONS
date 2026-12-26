@@ -410,7 +410,7 @@ void rt_boot(void) {
     if (!rt_config()->shot) vk_pipeline_async_enable();   // a --shot image must not depend on build timing
     // Shaders and pipelines recorded in earlier runs are made ready while the modules load, and go on while the guest
     // starts (prewarm_wait = 0, the default): a draw whose pipeline a prewarm job still owns moves that job to the draw
-    // queue (vk_pipeline.c promote) and skips or waits as for any pipeline that is building, so none is built twice.
+    // queue (vk_pipes.c) and skips or waits as for any pipeline that is building, so none is built twice.
     // prewarm_wait = 1 holds the guest until the prewarm ends, as before. A --shot run has no prewarm (async off).
     int overlap = !cfg_bool("TOTK_PREWARM_WAIT");
     lw_prewarm_overlap(overlap);

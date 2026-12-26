@@ -99,7 +99,7 @@ int vk_matlayer_own_view(int id, VkImageView *view, VkImage *image);
 // Live 32x4 RGBA32F profile LUT image view for compute shaders (vk_ssrt.c); 0 if unavailable. Rows 0 to 2 hold the kinds'
 // profiles, row 3 in x the gloss of item types 0 to 7 (vk_itemtype.h VK_ITEM_MARK) and of the picked levels from 8.
 int vk_matlayer_lut_view(VkImageView *view);
-// A shader's reflection text with one more combined texture: binding nb at this texture handle (gfx_shader.c handle_slot
+// A shader's reflection text with one more combined texture: binding nb at this texture handle (gfx_reflect.c slot_of
 // makes the slot of it). malloc'd; NULL when res has no texture list.
 char *vk_matlayer_reflection(const char *res, uint32_t nb, int handle);
 // Sets item type type's gloss (vk_itemtype.h) in every shader. Saved with the profiles.

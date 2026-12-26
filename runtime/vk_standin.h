@@ -10,7 +10,7 @@
 // nobody reads. Leaving it empty is allowed, but Intel's old driver for 6th to 10th generation graphics faulted in
 // vkCmdBeginRendering at the first scene passes (issue #1343; not proven to be this), and AMD's compiler dropped the
 // output of slot 1 where slot 0 had no format and the blend state is dynamic: Ultrahand could grab nothing (issue #1971).
-// The pipelines name the same format for those slots and mask their writes (vk_pipeline.c gkey_fill, target_wmask).
+// The pipelines name the same format for those slots and mask their writes (vk_fixedfn.c).
 //
 // Any thread may call. What is made here goes to GENERAL in the upload batch, which runs before the part being recorded.
 #pragma once

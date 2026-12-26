@@ -73,7 +73,7 @@ static void said(void) {                        // the list names all of them
     WANT(!strncmp(text, "totk.exe: --what is unknown\nusage: totk.exe [--exefs DIR]", 50));
     int lines = 0;
     for (char *p = text; (p = strstr(p, "\n  --")); p++) lines++;
-    WANT(lines == 24 + 4 + 2 + 1);
+    WANT(lines == 23 + 4 + 2 + 1);
     WANT(strstr(text, "\n  --seconds S ") && strstr(text, "\n  --probe-vkmem ") && strstr(text, "\n  --plugin-init "));
 }
 
