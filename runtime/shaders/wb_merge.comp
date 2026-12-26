@@ -1,40 +1,39 @@
 #version 450
-// Word merges of a VRAM mirror (vk_wback.c). One invocation per 32-bit word of the listed ranges; ranges are sorted by
-// their first invocation (x: word offset in the mirror-side binding, y: word offset in the other side's binding, z:
-// words, w: first invocation). Change-mask bit b covers the pool's word b; wbase is the pool word at x = 0.
-// - Write-back (mode 0, 1: merge): copies a word of what the GPU left in the mirror (Post) into the pool's
-//   imported buffer (Dst, guest memory) only where it differs from the snapshot taken before the GPU work (Pre), so
-//   words the GPU did not change keep what the CPU wrote meanwhile. Mode 1 also sets the word's bit in the value's
-//   change mask.
-// - Staged sync (mode 2: wb_copy_past): copies the CPU's staged words (Post) into the mirror (Dst), except the words an
-//   earlier value's write-back changed (their bit in that value's change mask): the staging read guest memory before
-//   that write-back landed, and the mirror already holds those GPU words.
+// Copies words between a pool and its mirror in video memory, but only those the other side has not changed meanwhile
+// (vk_wback.c). A lane does one 32-bit word; the lanes go through a list of ranges one after the other.
+//   KEEP, KEEP_AND_NOTE  from the mirror to the game's memory: the words the GPU changed, which are those that differ from
+//                        the copy taken before its work. What the CPU wrote beside them stays. NOTE marks them as changed.
+//   PAST                 from what the CPU has written to the mirror: all but the words marked by an earlier KEEP_AND_NOTE.
+//                        The CPU's copy was taken before those had arrived, and the mirror has them already.
+const uint KEEP = 0, KEEP_AND_NOTE = 1, PAST = 2;
 layout(local_size_x = 64) in;
-layout(std430, set = 0, binding = 0) readonly buffer Post { uint post[]; };
-layout(std430, set = 0, binding = 1) readonly buffer Pre { uint pre[]; };
-layout(std430, set = 0, binding = 2) buffer Dst { uint dst[]; };
-layout(std430, set = 0, binding = 3) readonly buffer Ranges { uvec4 rng[]; };
-layout(std430, set = 0, binding = 4) buffer Mask { uint mask[]; };
-layout(push_constant) uniform Push { uint nranges, total, mode, wbase; } pc;
+layout(push_constant) uniform Job {
+    uint ranges, words;     // how many; words in all of them together
+    uint way;
+    uint first_mark;        // the mark of word 0 of the mirror's binding
+};
+struct Range {
+    uint at, other;         // its first word in the mirror's binding, and in the copy's (KEEP: before; PAST: now)
+    uint size, lane;        // the lane that does its first word; the list is in their order
+};
+layout(std430, set = 0, binding = 0) readonly buffer Now { uint now[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Before { uint before[]; };
+layout(std430, set = 0, binding = 2) buffer Target { uint target[]; };
+layout(std430, set = 0, binding = 3) readonly buffer List { Range list[]; };
+layout(std430, set = 0, binding = 4) buffer Marks { uint marks[]; };     // a bit for each word of the pool
 
 void main() {
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= pc.total) return;
-    uint lo = 0, hi = pc.nranges;
-    while (hi - lo > 1) {
-        uint m = (lo + hi) >> 1;
-        if (rng[m].w <= i) lo = m;
-        else hi = m;
-    }
-    uvec4 r = rng[lo];
-    uint k = i - r.w, x = r.x + k, b = pc.wbase + x;
-    if (pc.mode == 2u) {
-        if ((mask[b >> 5] & (1u << (b & 31u))) == 0u) dst[x] = post[r.y + k];
-        return;
-    }
-    uint v = post[x];
-    if (v != pre[r.y + k]) {
-        dst[x] = v;
-        if (pc.mode == 1u) atomicOr(mask[b >> 5], 1u << (b & 31u));
+    uint lane = gl_GlobalInvocationID.x;
+    if (lane >= words) return;
+    uint i = 0;             // the last range that begins at or before this lane
+    for (uint hop = 1u << findMSB(ranges); hop != 0; hop >>= 1)
+        if (hop < ranges - i && list[i + hop].lane <= lane) i += hop;
+    uint in_range = lane - list[i].lane, at = list[i].at + in_range, other = list[i].other + in_range;
+    uint mark = 1u << (first_mark + at) % 32, in_marks = (first_mark + at) / 32;
+    if (way == PAST) {
+        if ((marks[in_marks] & mark) == 0) target[at] = now[other];
+    } else if (now[at] != before[other]) {
+        target[at] = now[at];
+        if (way == KEEP_AND_NOTE) atomicOr(marks[in_marks], mark);
     }
 }
