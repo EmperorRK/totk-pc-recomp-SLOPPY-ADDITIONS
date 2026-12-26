@@ -79,7 +79,7 @@ static _Noreturn void rt_fatal(const char *fmt, ...) {
     exit(70);
 }
 
-#define SAVE_BACKUPS 3
+FS_LIMITS
 
 static char save_root[1100], work_root[1100];
 static void need(int c, const char *m) { if (!c) rt_fatal("fs: %s", m); }
@@ -227,8 +227,8 @@ int main(int argc, char **argv) {
     // At every interruption the published ready tree rolls forward; backups never mix two versions.
     snprintf(p, sizeof p, "%s/peer", uid_target); write_bytes(p, "v3-recovered");
     for (int k = 1; k < 40; k++) {
-        char value[64], names[64][48], cutoff[48] = "";
-        int count = backup_names(names);
+        char value[64], names[64][64], cutoff[64] = "";
+        int count = probe_backup_names(names, 64, BK_COMMIT);
         if (count) snprintf(cutoff, sizeof cutoff, "%s", names[count - 1]);
         snprintf(value, sizeof value, "generation-%d", k);
         make_dirs(r3s0);
@@ -244,7 +244,7 @@ int main(int argc, char **argv) {
         assert(!strcmp(buf, value));
         snprintf(p, sizeof p, "%s/peer", uid_target); read_bytes(p, buf, sizeof buf);
         assert(!strcmp(buf, value));
-        count = backup_names(names);
+        count = probe_backup_names(names, 64, BK_COMMIT);
         for (int j = 0; j < count; j++) {
             if (strcmp(names[j], cutoff) <= 0) continue;
             char *dir = join(backup_root, names[j]);
@@ -298,7 +298,9 @@ def extract_sources():
     fs_dir = between(fs_src, '// ---- host directories', '// ---- save transactions')
     fs_tx_combined = between(fs_src, 'static char tx_root[1100]', '    if (exists(work_root)) {') + '    return;\n}\n'
 
-    return fs_dir, fs_tx_combined
+    limits = '\n'.join(l for l in fs_src.splitlines() if l.startswith(('#define SAVE_BACKUPS_DEFAULT', '#define SAVE_BOOT_BACKUPS_DEFAULT')))
+    names = 'static int probe_backup_names(' + between(fs_src, 'static int probe_backup_names(', '\n}\n').split('(', 1)[1] + '\n}\n'
+    return fs_dir, fs_tx_combined + names, limits
 
 
 def make_dir_link(link_path: Path, target_path: Path):
@@ -317,10 +319,11 @@ def main():
     if not shutil.which(cc) and not Path(cc).exists():
         sys.exit(f'compiler not found: {args.cc}')
 
-    fs_dir, fs_tx = extract_sources()
+    fs_dir, fs_tx, limits = extract_sources()
     src = (
         HARNESS.replace('FS_DIR_SLICE', fs_dir)
         .replace('FS_TX_SLICE', fs_tx)
+        .replace('FS_LIMITS', limits)
     )
 
     with tempfile.TemporaryDirectory(prefix='totk-save-symlink-') as td:
