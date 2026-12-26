@@ -57,6 +57,7 @@ running behind the menu.
 | | **Image quality** | the 3D scene upscaler and render scale, anti-aliasing, supersampling, texture filtering, draw distance, grass range, console mode |
 | | **Cel shading** | cel shading, eye highlights and the material kinds |
 | | **Lighting** | shadows, ambient occlusion, bounce light, reflections, placed lights, radiant armor |
+| | **Placed lights** | lamps and spotlights you set down in the world |
 | | **Ray tracing** | the ray tracing level and its parts |
 | | **Sky and weather** | day, night and cave brightness, sun rays, fog, clouds |
 | | **Particles** | fireflies, butterflies, leaves, ash and embers, snow, drops on the lens, dripping edges, placed particles |
@@ -110,8 +111,8 @@ This keeps the input steady without changing your output resolution.
 Open **F1 → Graphics → Lighting** to adjust shadows, ambient occlusion, screen-space reflections and global illumination.
 [All Lighting rows and defaults](settings-menu/graphics.md#lighting)
 
-- **[Placed lights](settings-gallery.md#placed-lights)** sets the colour, brightness, reach and shadows
-  for the next light. Press **F3** to place or remove one. Rebind it or assign a controller shortcut in **Keybinds**.
+- **[Placed lights](settings-gallery.md#placed-lights)** have a page of their own: lamps and spotlights with any colour,
+  placed with **F3** and changed while you watch. Rebind the key or assign a controller shortcut in **Keybinds**.
 
 ## Sky and weather
 

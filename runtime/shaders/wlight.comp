@@ -1,6 +1,6 @@
 #version 450
-// Placed lights (vk_wlight.c): up to four point lights the player sets down in the world. Each pixel of the lit scene
-// colour gets their light added, shaded with the surface the G-buffer describes, and each light shows as a small
+// Placed lights (vk_wlight.c): the lamps and spotlights the player sets down in the world. Each pixel of the lit scene
+// colour gets their light added, shaded with the surface the G-buffer describes, and a light may show as a small
 // glowing orb where nothing stands in front of it.
 //
 // The material rule is the one the cel-shading-off composite uses (cel_off.frag main), so a character looks the same
@@ -22,15 +22,19 @@ layout(binding = 0) uniform sampler2D u_depth;                   // the game's l
 layout(binding = 1) uniform sampler2D u_albedo;                  // G-buffer slot 1: albedo, material bits in alpha
 layout(binding = 2, r11f_g11f_b10f) uniform image2D u_scene;     // the lit scene colour, added to in place
 layout(binding = 3) uniform sampler2D u_normal;                  // G-buffer slot 3: packed normal, smoothness in alpha
+const int MAX_LIGHTS = 32;   // vk_wlight.h WLIGHT_MAX
 layout(binding = 4, std140) uniform U {
     vec4 size;     // xy: the scene's size, zw: one over it
     vec4 proj;     // x, y: the projection's scales, z: far (m), w: the number of lights
     vec4 cfg;      // x: 1 with cel shading on, y: debug view (1: the lights alone), z: 1 with the object classes bound,
                    // w: the camera's near plane (m), see lin_z
-    vec4 pos[4];   // xyz: the light in view space, w: its reach (m)
-    vec4 col[4];   // rgb: its colour times its strength, w: 0 no shadows, 1 contact shadows, 2 + c contact shadows
-                   // and the ray-traced visibility in channel c of u_lvis
     vec4 rt;       // xy: the last pixel of u_lvis, z: 1 when u_lvis is bound
+    vec4 pos[MAX_LIGHTS];   // xyz: the light in view space, w: its reach (m)
+    vec4 col[MAX_LIGHTS];   // rgb: its colour times its strength, w: 0 no shadows, 1 contact shadows, 2 + c contact
+                            // shadows and the ray-traced visibility in channel c of u_lvis
+    vec4 dir[MAX_LIGHTS];   // xyz: a spotlight's axis in view space, w: the cosine of the beam's edge, -2 for a light
+                            // that shines all around
+    vec4 ext[MAX_LIGHTS];   // x: the factor of the beam's soft edge, y: 1 when the light shows as an orb
 } u;
 
 // The view depth (m) of a linear depth value. The game stores (depth - near) / (far - near), 0 at the near plane (1 m
@@ -77,6 +81,13 @@ vec3 gbuf_normal(vec4 g, int bits) {
 
 float ign(vec2 p) {   // interleaved gradient noise
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+// How much of light i goes the way w (a unit vector from the light): 1 inside a spotlight's beam, falling to 0 at its edge
+float beam(int i, vec3 w) {
+    if (u.dir[i].w < -1.5) return 1.0;
+    float t = clamp((dot(w, u.dir[i].xyz) - u.dir[i].w) * u.ext[i].x, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
 }
 
 // 1 where the way from p toward the light is free over the first SH_REACH metres, by the depth on screen
@@ -167,9 +178,11 @@ void main() {
             float dist = length(to_l), reach = u.pos[i].w;
             if (dist >= reach) continue;
             vec3 L = to_l / max(dist, 1e-4);
+            float spot = beam(i, -L);
+            if (spot <= 0.0) continue;
             // falls off with the square of the distance past FALL_START metres, and to nothing at the reach
             float w = 1.0 - pow(dist / reach, 4.0);
-            float att = w * w / (1.0 + dist * dist / (FALL_START * FALL_START));
+            float att = spot * w * w / (1.0 + dist * dist / (FALL_START * FALL_START));
             float ndl = dot(N, L);
             // a surface flagged subsurface lets light through at the edge of the lit side, and it comes out red
             float wrap = 0.35 * sss;
@@ -206,12 +219,14 @@ void main() {
     // the orbs: a pixel's ray at the light's depth passes this far from it; shown where the light is in front
     for (int i = 0; i < n; i++) {
         float lz = -u.pos[i].z;
-        if (lz < 0.1 || (!sky && lz > z + 0.03)) continue;
+        if (u.ext[i].y < 0.5 || lz < 0.1 || (!sky && lz > z + 0.03)) continue;
         vec3 q = view_pos(uv, lz);
         float r = length(q.xy - u.pos[i].xy);
+        if (r >= ORB_HALO * 2.0) continue;   // the halo ends there
+        float seen = mix(0.12, 1.0, beam(i, normalize(-u.pos[i].xyz)));   // a spotlight is dim from outside its beam
         float core = exp(-(r * r) / (ORB_CORE * ORB_CORE)), halo = 1.0 / (1.0 + (r * r) / (ORB_HALO * ORB_HALO * 0.1));
         halo = halo * halo * smoothstep(ORB_HALO * 2.0, 0.0, r);
-        add += u.col[i].rgb * (core * ORB_CORE_GAIN + halo * ORB_HALO_GAIN);
+        add += u.col[i].rgb * seen * (core * ORB_CORE_GAIN + halo * ORB_HALO_GAIN);
     }
 
     if (u.cfg.y > 0.5) {

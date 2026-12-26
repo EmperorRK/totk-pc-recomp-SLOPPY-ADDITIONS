@@ -44,6 +44,7 @@
 #include "ui/layout_edit.h"
 #include "ui_layout.h"
 #include "ui/binds_page.h"
+#include "ui/color_picker.h"
 #include "ui/menu_bg.h"
 #include "ui/menu_search.h"
 #include "ui/option_rows.h"
@@ -77,6 +78,7 @@ extern "C" {
 #include "coop_chat.h"
 #include "look_presets.h"
 #include "shader_groups.h"
+#include "vk_wlight.h"
 #include "map_chests.h"
 #include "menu_cam.h"
 #include "mods.h"
@@ -134,9 +136,6 @@ void vk_color_copy_sdr_to_hdr(void);
 void vk_color_reset_defaults(int hdr_profile);
 void vk_color_apply_builtin_preset(const char *name, int hdr_profile);
 int playtime_get(uint64_t *total_s, uint64_t *session_s);   // playtime.c
-void vk_wlight_hotkey(void);       // vk_wlight.c: set down a light above the player or take away the one at hand
-void vk_wlight_clear(void);        // vk_wlight.c: take all placed lights away
-int vk_wlight_count(void);         // vk_wlight.c: how many are placed
 void vk_emitters_hotkey(void);     // vk_emitters.c: set down a particle emitter or take away the one at hand
 void vk_emitters_clear(void);      // vk_emitters.c: take all of them away
 int vk_emitters_count(void);       // vk_emitters.c: how many are placed
@@ -948,6 +947,114 @@ static void rows_picture(void) {
     }
 }
 
+// The selected placed light's place: three rows that move it along the camera's axes from where it was when it was chosen.
+// Turning the camera makes where it is now the new start, so "left" stays the picture's left.
+static void rows_light_place(const WLightInfo &l) {
+    static uint32_t of;
+    static float from[3], put[3], ahead[3], by[3];   // by: right, up, away (m)
+    float eye[3], dir[3];
+    if (!gfx_camera_view(eye, dir)) dir[0] = 0, dir[1] = 0, dir[2] = -1;
+    const float turned = dir[0] * ahead[0] + dir[1] * ahead[1] + dir[2] * ahead[2];
+    // moved by something else (Bring the light here), another light, or the camera turned by more than about 5 degrees
+    if (of != l.serial || memcmp(put, l.pos, sizeof put) || turned < 0.996f) {
+        of = l.serial;
+        memcpy(from, l.pos, sizeof from), memcpy(put, l.pos, sizeof put), memcpy(ahead, dir, sizeof ahead);
+        by[0] = by[1] = by[2] = 0;
+    }
+    bool moved = opt_slider_text("##wlight_side", menu_text(UI_MENU_WLIGHT_SIDE), &by[0], 0, -10, 10,
+                                 menu_text(UI_MENU_WLIGHT_SIDE_DESC), 0.1f, "%+.1f m");
+    moved |= opt_slider_text("##wlight_height", menu_text(UI_MENU_WLIGHT_HEIGHT), &by[1], 0, -10, 10,
+                             menu_text(UI_MENU_WLIGHT_HEIGHT_DESC), 0.1f, "%+.1f m");
+    moved |= opt_slider_text("##wlight_ahead", menu_text(UI_MENU_WLIGHT_AHEAD), &by[2], 0, -10, 10,
+                             menu_text(UI_MENU_WLIGHT_AHEAD_DESC), 0.1f, "%+.1f m");
+    if (!moved) return;
+    // level axes, so a camera that looks down still moves the light along the ground
+    float flat = hypotf(ahead[0], ahead[2]), fx = 0, fz = -1;
+    if (flat > 1e-3f) fx = ahead[0] / flat, fz = ahead[2] / flat;
+    put[0] = from[0] - fz * by[0] + fx * by[2], put[1] = from[1] + by[1], put[2] = from[2] + fx * by[0] + fz * by[2];
+    vk_wlight_move(l.serial, put);
+}
+
+// The lights the player sets down (vk_wlight.c). The settings are the look of the light chosen in the first list, or with
+// none chosen of the next one placed; vk_wlight_menu_sync carries them over.
+static void rows_placed_lights(float scale) {
+    opt_group(UI_MENU_GRP_WLIGHT);
+    opt_toggle("TOTK_WORLD_LIGHTS", UI_MENU_WLIGHT, UI_MENU_WLIGHT_DESC);
+    if (!strcmp(cfg_value("TOTK_WORLD_LIGHTS"), "0")) return;
+
+    vk_wlight_menu_sync();
+    static WLightInfo l[WLIGHT_MAX];
+    static char names[WLIGHT_MAX][64];
+    const char *shown[WLIGHT_MAX + 1] = {menu_text(UI_MENU_WLIGHT_NEXT)};
+    const int n = vk_wlight_all(l);
+    const uint32_t selected = vk_wlight_selected();
+    float eye[3], dir[3];
+    const bool cam = gfx_camera_view(eye, dir) != 0;
+    int at = 0;
+    for (int i = 0; i < n; i++) {
+        const float d = cam ? hypotf(hypotf(l[i].pos[0] - eye[0], l[i].pos[1] - eye[1]), l[i].pos[2] - eye[2]) : 0;
+        snprintf(names[i], sizeof names[i], menu_text(l[i].look.spot ? UI_MENU_WLIGHT_NAME_SPOT : UI_MENU_WLIGHT_NAME_LAMP),
+                 i + 1, (double)d);
+        shown[i + 1] = names[i];
+        if (l[i].serial == selected) at = i + 1;
+    }
+    static char count[48];
+    snprintf(count, sizeof count, menu_text(UI_MENU_WLIGHT_COUNT), n);
+    if (opt_button("##wlight_place", UI_MENU_WLIGHT_PLACE, UI_MENU_WLIGHT_PLACE_DESC, count)) vk_wlight_place();
+    int pick = at;
+    opt_pick_text("##wlight_pick", menu_text(UI_MENU_WLIGHT_PICK), shown, n + 1, &pick, menu_text(UI_MENU_WLIGHT_PICK_DESC));
+    if (pick != at) vk_wlight_select(pick ? l[pick - 1].serial : 0);   // the settings are its own from the next frame on
+
+    static const UiTextId shapes[] = {UI_MENU_WLIGHT_LAMP, UI_MENU_WLIGHT_SPOT};
+    opt_choice("TOTK_WORLD_LIGHT_SHAPE", UI_MENU_WLIGHT_SHAPE, shapes, 2, UI_MENU_WLIGHT_SHAPE_DESC);
+    opt_slider("TOTK_WORLD_LIGHT_BRIGHTNESS", UI_MENU_WLIGHT_BRIGHT, 5, 1000, UI_MENU_WLIGHT_BRIGHT_DESC, 5, "%.0f %%");
+    opt_slider("TOTK_WORLD_LIGHT_RADIUS", UI_MENU_WLIGHT_RADIUS, 1, 100, UI_MENU_WLIGHT_RADIUS_DESC, 1, "%.0f m");
+    opt_toggle("TOTK_WORLD_LIGHT_SHADOWS", UI_MENU_WLIGHT_SHADOWS, UI_MENU_WLIGHT_SHADOWS_DESC);
+    opt_toggle("TOTK_WORLD_LIGHT_GLOW", UI_MENU_WLIGHT_GLOW, UI_MENU_WLIGHT_GLOW_DESC);
+
+    uint32_t rgb = vk_wlight_color(cfg_value("TOTK_WORLD_LIGHT_COLOR"));
+    char hex[16];
+    bool colored = opt_color_row("TOTK_WORLD_LIGHT_COLOR", UI_MENU_WLIGHT_COLOR, UI_MENU_WLIGHT_COLOR_DESC, rgb, hex, sizeof hex) &&
+                   menu_palette_parse_one(hex, &rgb);
+    static ColorPicker picker;
+    const ColorPickerRows rows = {
+        "##wlight_field", "##wlight_lightness", "##wlight_vivid", "##wlight_hue",
+        menu_text(UI_MENU_WLIGHT_FIELD), menu_text(UI_MENU_WLIGHT_FIELD_DESC),
+        menu_text(UI_MENU_WLIGHT_LIGHTNESS), menu_text(UI_MENU_WLIGHT_LIGHTNESS_DESC),
+        menu_text(UI_MENU_WLIGHT_VIVID), menu_text(UI_MENU_WLIGHT_VIVID_DESC),
+        menu_text(UI_MENU_WLIGHT_HUE), menu_text(UI_MENU_WLIGHT_HUE_DESC),
+        93, 100, 77,   // the default #FFE5BF
+        40, nullptr};
+    colored |= color_picker(&picker, rows, &rgb, scale);
+    if (colored) {
+        snprintf(hex, sizeof hex, "#%06X", (unsigned)rgb & 0xFFFFFFu);
+        cfg_set("TOTK_WORLD_LIGHT_COLOR", hex);
+        opt_save_soon();
+    }
+
+    static const UiTextId aims[] = {UI_MENU_WLIGHT_AIM_CAMERA, UI_MENU_WLIGHT_AIM_DOWN, UI_MENU_WLIGHT_AIM_CHARACTER,
+                                    UI_MENU_WLIGHT_AIM_KEEP};
+    if (!strcmp(cfg_value("TOTK_WORLD_LIGHT_SHAPE"), "spot")) {
+        opt_choice("TOTK_WORLD_LIGHT_AIM", UI_MENU_WLIGHT_AIM, aims, 4, UI_MENU_WLIGHT_AIM_DESC);
+        if (opt_button("##wlight_point_camera", UI_MENU_WLIGHT_POINT_CAMERA, UI_MENU_WLIGHT_POINT_CAMERA_DESC)) vk_wlight_point(0);
+        if (at && opt_button("##wlight_point_character", UI_MENU_WLIGHT_POINT_CHARACTER, UI_MENU_WLIGHT_POINT_CHARACTER_DESC))
+            vk_wlight_point(1);
+        opt_toggle("TOTK_WORLD_LIGHT_FOLLOW", UI_MENU_WLIGHT_FOLLOW, UI_MENU_WLIGHT_FOLLOW_DESC);
+        opt_slider("TOTK_WORLD_LIGHT_HEADING", UI_MENU_WLIGHT_HEADING, 0, 360, UI_MENU_WLIGHT_HEADING_DESC, 1, "%.0f\xC2\xB0");
+        opt_slider("TOTK_WORLD_LIGHT_TILT", UI_MENU_WLIGHT_TILT, -90, 90, UI_MENU_WLIGHT_TILT_DESC, 1, "%.0f\xC2\xB0");
+        opt_slider("TOTK_WORLD_LIGHT_CONE", UI_MENU_WLIGHT_CONE, 5, 170, UI_MENU_WLIGHT_CONE_DESC, 1, "%.0f\xC2\xB0");
+        opt_slider("TOTK_WORLD_LIGHT_SOFTNESS", UI_MENU_WLIGHT_SOFTNESS, 0, 100, UI_MENU_WLIGHT_SOFTNESS_DESC, 5, "%.0f %%");
+    }
+
+    if (at) {
+        rows_light_place(l[at - 1]);
+        if (opt_button("##wlight_here", UI_MENU_WLIGHT_HERE, UI_MENU_WLIGHT_HERE_DESC)) vk_wlight_here(selected);
+        if (opt_button("##wlight_copy", UI_MENU_WLIGHT_COPY, UI_MENU_WLIGHT_COPY_DESC)) vk_wlight_copy(selected);
+        if (opt_button("##wlight_remove", UI_MENU_WLIGHT_REMOVE, UI_MENU_WLIGHT_REMOVE_DESC)) vk_wlight_remove(selected);
+    }
+    if (opt_button("##wlight_clear", UI_MENU_WLIGHT_CLEAR, UI_MENU_WLIGHT_CLEAR_DESC)) vk_wlight_clear();
+}
+
 // Lighting: what decides how shadows, ambient light, reflections and rays are worked out. These rows used to end the
 // Screen tab, behind the resolution and scaling rows, which is why finding the ray tracing switch took a scroll.
 static void tab_lighting(float scale) {
@@ -1019,23 +1126,7 @@ static void tab_lighting(float scale) {
     opt_slider("TOTK_WATER_GLOW", UI_MENU_WATER_GLOW, 0, 100, UI_MENU_WATER_GLOW_DESC, 10, "%.0f %%");
     opt_slider("TOTK_WATER_RAIN", UI_MENU_WATER_RAIN, 0, 100, UI_MENU_WATER_RAIN_DESC, 10, "%.0f %%");
 
-    // vk_wlight.c: the lights the player sets down. The "new light" rows are what the next one placed gets
-    opt_group(UI_MENU_GRP_WLIGHT);
-    opt_toggle("TOTK_WORLD_LIGHTS", UI_MENU_WLIGHT, UI_MENU_WLIGHT_DESC);
-    if (strcmp(cfg_value("TOTK_WORLD_LIGHTS"), "0")) {
-        static const UiTextId wl_col[] = {UI_MENU_WLIGHT_WARM, UI_MENU_WLIGHT_WHITE, UI_MENU_WLIGHT_COOL,
-                                          UI_MENU_WLIGHT_RED, UI_MENU_WLIGHT_GREEN, UI_MENU_WLIGHT_BLUE,
-                                          UI_MENU_WLIGHT_PURPLE};
-        opt_choice("TOTK_WORLD_LIGHT_COLOR", UI_MENU_WLIGHT_COLOR, wl_col, 7, UI_MENU_WLIGHT_COLOR_DESC);
-        opt_slider("TOTK_WORLD_LIGHT_BRIGHTNESS", UI_MENU_WLIGHT_BRIGHT, 10, 400, UI_MENU_WLIGHT_BRIGHT_DESC, 10,
-                   "%.0f %%");
-        opt_slider("TOTK_WORLD_LIGHT_RADIUS", UI_MENU_WLIGHT_RADIUS, 2, 30, UI_MENU_WLIGHT_RADIUS_DESC, 1, "%.0f m");
-        opt_toggle("TOTK_WORLD_LIGHT_SHADOWS", UI_MENU_WLIGHT_SHADOWS, UI_MENU_WLIGHT_SHADOWS_DESC);
-        static char wl_count[48];
-        snprintf(wl_count, sizeof wl_count, menu_text(UI_MENU_WLIGHT_COUNT), vk_wlight_count());
-        if (opt_button("##wlight_place", UI_MENU_WLIGHT_PLACE, UI_MENU_WLIGHT_PLACE_DESC, wl_count)) vk_wlight_hotkey();
-        if (opt_button("##wlight_clear", UI_MENU_WLIGHT_CLEAR, UI_MENU_WLIGHT_CLEAR_DESC)) vk_wlight_clear();
-    }
+    rows_placed_lights(scale);
 
     // vk_vfog.c: our own fog, walked through and lit
     opt_group(UI_MENU_GRP_VFOG);
