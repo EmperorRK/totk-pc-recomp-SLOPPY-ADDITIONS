@@ -70,8 +70,25 @@ site garments main 161d8f4 11000f29 @call:main+3adfb40 11000f29   # add w9, w25,
 # Regular body contacts only. Leave pinching and landscape contacts on the original path.
 site garments main 15186ac 97fffdfd @host:b30   # bl main+1517ea0 -> page+0xb30
 
+# The paraglider follows the stick by 10% of the way in every update, so above 30 fps Link changed direction faster, about twice
+# as fast at 60 fps. With k = 0.1 and r the update's length in 1/30 s the share becomes k * r / (1 + k / 2 * (r - 1)): k itself
+# at r = 1, and close to 1 - (1 - k)^r at other frame rates. The way ends at Link's present speed plus a step, and the function
+# that adds the step scales it by r. Both together would speed him up too slowly, so that function is handed the steps / r.
+set glide    TOTK_HIGHFPS_FIX    1
+site glide main 23f9f88 1e204002 1e204002 9000ab28 f9453908 f9400108 bd401103 1e231842 1e23196b   # fmov s2, s0
+#   the same; adrp x8, main+0x395d000; ldr x8, [x8, #0xa70]; ldr x8, [x8]; ldr s3, [x8, #0x10] (r); fdiv s2, s2, s3; fdiv s11, s11, s3 (move_speed has a site behind it)
+site glide main 23f9fe4 2d448a81 2d448a81 9000ab28 f9453908 f9400108 bd401103 1e2c1004 1e2e1006 1e200884 1e263867 1e270884 1e262884 1e230800 1e241800   # ldp s1, s2, [x20, #0x24]
+#   the same load; r into s3 as above; then the formula on s4 (k)
+
 # Trampolines threw Link less high above 30 fps: the check for slow motion must not see the frame's length.
 site bounce main 562a64 bd402920 bd402920 bd403921 1e210800   # ldr s0, [x9, #0x28] -> ldr s0, [x9, #0x28]; ldr s1, [x9, #0x38]; fmul s0, s0, s1
+
+# Link swims towards the speed the stick asks for by 17.5% of the way in every update, so above 30 fps he got going faster:
+# about twice as fast at 60 fps. With k = 0.175, r the update's length in 1/30 s and q = k / -ln(1 - k), the share becomes
+# k * r / (q + r * (1 - q)): k itself at r = 1, and close to 1 - (1 - k)^r at other frame rates.
+set swim     TOTK_HIGHFPS_FIX    1
+site swim main 241309c bd415d25 bd415d25 d000aa49 f9453929 f9400129 bd401126 52a7ed09 729c3b69 1e270127 1e2e1010 1e273a10 1e260a10 1e272a10 1e2608a5 1e3018a5   # ldr s5, [x9, #0x15c]
+#   the same load; adrp x9, main+0x395d000; ldr x9, [x9, #0xa70]; ldr x9, [x9]; ldr s, [x9, #0x10] (r); then the formula, with the result in s5
 
 # Things that stayed see-through or invisible above 63 fps. Fading in and out adds 2.1 x ratio to a counter each frame,
 # cut to a whole number, and at short frames that is 0. The four sites add at least 1: clz gives 32 for 0 only, and 32
@@ -82,6 +99,12 @@ site fade main 95dd24 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # fcvtzs w8
 site fade main 5a5dfc 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # the same, fade of placed objects in the thread that updates their distances
 site fade main 6155e4 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # fcvtzs w10, s0 -> fcvtzs w10, s0; clz w11, w10; lsr w11, w11, #5; add w10, w10, w11
 site fade main 615660 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # fcvtzs w10, s0 -> fcvtzs w10, s0; clz w11, w10; lsr w11, w11, #5; add w10, w10, w11
+
+# Insects that flee flutter around their course by an angle added in every update, so above 30 fps they swerved faster:
+# twice as fast at 60 fps. Multiply the angle by the update's length in 1/30 s.
+set insectweave TOTK_HIGHFPS_FIX    1
+site insectweave main 24ace94 1e202820 b000a589 f9453929 f9400129 bd401122 1e220800 1e202820   # fadd s0, s1, s0
+#   adrp x9, main+0x395d000; ldr x9, [x9, #0xa70]; ldr x9, [x9]; ldr s2, [x9, #0x10]; fmul s0, s0, s2; fadd s0, s1, s0
 
 # Output resolution (runtime/resolution.c). The window size comes from page +48, the size of the final picture from
 # page +32; the address of the display's settings goes to page +40.
