@@ -62,12 +62,15 @@ class Kit:
         self.profile = None             # the execution profile the code is compiled with; every object depends on it
         self._libraries(o('deps'))
 
-        # -fno-strict-aliasing: both read the game's memory as whatever the moment asks for
+        # -fno-strict-aliasing: both read the game's memory as whatever the moment asks for.
+        # -fdenormal-fp-math=dynamic: the game chooses at run time whether denormals count as zero (FPCR.FZ, MXCSR here).
+        # Without it clang tests a number that comes from a general register for 0.0 as an integer (tests/diff/random_func.py)
         march = f'-march=x86-64-{o("cpu")}'
         abi = [f'-DRT_LIFTED_ABI={o("lifted_abi")}']
         if windows and o('lifted_abi') == 2:
             abi.append('-mno-red-zone')     # that convention lets a function use the stack below its own, where Windows writes
-        self.gen = ['-O2' if o('pgo') or o('gen_o2') else '-O1', '-fno-strict-aliasing', '-Wno-return-type', '-Wno-unused-label', '-fvisibility=hidden', march, *abi]
+        self.gen = ['-O2' if o('pgo') or o('gen_o2') else '-O1', '-fno-strict-aliasing', '-Wno-return-type', '-Wno-unused-label', '-fvisibility=hidden',
+                    '-fdenormal-fp-math=dynamic', march, *abi]
         self.rt = ['-O2', '-g', '-Wall', '-fno-strict-aliasing', march]
         if windows:
             self.rt.append('-D_WIN32_WINNT=0x0A00')     # Windows 10; llvm-mingw's headers would hide what came after Windows 7

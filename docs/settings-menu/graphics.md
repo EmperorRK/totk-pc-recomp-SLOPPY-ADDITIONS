@@ -94,7 +94,7 @@
 | **Depth and bounce** | | | | | |
 | Ambient occlusion | [`gtao_quality`](../../totk.ini.example#L639) | choice | off | off, low, medium, high, ultra | GPU cost: ~1.0 ms at 4K full-res (RTX 4090) — leave Off on handhelds; Medium/High adds depth in corners and foliage. |
 | ↳ Strength | [`gtao_strength`](../../totk.ini.example#L640) | slider | 100 | 0 to 200 % | GPU cost: none (tunes the active XeGTAO pass) — adjust strength or radius to taste once XeGTAO is enabled. |
-| ↳ Reach | [`gtao_radius`](../../totk.ini.example#L641) | slider | 1.0 | 0.2 to 3.0 m | GPU cost: none (tunes the active XeGTAO pass) — adjust strength or radius to taste once XeGTAO is enabled. |
+| ↳ Reach | [`gtao_radius`](../../totk.ini.example#L641) | slider | 1.5 | 0.2 to 4.0 m | GPU cost: none (tunes the active XeGTAO pass) — adjust strength or radius to taste once XeGTAO is enabled. |
 | Game's own ambient occlusion | [`game_ao`](../../totk.ini.example#L646) | slider | 100 | The game's own ambient occlusion, percent of it kept (Lighting tab, live): the game works it out at quarter size, and at high resolutions it can leave dark edges and flicker on far buildings. | GPU cost: none (one half-size pass below 100 %) — lower it if far buildings show dark edges or flicker; XeGTAO can take its place. |
 | Bounce light | [`ssgi_quality`](../../totk.ini.example#L657) | choice | off | off, low, medium, high | GPU cost: heavy (~3.7 ms at 4K together with SSR on RTX 4090) — high GPU hit; keep Off unless you have strong GPU headroom. |
 | ↳ Strength | [`ssgi_bounce`](../../totk.ini.example#L658) | slider | 100 | 0 to 200 % | GPU cost: none (tunes the active SSGI pass) — adjust bounce intensity once SSGI is enabled. |
@@ -310,7 +310,7 @@
 | Fade | [`color_fade`](../../totk.ini.example#L502) | slider | 0 | 0 to 100 %: lifts black to grey like an old print (SDR only) | GPU cost: tiny (a few more lines in the existing color pass) — safe on any GPU. |
 | **Clarity** (closed until opened) | | | | | |
 | Clarity | [`color_clarity`](../../totk.ini.example#L465) | slider | 0 | 0 to 100 % | GPU cost: low (~0.2-0.4 ms when above 0%; larger radius samples more pixels) — leave 0% on weak GPUs if you want max FPS. |
-| Clarity radius | [`color_clarity_radius`](../../totk.ini.example#L466) | slider | 2.0 | 1.0 to 8.0 px | GPU cost: low (~0.2-0.4 ms when above 0%; larger radius samples more pixels) — leave 0% on weak GPUs if you want max FPS. |
+| Clarity radius | [`color_clarity_radius`](../../totk.ini.example#L466) | slider | 3 | 1.0 to 8.0 px | GPU cost: low (~0.2-0.4 ms when above 0%; larger radius samples more pixels) — leave 0% on weak GPUs if you want max FPS. |
 | Clarity threshold | [`color_clarity_thresh`](../../totk.ini.example#L467) | slider | 5 | 0 to 20 % | GPU cost: low (~0.2-0.4 ms when above 0%; larger radius samples more pixels) — leave 0% on weak GPUs if you want max FPS. |
 | Clarity limit | [`color_clarity_limit`](../../totk.ini.example#L468) | slider | 18 | 1 to 18 %: the most clarity changes a pixel; lower avoids halos on strong edges | GPU cost: low (~0.2-0.4 ms when above 0%; larger radius samples more pixels) — leave 0% on weak GPUs if you want max FPS. |
 | **Automatic correction** (closed until opened) | | | | | |

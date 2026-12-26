@@ -1,464 +1,540 @@
-"""tools/exefs_patches.py on modules it makes itself: code writes become sites, data writes become runs of the data file
-as emulators apply a patch file before the dynamic linker (plain bytes, DT_RELR words rebased, writes into words an
-explicit-addend relocation fills dropped), the writes it refuses (outside the image, into the linker's tables or a
-lazily bound pointer), the status and data files, and the check after the lift against the bytes recomp/gen.py lists in
-folded.txt, with gen.py run on a module with one jump table; code caves the inline rules refuse, lifted as new code
-(new_code) and run through gen.py. No game files.
+"""tools/exefs_patches.py: does a mod's patch file do in the lifted game what it does on a console? No game files.
 
-Run with .venv (lz4 and numpy, as recomp/): python tests/exefs_patches_test.py
+On a console the file changes main in memory before its dynamic linker runs, and then the changed code runs. Random patch
+files for random small modules go two ways here:
+  the console     the bytes of the file are written, the relocations applied, and Unicorn runs the functions
+  the port        the original code runs with the `site` and `code` lines of the tool in it, one instruction at a time, and
+                  its `data` lines are stored after the relocations, as runtime/mods_exefs.c does
+Memory and registers must come out the same. The code caves of the files have what mods' caves have: branches, calls,
+callbacks, literals, jumps over the game's functions into the next gap. The port's way also stops where the C would have
+nothing: at zeros without a `code` line, or behind a branch to a place that is no function start.
+
+What the tool has to refuse, the formats of the files, and its command line with the check after the lift have cases of
+their own.
+
+Usage: exefs_patches_test.py [--cases N] [--seed S]
 """
+import argparse
+import contextlib
+import io
+import random
 import struct
-import subprocess
 import sys
 import tempfile
-import unittest
+import traceback
 from pathlib import Path
+from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / 'tools'))
+import unicorn as uc
+from unicorn import arm64_const as A
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / folder) for folder in ('tests', 'tools', 'recomp')]
 import exefs_patches as ep  # noqa: E402
-
-BUILD_ID = bytes.fromhex('0123456789abcdef') + bytes(24)
-BID_NAME = '0123456789ABCDEF'   # an IPS file name may leave the build id's trailing zeros out
-MOV_W8_100, MOV_W8_200, RET = 0x52802008, 0x52804008, 0xD65F03C0
-R_RELATIVE, R_GLOB_DAT, R_JUMP_SLOT = 1027, 1025, 1026
-MAIN_BASE = 0x7000000000   # main's base in the layout (recomp/layout.py FIRST_BASE), in the names of lifted functions
-
-
-def nso(text, ro, data, bss=0x1000):
-    """An uncompressed NSO with .text at 0, .rodata at 0x1000 and .data at 0x2000."""
-    segs = [(0x0, text), (0x1000, ro), (0x2000, data)]
-    hdr = bytearray(0x100)
-    hdr[0:4] = b'NSO0'
-    off = 0x100
-    for i, (mem, d) in enumerate(segs):
-        struct.pack_into('<IIII', hdr, 0x10 + 0x10 * i, off, mem, len(d), bss if i == 2 else 0)
-        struct.pack_into('<I', hdr, 0x60 + 4 * i, len(d))
-        off += len(d)
-    hdr[0x40:0x60] = BUILD_ID
-    return bytes(hdr) + b''.join(d for _, d in segs)
-
-
-def put(buf, off, data):
-    buf[off:off + len(data)] = data
-
-
-def reloc_module():
-    """fn at 0x8 (mov w8, #0x100; ret); .rodata: constants at 0x1000, MOD0 at 0x1100 and the relocation tables at
-    0x1200 (RELA: a RELATIVE word at 0x2100, a GLOB_DAT word at 0x2108), 0x1300 (JMPREL: a JUMP_SLOT word at 0x2110)
-    and 0x1400 (RELR: the word at 0x2118, addend 0x30); .data: .dynamic at 0x2000, plain bytes at 0x2200."""
-    text = struct.pack('<4I', 0x14000002, 0x1100, MOV_W8_100, RET)
-    ro = bytearray(0x500)
-    put(ro, 0x000, b'constant bytes!!')
-    put(ro, 0x100, b'MOD0' + struct.pack('<6i', 0x2000 - 0x1100, 0, 0, -0x1100, -0x1100, 0))
-    put(ro, 0x200, struct.pack('<QQq', 0x2100, R_RELATIVE, 0x8) + struct.pack('<QQq', 0x2108, R_GLOB_DAT, 0))
-    put(ro, 0x300, struct.pack('<QQq', 0x2110, R_JUMP_SLOT, 0))
-    put(ro, 0x400, struct.pack('<Q', 0x2118))
-    data = bytearray(0x300)
-    dyn = [(7, 0x1200), (8, 48), (23, 0x1300), (2, 24), (0x24, 0x1400), (0x23, 8), (0, 0)]
-    put(data, 0x000, b''.join(struct.pack('<QQ', t, v) for t, v in dyn))
-    put(data, 0x118, struct.pack('<Q', 0x30))
-    put(data, 0x200, b'ABCDEFGH')
-    return nso(text, bytes(ro), bytes(data))
-
-
-# A module with one jump table (clang's compressed form), assembled from:
-#        b fn                         ; 0x0
-#        .word mod0                   ; 0x4: the MOD0 offset
-#   fn:  cmp w0, #3                   ; 0x8
-#        b.hi Ldefault
-#        adrp x8, table               ; table = 0x1020: .byte 0, 2, 4, 6
-#        add x8, x8, #0x20
-#        adr x9, L0
-#        ldrb w10, [x8, w0, uxtw]
-#        add x9, x9, x10, lsl #2
-#        br x9
-#   L0..L3: mov w0, #10/20/30/40; ret ; Ldefault: mov w0, #0; ret
-# .rodata: 32 bytes of text before the table, 21 after it, MOD0 at 0x1040 and a RELATIVE relocation to fn (the
-# lifter's function seed); .data: .dynamic (DT_RELA) and the relocated word.
-JT_TEXT = bytes.fromhex(
-    '02000014401000001f0c0071e8010054080000b008810091890000100a49603829090a8b20011fd640018052c0035fd680028052'
-    'c0035fd6c0038052c0035fd600058052c0035fd600008052c0035fd6')
-JT_RO = bytes.fromhex(
-    '756e746f7563686564206279746573206265666f726520746865207461626c6500020406627974657320616674657220746865'
-    '207461626c65000000000000004d4f4430c00f00000000000000000000c0efffffc0efffff00000000000000003020000000000000'
-    '03040000000000000800000000000000')
-JT_DATA = struct.pack('<7Q', 7, 0x1060, 8, 24, 0, 0, 0)   # DT_RELA, DT_RELASZ, DT_NULL; the word the RELATIVE fills
-
-
-MOV_W8_300 = 0x52806008
-BL_8_TO_10, B_14_TO_38, BL_38_TO_40, LDR_W0_44_TO_4C = 0x94000002, 0x14000009, 0x94000002, 0x18000040
-
-
-def words(*ws):
-    return b''.join(struct.pack('<I', w) for w in ws)
-
-
-def cave_module():
-    """.text of 0x40 bytes: fn at 0x8 (mov w8, #0x100; ret), zeros at 0x10..0x2F, fn2 at 0x30 (the same), zeros at
-    0x38..0x3F; the padding after .text up to .rodata at 0x1000 is zero too. .rodata: MOD0 at 0x1100 and a RELATIVE
-    relocation to fn at 0x1200 (the lifter's function seed); .data: .dynamic."""
-    text = struct.pack('<16I', 0x14000002, 0x1100, MOV_W8_100, RET, 0, 0, 0, 0, 0, 0, 0, 0, MOV_W8_100, RET, 0, 0)
-    ro = bytearray(0x300)
-    put(ro, 0x100, b'MOD0' + struct.pack('<6i', 0x2000 - 0x1100, 0, 0, -0x1100, -0x1100, 0))
-    put(ro, 0x200, struct.pack('<QQq', 0x2100, R_RELATIVE, 0x8))
-    data = bytearray(0x200)
-    put(data, 0, b''.join(struct.pack('<QQ', t, v) for t, v in ((7, 0x1200), (8, 24), (0, 0))))
-    return nso(text, bytes(ro), bytes(data))
-
-
-# Code caves in the style of Ultimate Ascend: fn's first word calls a cave at 0x10, which jumps over fn2 into the gap at
-# 0x38 (as its 1.4.x files do), which calls code in the padding after .text at 0x40; that code loads a literal at 0x4C,
-# a cave word that is data, never run.
-FAR_WRITES = {0x8: words(BL_8_TO_10), 0x10: words(MOV_W8_200, B_14_TO_38),
-              0x38: words(BL_38_TO_40, RET, MOV_W8_300, LDR_W0_44_TO_4C, RET), 0x4C: words(0xCAFEF00D)}
-
-
-def ips32(writes):
-    """An IPS32 file of {image offset: bytes} (offsets count the NSO header, as emulators read them)."""
-    body = b''.join((off + ep.NSO_HEADER).to_bytes(4, 'big') + len(d).to_bytes(2, 'big') + d
-                    for off, d in sorted(writes.items()))
-    return b'IPS32' + body + b'EEOF'
-
-
-class Classify(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        path = Path(cls.tmp.name) / 'main'
-        path.write_bytes(reloc_module())
-        cls.m = ep.Main(path)
-        cls.md = ep.MainData(cls.m)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
-
-    def run_file(self, writes, md=True):
-        return ep.classify(self.m, self.md if md else None, self.m.nso.build_id, Path(f'{BID_NAME}.ips'),
-                           ips32(writes))[:5]
-
-    def test_relocated_words(self):
-        self.assertEqual(self.md.words, {0x2100: 'other', 0x2108: 'other', 0x2110: 'lazy', 0x2118: 'base'})
-
-    def test_code_only(self):
-        kind, note, sites, runs, dropped = self.run_file({0x8: struct.pack('<I', MOV_W8_200)})
-        self.assertEqual((kind, note, runs, dropped), ('code', '', [], 0))
-        self.assertEqual(sites, {0x8: [MOV_W8_200]})
-
-    def test_data_only(self):
-        kind, note, sites, runs, dropped = self.run_file({0x1000: b'\xAA\xBB', 0x2200: b'XY'})
-        self.assertEqual((kind, sites, dropped), ('data', {}, 0))
-        self.assertEqual(runs, [(0x1000, b'\xAA\xBB', ''), (0x2200, b'XY', '')])
-
-    def test_code_and_data(self):
-        kind, _, sites, runs, _ = self.run_file({0x8: struct.pack('<I', MOV_W8_200), 0x1004: b'\x01'})
-        self.assertEqual(kind, 'code')
-        self.assertEqual(sites, {0x8: [MOV_W8_200]})
-        self.assertEqual(runs, [(0x1004, b'\x01', '')])
-
-    def test_same_bytes_are_nothing(self):
-        kind, _, _, runs, _ = self.run_file({0x1000: b'constant'})
-        self.assertEqual((kind, runs), ('empty', []))
-
-    def test_explicit_addend_words_change_nothing(self):
-        kind, _, _, runs, dropped = self.run_file({0x2100: b'\x11\x22\x33\x44', 0x2108: b'\x55'})
-        self.assertEqual((kind, runs, dropped), ('empty', [], 5))
-
-    def test_relr_word_is_rebased(self):
-        kind, _, _, runs, _ = self.run_file({0x2118: b'\x31'})
-        self.assertEqual(kind, 'data')
-        self.assertEqual(runs, [(0x2118, struct.pack('<Q', 0x31), 'base')])
-        self.assertEqual(self.run_file({0x2118: b'\x30'})[0], 'empty')
-
-    def test_long_runs_are_split(self):
-        _, _, _, runs, _ = self.run_file({0x2200: bytes(i % 255 + 1 for i in range(ep.RUN_MAX)) + b'\xFF'})
-        self.assertEqual([(o, len(d)) for o, d, _ in runs], [(0x2200, ep.RUN_MAX), (0x2200 + ep.RUN_MAX, 1)])
-
-    def test_refused_writes(self):
-        for writes, why in (({0x2110: b'\x01'}, 'binds lazily'), ({0x2000: b'\x01'}, 'linker\'s tables'),
-                            ({0x1208: b'\x01'}, 'linker\'s tables'), ({0x4000: b'\x01'}, 'outside main\'s image'),
-                            ({-0x80: b'\x01'}, 'outside main\'s image')):
-            kind, note, sites, runs, _ = self.run_file({0x8: struct.pack('<I', MOV_W8_200), **writes})
-            self.assertEqual((kind, sites, runs), ('unsupported', {}, []), note)
-            self.assertIn(why, note)
-
-    def test_data_without_a_data_file(self):
-        kind, note, _, _, _ = self.run_file({0x1000: b'\xAA'}, md=False)
-        self.assertEqual(kind, 'unsupported')
-        self.assertIn('only code patches are supported', note)
-
-    def test_pchtxt(self):
-        text = (f'@nsobid-{BID_NAME}\n@flag offset_shift 0x100\n@enabled\n'
-                f'00001000 AABB\n00002200 "XY"\n@disabled\n00002204 CC\n')
-        kind, _, _, runs, _, _ = ep.classify(self.m, self.md, self.m.nso.build_id, Path('x.pchtxt'), text.encode())
-        self.assertEqual(kind, 'data')
-        self.assertEqual(runs, [(0x1000, b'\xAA\xBB', ''), (0x2200, b'XY', '')])
-
-
-class Far(unittest.TestCase):
-    """Code caves the inline rules refuse, as new code of the lift (new_code)."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        path = Path(cls.tmp.name) / 'main'
-        path.write_bytes(cave_module())
-        cls.m = ep.Main(path)
-        cls.md = ep.MainData(cls.m)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
-
-    def run_file(self, writes, md=True):
-        return ep.classify(self.m, self.md if md else None, self.m.nso.build_id, Path(f'{BID_NAME}.ips'),
-                           ips32(writes))
-
-    def test_caves_become_new_code(self):
-        kind, note, sites, runs, dropped, far = self.run_file(FAR_WRITES)
-        self.assertEqual((kind, note, runs, dropped), ('code', '', [], 0))
-        self.assertEqual(sites, {0x8: [BL_8_TO_10]})
-        codes, entries, gaps = far
-        # the literal at 0x4C is no code; every word the file writes over zeros is stored, the literal too
-        self.assertEqual(sorted(codes), [0x10, 0x14, 0x38, 0x3C, 0x40, 0x44, 0x48])
-        self.assertEqual(entries, {0x10, 0x38, 0x40})
-        self.assertEqual(ep.data_of(ep.Verdict(kind, note, sites, runs, dropped, far), 'K', 'C')[0],
-                         [f'K\tC\t{at:x}\t{run.hex()}\ttext' for at, run in (
-                             (0x10, words(MOV_W8_200, B_14_TO_38)),
-                             (0x38, words(BL_38_TO_40, RET, MOV_W8_300, LDR_W0_44_TO_4C, RET, 0xCAFEF00D)))])
-
-    def test_needs_a_data_file(self):
-        kind, note, *_ = self.run_file(FAR_WRITES, md=False)
-        self.assertEqual(kind, 'unsupported')
-        self.assertNotIn('new code', note)
-
-    def test_refused(self):
-        for writes, why in (
-                # the cave at 0x28 runs on into fn2, which the file does not write
-                ({0x8: words(0x94000008), 0x28: words(MOV_W8_200, MOV_W8_300)}, 'runs from a cave into main+30'),
-                # a branch to .rodata
-                ({0x8: words(BL_8_TO_10), 0x10: words(0x140003FC)}, 'outside main\'s code'),
-                # the hook turns fn's ret into a call
-                ({0xC: words(0x94000001), 0x10: words(MOV_W8_200, B_14_TO_38), 0x38: words(RET)}, 'a ret')):
-            kind, note, sites, runs, _, far = self.run_file(writes)
-            self.assertEqual((kind, sites, runs, far), ('unsupported', {}, [], None), note)
-            self.assertIn(why, note)
-
-
-class Formats(unittest.TestCase):
-    """The bytes the three formats stand for."""
-
-    def test_ips(self):
-        body = b'\x00\x10\x00\x00\x02AB' + b'\x00\x10\x10\x00\x00\x00\x03C'
-        want = [(0xF00, b'AB'), (0xF10, b'CCC')]
-        self.assertEqual(ep.ips_writes(b'PATCH' + body + b'EOF'), want)
-        self.assertEqual(ep.ips_writes(b'PATCH' + body + b'EOF' + bytes(3)), want)   # with the length some tools add
-        self.assertEqual(ep.ips_writes(b'PATCHEOF\x00\x02ABEOF'), [(0x454F46 - 0x100, b'AB')])
-        self.assertEqual(ep.ips_writes(b'IPS32\x01\x00\x01\x00\x00\x00\x01\x02zEEOF'), [(0x1000000, b'z' * 0x102)])
-        for raw in (b'PATCH' + body, b'PATCH' + body[:-1], b'PATCH' + body[:6], b'PATCH'):
-            with self.assertRaisesRegex(ValueError, 'cut short'):
-                ep.ips_writes(raw)
-        with self.assertRaisesRegex(ValueError, 'not an IPS'):
-            ep.ips_writes(b'PATCX' + body + b'EOF')
-
-    def test_pchtxt(self):
-        text = '\n'.join(('00001000 00', '@enabled // on', '[Title]', '60 is a title', '00001000 aabb // why', '00001002 CC//x',
-                          '@flag print_values', '@flag offset_shift 0x100 // the header', '00001000 "a//b\\"\\x41\\n" // text',
-                          '@disabled', '00001000 11', '@enabled', '@other', '1000 22 // back on', '@stop', '00001000 33'))
-        self.assertEqual(ep.pchtxt_writes(text), [(0xF00, b'\xAA\xBB'), (0xF02, b'\xCC'), (0x1000, b'a//b"A\n'), (0x1000, b'\x22')])
-        for line, why in (('0 abc', 'not a hex'), ('0 fps', 'not a hex'), ('0 "abc', 'closing quote'), ('0 "', 'closing quote')):
-            with self.assertRaisesRegex(ValueError, why):
-                ep.pchtxt_writes('@enabled\n' + line)
-
-    def test_builds(self):
-        self.assertEqual(ep.pchtxt_build('@nsobid-AB // x\n@nsobid-CD\n@stop\n@nsobid-EF'), 'CD')
-        self.assertEqual([ep.is_build(name, 'ab10' + '0' * 60) for name in ('AB1', 'ab10', 'ab1' + '0' * 61, 'ab1' + '0' * 62, 'ab', '', 'xy')],
-                         [True, True, True, False, False, False, False])
-        # what a file for another main holds does not matter
-        self.assertIsNone(ep.writes_for(Path('x.pchtxt'), b'@nsobid-CD\n@enabled\n0 fps', 'ab'))
-        self.assertIsNone(ep.writes_for(Path('cd.ips'), b'junk', 'ab'))
-
-
-class Parts(unittest.TestCase):
-    def test_callbacks(self):
-        adrp, at = 0xB0000003, 0x1FFC   # adrp x3 to 0x2000, for a word at 0x1FFC
-        for word, add, want in ((0x10000043, 0, at + 8), (adrp, 0x91008063, 0x2020), (adrp, 0x91408063, 0x22000),
-                                (adrp, 0x917FFC63, 0x2000 + 0xFFF000), (adrp, 0x91008064, None), (adrp, 0x91008083, None),
-                                (adrp, 0xD1008063, None), (adrp, 0x91808063, None), (0xD503201F, 0x91008063, None)):
-            self.assertEqual(ep.made_address({at: word, at + 4: add}, at), want, f'{word:08X} {add:08X}')
-        self.assertIsNone(ep.made_address({at: adrp}, at))
-
-    def test_a_callback_starts_a_function(self):
-        # 0x100: adr x0, 0x10C; b 0x110; (data); 0x10C: ret; 0x110: cbz x0, 0x118; ret; 0x118: ret
-        caves = dict(zip(range(0x100, 0x11C, 4), (0x10000060, 0x14000003, 7, RET, 0xB4000040, RET, RET)))
-        code, callbacks = ep.reached(caves, [0x100])
-        self.assertEqual((sorted(code), callbacks), ([0x100, 0x104, 0x10C, 0x110, 0x114, 0x118], {0x10C}))
-
-    def test_flow_ends(self):
-        self.assertEqual([ep.ends_flow(w) for w in (RET, 0xD65F0260, 0xD61F0200, 0xD69F03E0, 0x14000001, 0x17FFFFFF, 0x94000001,
-                                                    0x54000040, 0xD63F0200, 0xD503201F)], [True] * 6 + [False] * 4)
-
-    def test_relr_bits(self):
-        md = object.__new__(ep.MainData)
-        md.image = bytes(8) + struct.pack('<4Q', 0x100, 1 | 1 << 1 | 1 << 63, 1 | 1 << 2, 0x1000) + b'x' * 7
-        dyn = {ep.nso.DT_RELR: 8, ep.nso.DT_RELRSZ: 32}
-        self.assertEqual(list(md.relr(dyn)), [0x100, 0x108, 0x108 + 62 * 8, 0x108 + 63 * 8 + 8, 0x1000])
-        self.assertEqual(list(md.relr({})), [])
-
-    def test_port_sets(self):
-        text = 'set a X 1\nsite a main 10 0 1\nsite b main 10 0 1 # c\nsite cheat_1 main 10 0 1\nsite mod_1 main 10 0 1\n' \
-               'site a sdk 10 0 1\n#site c main 10 0\nsite a main\ncode a main 14 0 1\nsite a main FC 0'
-        self.assertEqual(ep.builtin_sites(text), {0x10: ['a', 'b'], 0xFC: ['a']})
-
-    def test_runs(self):
-        self.assertEqual(ep.runs_of({5: 1, 3: 2, 4: 3, 9: 4}, 'm'), [(3, bytes([2, 3, 1]), 'm'), (9, b'\4', 'm')])
-        self.assertEqual(ep.RUN_MAX, 256)
-        self.assertEqual([ep.too_late(a, b, [(4, 8), (20, 24)], 0) is None for a, b in ((0, 4), (0, 5), (7, 9), (8, 20), (23, 30), (24, 30))],
-                         [True, False, False, True, False, True])
-
-
-class Tool(unittest.TestCase):
-    """The command line: build, then the check after the lift."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.d = Path(self.tmp.name)
-        (self.d / 'exefs').mkdir()
-        (self.d / 'patches.txt').write_text('# no sets of the port\n')
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def mod_file(self, mod, writes):
-        f = self.d / 'mods' / mod / 'exefs' / f'{BID_NAME}.ips'
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(ips32(writes))
-
-    def tool(self, *args):
-        r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'exefs_patches.py'), '--exefs', str(self.d / 'exefs'),
-                            *map(str, args)], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        return r.stdout
-
-    def build(self):
-        self.tool('--mods', self.d / 'mods', '--patches', self.d / 'patches.txt', '--out', self.d / 'out.txt',
-                  '--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data')
-        status = {f[0]: f for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
-        data = [line.split('\t') for line in (self.d / 'exefs.data').read_text().splitlines()
-                if not line.startswith('#')]
-        return status, data
-
-    def key(self, mod):
-        return ep.fnv(f'{mod}/exefs/{BID_NAME}.ips'.encode())
-
-    def test_build_and_check(self):
-        (self.d / 'exefs' / 'main').write_bytes(reloc_module())
-        self.mod_file('Code', {0x8: struct.pack('<I', MOV_W8_200), 0x2200: b'Q'})
-        self.mod_file('Data', {0x1000: b'\xAA', 0x2118: b'\x31'})
-        self.mod_file('Bad', {0x2110: b'\x01'})
-        status, data = self.build()
-        code, dat, bad = self.key('Code'), self.key('Data'), self.key('Bad')
-        self.assertEqual([status[k][2] for k in (code, dat, bad)], ['code', 'data', 'unsupported'])
-        self.assertEqual([status[k][4] for k in (code, dat)], ['data 1', 'data 9'])   # bytes its data lines hold
-        self.assertIn(f'set mod_{code.lower()} TOTK_MODPATCH_{code} 0 ordered', (self.d / 'out.txt').read_text())
-        self.assertEqual(sorted((f[0], f[2], f[3], f[4:]) for f in data),
-                         sorted([(code, '2200', '51', []), (dat, '1000', 'aa', []),
-                                 (dat, '2118', '3100000000000000', ['base'])]))
-        # after the lift: .rodata bytes the lifted code read make the Data file unsupported; the Code file's data is
-        # in .data, which the lifter never reads
-        folded = self.d / 'folded.txt'
-        folded.write_text('# test\n1000 1001\n')
-        self.tool('--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--folded', folded)
-        status2 = {f[0]: f for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
-        self.assertEqual(status2[code][2], 'code')
-        self.assertEqual(status2[dat][2:4], ['unsupported', '-'])
-        self.assertIn('jump table', status2[dat][4])
-        left = [line.split('\t')[0] for line in (self.d / 'exefs.data').read_text().splitlines()
-                if not line.startswith('#')]
-        self.assertEqual(left, [code])
-
-    def test_check_without_the_lift_list(self):
-        (self.d / 'exefs' / 'main').write_bytes(reloc_module())
-        self.mod_file('Ro', {0x1000: b'\xAA'})
-        self.mod_file('Rw', {0x2200: b'Q'})
-        self.build()
-        self.tool('--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--folded',
-                  self.d / 'missing.txt')
-        status = {f[0]: f[2] for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
-        self.assertEqual((status[self.key('Ro')], status[self.key('Rw')]), ('unsupported', 'data'))
-
-    def test_jump_table_through_the_lift(self):
-        """recomp/gen.py lists the jump table's bytes in folded.txt; a write into them is refused, one beside them
-        is kept."""
-        (self.d / 'exefs' / 'main').write_bytes(nso(JT_TEXT, JT_RO, JT_DATA))
-        r = subprocess.run([sys.executable, str(ROOT / 'recomp' / 'gen.py'), '--exefs', str(self.d / 'exefs'),
-                            '--out', str(self.d / 'gen'), '--modules', 'main', '--jobs', '1'],
-                           capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        folded = self.d / 'gen' / 'main' / 'folded.txt'
-        self.assertEqual(ep.read_ranges(folded), [(0x1020, 0x1024)])
-        self.mod_file('Table', {0x1022: b'\x00'})
-        self.mod_file('Beside', {0x1024: b'B'})
-        self.build()
-        self.tool('--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--folded', folded)
-        status = {f[0]: f[2] for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
-        self.assertEqual((status[self.key('Table')], status[self.key('Beside')]), ('unsupported', 'data'))
-
-    def test_new_code_through_the_lift(self):
-        """A file whose caves are new code: `code` and `entry` lines in the patch table, `text` data lines, and gen.py
-        lifts the new code (into the padding after .text too) as functions of the set."""
-        (self.d / 'exefs' / 'main').write_bytes(cave_module())
-        self.mod_file('Far', FAR_WRITES)
-        status, data = self.build()
-        far = self.key('Far')
-        self.assertEqual(status[far][2], 'code')
-        out = (self.d / 'out.txt').read_text()
-        name = f'mod_{far.lower()}'
-        for a, w in ((0x10, MOV_W8_200), (0x40, MOV_W8_300), (0x48, RET)):
-            self.assertIn(f'code {name} main {a:x} 00000000 {w:08x}', out)
-        self.assertNotIn(f'code {name} main 4c ', out)
-        self.assertIn('entry main 10 38 40', out)
-        self.assertEqual([(f[2], f[4:]) for f in data], [('10', ['text']), ('38', ['text'])])
-        r = subprocess.run([sys.executable, str(ROOT / 'recomp' / 'gen.py'), '--exefs', str(self.d / 'exefs'),
-                            '--out', str(self.d / 'gen'), '--modules', 'main', '--jobs', '1',
-                            '--patches', str(self.d / 'out.txt')], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        c = ''.join(p.read_text() for p in (self.d / 'gen' / 'main').rglob('*.c'))
-        for a in (0x10, 0x38, 0x40):
-            self.assertRegex(c, f'fw\\d+_{MAIN_BASE + a:x}', f'no function of the set at main+{a:x}')
-
-    def test_builtin_descend(self):
-        """The built-in Descend (--descend): the file for main's build becomes the set `descend`, on by default and not
-        ordered, under the file hash of "descend" in the status and data files; a file for another build is left out,
-        and a mod that patches its sites lists it as the port's set it replaces."""
-        (self.d / 'exefs' / 'main').write_bytes(cave_module())
-        folder = self.d / 'descend'
+import modcode  # noqa: E402
+from made_nso import GLOB_DAT, JUMP_SLOT, RELATIVE, RET, Made, branch, words  # noqa: E402
+
+BASE, U64 = 0x7000000000, (1 << 64) - 1
+SYMBOL = BASE + 0x123450                # what every symbol resolves to
+TITLE = '0100F2C0115B6000'
+NAME = '0123456789ABCDEF'               # the build id of made_nso without its zeros
+XREG = [getattr(A, f'UC_ARM64_REG_X{i}') for i in range(31)]
+CALLBACK = 17                           # the register that callbacks go through
+
+
+class Failed(Exception):
+    pass
+
+
+def need(true, message):
+    if not true:
+        raise Failed(message)
+
+
+# ---------------------------------------------------------------- modules and patch files
+
+class Module:
+    """Functions with gaps of zeros behind them, and data with every kind of relocation."""
+
+    def __init__(self, rnd, folder):
+        self.rnd = rnd
+        text, self.functions, self.gaps = bytearray(words(branch(0, 8), 0, RET, 0)), [], []
+        for _ in range(rnd.randrange(3, 7)):
+            start = len(text)
+            text += words(*(self.op() for _ in range(rnd.randrange(3, 9))), RET)
+            self.functions.append((start, len(text)))
+            gap = 4 * rnd.randrange(0, 14)
+            self.gaps.append((len(text), len(text) + gap))
+            text += bytes(gap)
+        rodata, data = rnd.randbytes(0x80), bytearray(rnd.randbytes(0x100))
+        ro = -(-len(text) // 0x1000) * 0x1000
+        self.gaps.append((len(text), min(ro, len(text) + 0x100)))        # the padding in front of .rodata
+        at = ro + 0x1000                                                 # .data
+        words_of_data = rnd.sample(range(0, 0x100, 8), 12)
+        relocs = [(at + o, RELATIVE, rnd.randrange(0x1000)) for o in words_of_data[:3]] + \
+                 [(at + o, GLOB_DAT, 8 * rnd.randrange(9)) for o in words_of_data[3:5]]
+        slots, plain = [at + o for o in words_of_data[5:7]], sorted(at + o for o in words_of_data[7:9])
+        # a RELR address with a bitmap for words behind it, and one alone
+        first = at + 0x40
+        taken = {o for o, *_ in relocs} | set(slots)
+        packed = [k for k in range(1, 9) if first + 8 * k not in taken and rnd.random() < 0.5]
+        self.relr = {first, *(first + 8 * k for k in packed)} - taken
+        relr = [first, 1 | sum(1 << k for k in packed)] if first in self.relr else []
+        if not relr:
+            self.relr = {plain[0]}
+            relr = [plain[0]]
+        for o in self.relr:
+            struct.pack_into('<Q', data, o - at, rnd.randrange(0x4000))
+        made = Made(bytes(text), rodata=rodata, data=bytes(data), relocs=relocs, jump_slots=slots, relr=relr)
+        need(made.data == at, 'the segments are not where the test expects them')
+        self.path = folder / 'main'
+        self.path.write_bytes(made.file)
+        self.main = ep.Main(self.path)
+        self.image = bytes(self.main.image)
+        self.relocs, self.slots, self.ro, self.data = relocs, slots, ro, at
+        # what the linker reads: a write there has to be refused
+        self.tables = [(made.rela, made.slots + 24 * len(slots)), (made.relr, made.relr + 8 * len(relr)), (made.dynamic, made.pointers[0] if
+                       made.pointers else made.dynamic + 16 * 7)]
+
+    def op(self, literal=False):
+        """An instruction on w0 to w7 that leaves flags and memory alone."""
+        d, n, m = (self.rnd.randrange(8) for _ in range(3))
+        return self.rnd.choice((0x52800000 | self.rnd.randrange(1 << 16) << 5 | d, 0x0B000000 | m << 16 | n << 5 | d,
+                                0x4A000000 | m << 16 | n << 5 | d, 0x1B007C00 | m << 16 | n << 5 | d))
+
+    def linked(self, image):
+        """The image after the dynamic linker."""
+        out = bytearray(image)
+        for at in self.relr:
+            struct.pack_into('<Q', out, at, struct.unpack_from('<Q', out, at)[0] + BASE & U64)
+        for at, kind, addend in self.relocs:
+            struct.pack_into('<Q', out, at, (BASE if kind == RELATIVE else SYMBOL) + addend)
+        for at in self.slots:           # bound at the first call; until then what is there, plus the base
+            struct.pack_into('<Q', out, at, struct.unpack_from('<Q', out, at)[0] + BASE & U64)
+        return bytes(out)
+
+
+class Patch:
+    """A random patch file: writes, {offset: byte}."""
+
+    def __init__(self, m, rnd):
+        self.m, self.rnd, self.words = m, rnd, {}
+        self.free = [list(range(start, end, 4)) for start, end in m.gaps]
+        places = [a for start, end in m.functions for a in range(start, end - 4, 4)]
+        for hook in rnd.sample(places, rnd.randrange(0, 4)):
+            rnd.choice((self.replace, self.simple, self.call, self.large, self.large))(hook)
+        self.writes = {a + k: b for a, w in self.words.items() for k, b in enumerate(words(w))}
+        if rnd.random() < 0.3:         # some tools write only what differs
+            self.writes = {o: b for o, b in self.writes.items() if b != m.image[o]}
+        for _ in range(rnd.randrange(0, 5)):
+            at = rnd.randrange(m.ro, len(m.image))
+            for o in range(at, min(at + rnd.choice((rnd.randrange(1, 12), rnd.randrange(1, 12), 700)), len(m.image))):
+                if not any(a <= o < b for a, b in m.tables) and not any(s <= o < s + 8 for s in m.slots):
+                    self.writes[o] = rnd.randrange(256)
+
+    def room(self, n):
+        """n words of a gap, or None. The word behind them stays free, so that no cave runs on into another by mistake."""
+        gaps = [g for g in self.free if len(g) > n]
+        if not gaps:
+            return None
+        gap = self.rnd.choice(gaps)
+        taken, gap[:n + 1] = gap[:n], []
+        return taken
+
+    def put(self, places, code):
+        self.words.update(zip(places, code, strict=True))
+
+    def replace(self, hook):
+        self.words[hook] = self.m.op()
+
+    def simple(self, hook):
+        """b to a cave of plain instructions, and back"""
+        n = self.rnd.randrange(1, 5)
+        if cave := self.room(n + 1):
+            self.words[hook] = branch(hook, cave[0])
+            self.put(cave, [*(self.m.op() for _ in range(n)), branch(cave[-1], hook + 4)])
+
+    def call(self, hook):
+        n = self.rnd.randrange(1, 5)
+        if cave := self.room(n + 1):
+            self.words[hook] = branch(hook, cave[0], True)
+            self.put(cave, [*(self.m.op() for _ in range(n)), RET])
+
+    def large(self, hook):
+        """A cave in pieces: a skip, a load of a literal, a compare, a call or a callback of a function, and maybe a jump into
+        the next piece. The function lies in another gap, right in front of the cave, or in the cave: in the last two a
+        function starts in the middle of a stretch of new code."""
+        rnd, m = self.rnd, self.m
+        target = cave = None
+        where = rnd.choice(('none', 'gap', 'gap', 'front', 'inside'))
+        if where == 'front' and (block := self.room(15) or self.room(11)):
+            leaf, cave = block[:3], block[3:]
+        else:
+            leaf = self.room(3) if where == 'gap' else None
+        if leaf:
+            self.put(leaf, [m.op(), m.op(), RET])
+            target = leaf[0]
+        cave = cave or self.room(12) or self.room(8)
+        inside = where == 'inside' and cave
+        if inside:
+            target = cave[-3 if len(cave) == 12 else -2]
+        if not cave:
+            if target:
+                self.words[target], = [m.op()]
+                self.words[hook] = branch(hook, target, True)
+            return
+        self.words[hook] = branch(hook, cave[0])
+        code = [rnd.choice((0x34000000, 0x37180000)) | 2 << 5 | rnd.randrange(8), m.op()]     # cbz w?, +8 or tbnz w?, #3, +8
+        if len(cave) == 12:
+            code += [0x7100001F | rnd.randrange(8) << 5, 0x54000040 | rnd.randrange(14), m.op()]     # cmp w?, #0; b.cond +8
+        at = cave[len(code)]
+        code.append(0x18000000 | (cave[-1] - at) // 4 << 5 | rnd.randrange(8))   # ldr w?, the last word
+        at = cave[len(code)]
+        if target and rnd.random() < 0.5:
+            code += [0x10000000 | (target - at >> 2 & 0x7FFFF) << 5 | CALLBACK, 0xD63F0000 | CALLBACK << 5]     # adr; blr
+        else:
+            code += [branch(at, target, True) if target else m.op(), m.op()]
+        at, back = cave[len(code)], hook + 4
+        if rnd.random() < 0.5 and (piece := self.room(2)):
+            code.append(branch(at, piece[0]))
+            self.put(piece, [m.op(), branch(piece[1], back)])
+        else:
+            code.append(branch(at, back))
+        code += [m.op() for _ in range(len(cave) - len(code) - 1)]                # run only as the function inside
+        if inside:
+            code[-1] = RET
+        self.put(cave, [*code, rnd.getrandbits(32)])
+
+
+# ---------------------------------------------------------------- the formats
+
+def pieces(writes, rnd, most=200):
+    """[(offset, bytes)] in some order: runs of writes that follow each other, cut at random."""
+    out = []
+    for o in sorted(writes):
+        if out and out[-1][0] + len(out[-1][1]) == o and len(out[-1][1]) < most and rnd.random() < 0.95:
+            out[-1][1].append(writes[o])
+        else:
+            out.append((o, bytearray([writes[o]])))
+    rnd.shuffle(out)
+    return out
+
+
+def ips(writes, rnd, wide=True):
+    """IPS32, or IPS; runs of one byte come as such a record."""
+    size, out = 4 if wide else 3, b'IPS32' if wide else b'PATCH'
+    for at, content in pieces(writes, rnd):
+        out += (at + 0x100).to_bytes(size, 'big')
+        if len(set(content)) == 1:
+            out += bytes(2) + len(content).to_bytes(2, 'big') + content[:1]
+        else:
+            out += len(content).to_bytes(2, 'big') + content
+    return out + (b'EEOF' if wide else b'EOF')
+
+
+def pchtxt(writes, rnd, name=NAME):
+    shift = rnd.choice((0, 0x100, 0x20))
+    lines = ['// a comment', f'@nsobid-{name.lower() if rnd.random() < 0.5 else name}', '@flag print_values', f'@flag offset_shift {shift:#x}',
+             '', '[A title]', '00000100 FFFFFFFF    // before anything is enabled', '@enabled']
+    for at, content in pieces(writes, rnd):
+        value = '"' + ''.join(f'\\x{b:02x}' for b in content) + '"' if rnd.random() < 0.3 else content.hex()
+        lines.append(f'{at + 0x100 - shift:08x} {value}' + rnd.choice(('', '  // why')))
+    return '\r\n'.join([*lines, '@disabled', f'{0x208:08X} 00', '@stop', '@enabled', f'{0x208:08X} 01']).encode()
+
+
+FORMATS = {f'{NAME}.ips': ips, f'{NAME.lower()}000000.ips': lambda w, r: ips(w, r, False), 'some name.pchtxt': pchtxt}
+
+
+def classified(m, path, raw, data=True):
+    return ep.classify(m.main, ep.MainData(m.main) if data else None, m.main.nso.build_id, Path(path), raw)
+
+
+def text_runs(verdict):
+    """The words of the caves as the data file has them: [(place, bytes, 'text')]."""
+    lines, _ = ep.data_of(verdict._replace(runs=[]), 'K', 'C')
+    return [(int(at, 16), bytes.fromhex(run), how) for _, _, at, run, how in (line.split('\t') for line in lines)]
+
+
+# ---------------------------------------------------------------- running both
+
+class Machine:
+    """Unicorn with an image; one per use, as the code in it differs."""
+
+    def __init__(self, image, state):
+        self.mu = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
+        self.mu.mem_map(BASE, -(-len(image) // 0x1000) * 0x1000)
+        self.mu.mem_write(BASE, image)
+        for reg, value in zip(XREG, state):
+            self.mu.reg_write(reg, value)
+
+    def registers(self):
+        """w0 to w7. A call in place of a jump leaves another x30, which no function can use."""
+        return [self.mu.reg_read(reg) for reg in XREG[:8]]
+
+
+def on_console(image, function, state):
+    machine = Machine(image, state)
+    machine.mu.emu_start(BASE + function[0], BASE + function[1] - 4, count=2000)
+    need(machine.mu.reg_read(A.UC_ARM64_REG_PC) == BASE + function[1] - 4, 'the test made a patch that does not come back')
+    return machine.registers()
+
+
+def in_port(m, image, function, state, sites, codes, entries):
+    """The lines of the patch table in the original code. image: the memory, with the data lines."""
+    machine, code = Machine(image, state), {}
+    mu = machine.mu
+    pc, end = function[0], function[1] - 4
+
+    def step(a, w):
+        """Runs w at a; gives where it goes."""
+        if code.get(a) != w:
+            mu.mem_write(BASE + a, words(w))
+            mu.ctl_remove_cache(BASE + a, BASE + a + 4)
+            code[a] = w
+        mu.emu_start(BASE + a, 0, count=1)
+        return mu.reg_read(A.UC_ARM64_REG_PC) - BASE
+
+    for _ in range(2000):
+        if pc == end:
+            return machine.registers()
+        original = m.main.word(pc) if m.main.in_code(pc) else 0
+        body = sites.get(pc) or [codes.get(pc, original)]
+        need(any(body), f'the port runs into nothing at main+{pc:x}')
+        for i, w in enumerate(body):
+            to = step(pc, w)
+            need(to == pc + 4 or i == len(body) - 1, f'the site main+{pc:x} leaves in its middle')
+        if to != pc + 4 and w != RET and (pc in sites or pc in codes):
+            low, high = min(pc, to), max(pc, to)
+            same_run = pc in codes and all(a in codes for a in range(low, high + 4, 4)) and w >> 26 != 0x25 and w & 0xFFFFFC1F != 0xD63F0000
+            need(same_run or to in entries, f'main+{pc:x} goes to main+{to:x}, which is no function start')
+        pc = to
+    raise Failed('the port does not come back')
+
+
+def check_random(cases, seed):
+    """Random files: the same result both ways, in every format."""
+    kinds = {}
+    with tempfile.TemporaryDirectory() as d:
+        for case in range(cases):
+            rnd = random.Random(f'{seed} {case}')
+            try:
+                m = Module(rnd, Path(d))
+                p = Patch(m, rnd)
+                results = [classified(m, path, make(p.writes, rnd)) for path, make in FORMATS.items()]
+                need(all(r == results[0] for r in results), 'the formats differ')
+                kind, note, sites, runs, dropped, far = results[0]
+                need(kind != 'unsupported', f'refused: {note}')
+                codes, entries = (far.words, far.entries) if far else ({}, set())
+                caves = text_runs(results[0])
+                for name in kind, 'new code' if far else 'no new code':
+                    kinds[name] = kinds.get(name, 0) + 1
+                # memory
+                patched = bytearray(m.image)
+                for o, b in p.writes.items():
+                    patched[o] = b
+                console, port = m.linked(patched), bytearray(m.linked(m.image))
+                for at, content, how in runs + caves:
+                    need(0 < len(content) <= 256, f'a run of {len(content)} bytes')
+                    if how == 'text':
+                        need(not any(port[at:at + len(content)]) and at < m.ro, f'text at main+{at:x} over something else')
+                    elif how:
+                        content = (int.from_bytes(content, 'little') + BASE & U64).to_bytes(8, 'little')
+                    port[at:at + len(content)] = content
+                wrong = [o for o in range(m.ro, len(console)) if console[o] != port[o]]
+                need(not wrong, f'memory differs at {[hex(o) for o in wrong[:9]]}')
+                covered = {o for o, *_ in m.relocs}
+                lost = sum(any(o <= at < o + 8 for o in covered) for at in p.writes)
+                need(dropped == lost, f'{dropped} bytes said to change nothing, not {lost}')
+                need(runs == sorted(runs) and (not runs or kind != 'empty'), 'the runs')
+                # code
+                need((kind == 'code') == any(console[o] != m.image[o] for a, b in m.functions for o in range(a, b)), f'kind {kind}')
+                state = [rnd.choice((0, 1, rnd.getrandbits(32))) for _ in range(8)]
+                for function in m.functions:
+                    a, b = on_console(console, function, state), in_port(m, bytes(port), function, state, sites, codes, entries)
+                    need(a == b, f'the function main+{function[0]:x} gives {b}, on a console {a}')
+            except (Failed, uc.UcError) as e:
+                raise Failed(f'case {case} of seed {seed}: {e}') from None
+    need(kinds.get('new code', 0) > cases / 10 and kinds.get('no new code', 0) > cases / 10 and kinds.get('data', 0), f'too one-sided: {kinds}')
+    return ', '.join(f'{n} {kind}' for kind, n in sorted(kinds.items()))
+
+
+# ---------------------------------------------------------------- what is refused
+
+def check_refusals():
+    """A file with one write the port cannot follow gives nothing at all, with the reason; also files that are damaged."""
+    rnd = random.Random(1)
+    with tempfile.TemporaryDirectory() as d:
+        while True:
+            m = Module(rnd, Path(d))
+            (start, end), gaps = m.functions[0], [g for g in m.gaps if g[1] - g[0] >= 16]
+            if len(gaps) > 2:
+                break
+        good = {start + k: b for k, b in enumerate(words(m.op() ^ 1))}
+        need(classified(m, f'{NAME}.ips', ips(good, rnd))[0] == 'code', 'the write that is to be refused with others')
+
+        def code(at, *ws):
+            return {at + k: b for k, b in enumerate(words(*ws))}
+        cave, cave_end = gaps[0]
+        large = {**code(start, branch(start, cave)), **code(cave, 0x34000040, m.op(), branch(cave + 8, start + 4))}
+        cases = [({m.slots[0] + 3: 1}, 'binds lazily'), ({len(m.image): 1}, "outside main's image"), ({-0x40: 1}, "outside main's image"),
+                 *(({at: m.image[at] ^ 1}, "linker's tables") for table in m.tables for at in (table[0], table[1] - 1)),
+                 # a cave whose code runs on into a function, or out of the module
+                 ({**code(start, branch(start, cave_end - 4)), **code(cave_end - 4, m.op())}, 'runs from a cave into'),
+                 ({**code(start, branch(start, cave)), **code(cave, branch(cave, m.ro + 0x40))}, "outside main's code"),
+                 # a ret, which the C cannot leave out, and other flags than the game's code expects
+                 (code(end - 4, m.op()), 'a ret'), (code(start, 0x7100001F), 'flags'), (code(start, 0), None),
+                 # the same beside a cave that becomes new code
+                 ({**large, **code(start + 4, 0x7100001F)}, 'flags'), ({**large, **code(end - 4, m.op())}, 'a ret')]
+        for writes, why in cases:
+            kind, note, sites, runs, _, far = classified(m, f'{NAME}.ips', ips({**good, **writes}, rnd))
+            if why is None:            # zeros are an instruction no program has
+                need(kind != 'code' or sites[start] != [0], 'an undefined instruction is taken')
+                continue
+            need((kind, sites, runs, far) == ('unsupported', {}, [], None) and why in note, f'{writes}: {kind}, {note!r} and not {why!r}')
+        kind, note, *_ = classified(m, f'{NAME}.ips', ips({m.ro: m.image[m.ro] ^ 1}, rnd), data=False)
+        need(kind == 'unsupported' and 'only code patches' in note, f'without a data file: {kind}, {note}')
+        need(classified(m, f'{NAME}.ips', ips(large, rnd))[5] and classified(m, f'{NAME}.ips', ips(large, rnd), data=False)[0] == 'unsupported',
+             'new code without a data file, which has to hold its words')
+        need(classified(m, f'{NAME}.ips', ips({o: m.image[o] for o in range(m.ro, m.ro + 9)}, rnd))[0] == 'empty', "the game's own bytes")
+        # for another build
+        for path, raw in ((f'{NAME[:-1]}0.ips', ips(good, rnd)), (f'{NAME}01.ips', ips(good, rnd)), ('readme.ips', ips(good, rnd)),
+                          ('a.pchtxt', pchtxt(good, rnd, NAME[::-1])), ('a.pchtxt', b'@enabled\n00000200 00\n')):
+            need(classified(m, path, raw)[0] == 'other', f'{path} {raw[:30]} is taken for this build')
+        # cut off anywhere
+        for wide in True, False:
+            whole = ips({m.ro + 1: 5, **{m.ro + 0x40 + k: k for k in range(20)}, **{m.ro + 0x70 + k: 7 for k in range(9)}}, rnd, wide)
+            for n in range(len(whole)):
+                need(classified(m, f'{NAME}.ips', whole[:n])[0] == 'unsupported', f'a file of {n} of {len(whole)} bytes is taken')
+        for bad in '00000200 "abc', '00000200 ABC', '00000200 xy':
+            need(classified(m, 'a.pchtxt', f'@nsobid-{NAME}\n@enabled\n{bad}\n'.encode())[0] == 'unsupported', f'{bad} is taken')
+
+
+# ---------------------------------------------------------------- the command line
+
+def read(path):
+    return [line.split('\t') for line in path.read_text(encoding='utf-8').splitlines() if not line.startswith('#')]
+
+
+def check_program():
+    """The files it takes from the mods folder, what it writes about them, the built-in Descend, and the check after the lift."""
+    rnd = random.Random(2)
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        (d / 'exefs').mkdir()
+        m = Module(rnd, d / 'exefs')
+        start, second = m.functions[0][0], m.functions[1][0]
+        table, out, status, data, folded = (d / n for n in ('table.txt', 'out.txt', 'cache/exefs.status', 'cache/exefs.data', 'folded.txt'))
+        table.write_text(f'set own T_OWN 0\nset cheat_1 T_C 0\nsite own main {start:x} 0 0\nsite cheat_1 main {start:x} 0 0\n'
+                         f'site own sdk {second:x} 0 0\n')
+        new = m.op() ^ 1
+
+        def tool(*args):
+            said = io.StringIO()
+            said.reconfigure = lambda **_: None
+            with mock.patch.object(sys, 'argv', ['x', '--exefs', str(d / 'exefs'), *map(str, args)]), contextlib.redirect_stdout(said):
+                ep.main()
+            return said.getvalue()
+
+        def build(descend):
+            tool('--mods', d / 'mods', '--patches', table, '--out', out, '--status', status, '--data', data, '--descend', descend)
+            return {line[0]: line for line in read(status)}
+
+        def mod(name, place, writes, make=ips):
+            path = d / name / place
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(make(writes, rnd))
+            return ep.fnv(f'{Path(name).name}/{place}'.encode()), ep.fnv(path.read_bytes())
+
+        site, ro, rw = {start + k: b for k, b in enumerate(words(new))}, m.ro + 0x20, next(iter(sorted(m.relr)))
+        flip = {ro: m.image[ro] ^ 1, ro + 1: m.image[ro + 1] ^ 1}
+        code = mod('mods/Code', f'exefs/{NAME}.ips', {**site, m.ro: m.image[m.ro] ^ 1})
+        both = mod('mods/Folders é', f'atmosphere/exefs_patches/b/{NAME}.IPS', site)
+        plain = mod('mods/Folders é', f'atmosphere/contents/{TITLE}/exefs/x.pchtxt', flip, pchtxt)
+        based = mod('mods/Based', f'exefs/{NAME}.ips', {rw: m.image[rw] ^ 1})
+        bad = mod('mods/Bad', f'exefs/{NAME}.ips', {**site, m.slots[0]: 1})
+        other = mod('mods/Other', f'exefs/{NAME[::-1]}.ips', site)
+        mod('mods/Code', f'{TITLE}/exefs/{NAME}.ips', site)                   # behind a place that is taken first
+        mod('mods/Code', 'exefs/notes.txt', site)
+        mod('build-cache/mods-merged/extracted/Early', f'exefs/{NAME}.ips', site)
+        none = d / 'none'
+        none.mkdir()
+        lines = build(none)
+        need({(k, v[1], v[2], v[3]) for k, v in lines.items()} == {
+            (*code, 'code', 'own'), (*both, 'code', 'own'), (*plain, 'data', '-'), (*based, 'data', '-'), (*bad, 'unsupported', '-'),
+            (*other, 'other', '-')}, f'status: {lines}')
+        need(lines[code[0]][4] == 'data 1' and lines[plain[0]][4] == 'data 2' and lines[based[0]][4] == 'data 8' and not lines[both[0]][4],
+             'the bytes in the status do not fit')
+        text = out.read_text(encoding='utf-8')
+        need(text.startswith(table.read_text()), 'the table so far is lost')
+        for key in code[0], both[0]:
+            need(f'set mod_{key.lower()} TOTK_MODPATCH_{key} 0 ordered ' in text and
+                 f'site mod_{key.lower()} main {start:x} {m.main.word(start):08x} {new:08x}\n' in text, f'the lines of the set {key}')
+        need(text.count('\nset mod_') == 2 and text.isascii(), 'sets of files that have none')
+        added = struct.unpack_from('<Q', m.image, rw)[0] ^ 1
+        need(sorted(read(data)) == sorted([[*code, f'{m.ro:x}', f'{m.image[m.ro] ^ 1:02x}'],
+                                           [*plain, f'{ro:x}', bytes(flip.values()).hex()],
+                                           [*based, f'{rw:x}', added.to_bytes(8, 'little').hex(), 'base']]), f'data: {read(data)}')
+        # merged archives count once their merge is complete
+        (d / 'build-cache/mods-merged/merge.stamp').write_text('')
+        need(len(build(none)) == 7, 'the merged mod is not found')
+
+        # after the lift: a write into bytes the C has as constants
+        def after(ranges):
+            build(none)
+            folded.write_text('# a comment\n' + ranges) if ranges is not None else folded.unlink(missing_ok=True)
+            tool('--status', status, '--data', data, '--folded', folded)
+            lines = {line[0]: line for line in read(status)}
+            refused = {k for k, name in ((code[0], 'code'), (plain[0], 'plain'), (based[0], 'based')) if lines[k][2] == 'unsupported'}
+            need({line[0] for line in read(data)} == {code[0], plain[0], based[0]} - refused, 'data lines of a refused file stay, or others go')
+            need(all(lines[k][3] == '-' and lines[k][1] in (code[1], plain[1]) for k in refused), 'the status of a refused file')
+            need(lines[bad[0]][2] == 'unsupported' and lines[both[0]][2] == 'code', 'other files are touched')
+            return refused
+        for ranges, refused in (('', set()), (f'{ro + 1:x} {ro + 9:x}\n', {plain[0]}), (f'{ro - 4:x} {ro + 1:x}\n', {plain[0]}),
+                                (f'{ro + 2:x} {ro + 9:x}\n{m.ro + 1:x} {ro:x}\n', set()), (f'{m.ro:x} {m.ro + 1:x}\n', {code[0]}),
+                                (None, {code[0], plain[0]})):          # without the list .rodata counts as a constant
+            need(after(ranges) == refused, f'after a lift that took {ranges!r}: {after(ranges)}')
+
+        # The built-in Descend is a set of the port: on, not ordered, and named as replaced by a mod with the same sites
+        folder = d / 'descend'
         folder.mkdir()
-        lines = ''.join(f'{a:08X} {b.hex().upper()}\n' for a, b in sorted(FAR_WRITES.items()))
-        (folder / '121.pchtxt').write_text(f'@nsobid-{BID_NAME}\n@flag offset_shift 0x100\n@enabled\n{lines}@stop\n')
-        (folder / '143.pchtxt').write_text('@nsobid-0123456789ABCDEF\n@enabled\n00000010 00000000\n@stop\n')
-        self.mod_file('Far', FAR_WRITES)
-        self.tool('--mods', self.d / 'mods', '--patches', self.d / 'patches.txt', '--out', self.d / 'out.txt',
-                  '--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--descend', folder)
-        out = (self.d / 'out.txt').read_text()
-        self.assertIn('set descend TOTK_DESCEND 1   #', out)
-        self.assertIn(f'code descend main 10 00000000 {MOV_W8_200:08x}', out)
-        status = {f[0]: f for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
-        self.assertEqual(ep.DESCEND_KEY, '3FD9F805')   # runtime/mods.c DESCEND_KEY
-        self.assertEqual(status[ep.DESCEND_KEY][2:4], ['code', '-'])
-        self.assertTrue(status[ep.DESCEND_KEY][4].startswith('data '))
-        self.assertEqual(status[self.key('Far')][3], 'descend')
-        keys = {line.split('\t')[0] for line in (self.d / 'exefs.data').read_text().splitlines()
-                if not line.startswith('#')}
-        self.assertEqual(keys, {ep.DESCEND_KEY, self.key('Far')})
-        # an empty folder leaves it out
-        empty = self.d / 'none'
-        empty.mkdir()
-        self.tool('--mods', self.d / 'mods', '--patches', self.d / 'patches.txt', '--out', self.d / 'out.txt',
-                  '--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--descend', empty)
-        self.assertNotIn('descend', (self.d / 'out.txt').read_text().replace('# no sets', ''))
+        gap = next(g for g in m.gaps if g[1] - g[0] >= 16)
+        cave = {start: branch(start, gap[0]), gap[0]: 0x34000040, gap[0] + 4: new, gap[0] + 8: branch(gap[0] + 8, start + 4)}
+        cave = {a + k: b for a, w in cave.items() for k, b in enumerate(words(w))}
+        (folder / 'a.pchtxt').write_bytes(pchtxt(site, rnd, NAME[::-1]))
+        (folder / 'b.pchtxt').write_bytes(pchtxt(cave, rnd))
+        need(ep.DESCEND_KEY == ep.fnv(b'descend') and f'0x{ep.DESCEND_KEY}u' in (ROOT / 'runtime/mods_exefs.c').read_text(encoding='utf-8'),
+             'the runtime looks for Descend under another hash')
+        lines, text = build(folder), out.read_text(encoding='utf-8')
+        need(lines[ep.DESCEND_KEY][2:] == ['code', '-', 'data 12'] and lines[code[0]][3] == 'own,descend', f'Descend: {lines}')
+        need('\nset descend TOTK_DESCEND 1 ' in text and 'ordered' not in next(line for line in text.splitlines() if 'set descend' in line)
+             and f'\ncode descend main {gap[0] + 4:x} 00000000 {new:08x}\n' in text and '\nentry main ' in text, 'the lines of Descend')
+        need([line[2:] for line in read(data) if line[0] == ep.DESCEND_KEY] == [
+            [f'{gap[0]:x}', bytes(cave[gap[0] + k] for k in range(12)).hex(), 'text']], 'the data of Descend')
+        (folder / 'b.pchtxt').write_bytes(pchtxt({m.slots[0]: 1}, rnd))
+        try:
+            build(folder)
+            raise Failed('a built-in patch that does not fit is passed over')
+        except SystemExit:
+            pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('--cases', type=int, default=600)
+    ap.add_argument('--seed', type=int, default=1)
+    args = ap.parse_args()
+    failed = 0
+    for name, check in (('random files', lambda: check_random(args.cases, args.seed)), ('refusals', check_refusals), ('program', check_program)):
+        try:
+            print(f'{name}: {check() or "ok"}', flush=True)
+        except Failed as e:
+            failed += 1
+            print(f'{name}: FAILED: {e}', flush=True)
+        except Exception:
+            failed += 1
+            print(f'{name}: FAILED\n{traceback.format_exc()}', flush=True)
+    return int(failed > 0)
 
 
 if __name__ == '__main__':
-    unittest.main()
+    sys.exit(main())

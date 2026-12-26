@@ -463,7 +463,7 @@
 # color_lut_strength = 100           # 0 to 100 %
 # color_lut_interp = tetrahedral     # tetrahedral or trilinear
 # color_clarity = 0                  # 0 to 100 %
-# color_clarity_radius = 2.0         # 1.0 to 8.0 px
+# color_clarity_radius = 3           # 1.0 to 8.0 px
 # color_clarity_thresh = 5           # 0 to 20 %
 # color_clarity_limit = 18           # 1 to 18 %: the most clarity changes a pixel; lower avoids halos on strong edges
 # Automatic colour correction (SDR only): measured each frame and eased over color_auto_time seconds.
@@ -638,7 +638,7 @@
 # Full-resolution XeGTAO Screen-Space Ambient Occlusion (Screen tab, live):
 # gtao_quality = off                 # off, low, medium, high, ultra
 # gtao_strength = 100                # 0 to 200 %
-# gtao_radius = 1.0                  # 0.2 to 3.0 m
+# gtao_radius = 1.5                  # 0.2 to 4.0 m
 # gtao_debug = 0                     # 1 = render denoised AO factor in greyscale
 # The game's own ambient occlusion, percent of it kept (Lighting tab, live): the game works it out at quarter size, and
 # at high resolutions it can leave dark edges and flicker on far buildings. 0 turns it off, so XeGTAO or the ray-traced
@@ -1215,7 +1215,7 @@
 # the gamepad are unchanged. The Keybinds tab sets the key and the Controls tab sets the scale. The default stops just above half because a keyboard sample of
 # 32767 times 0.5 is one short of the 16384 the game's stick-direction bits need, and below that the keyboard stick
 # reads as a partial tilt only.
-# walk_key = lshift
+# walk_key = none
 # walk_scale = 0.51
 # Free camera (game 1.2.1 and 1.4.3): 1 puts its hook in the game's camera update; 0, the default, runs the game's camera code
 # as shipped and the combo and key below do nothing. Read at start.

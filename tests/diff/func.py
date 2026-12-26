@@ -1,35 +1,25 @@
-"""Differential test of whole emitted functions: recomp/gen.py's C for a guest function against Unicorn running the
-same function from its entry until it returns.
+"""Whole functions of the game as recomp/emit.py writes them, against Unicorn on the original code.
 
-Picks functions from the ExeFS modules: no branches out of the function, no SVC, BRK, system register, exclusive or
-atomic instructions; with conditional branches, and loops, jump tables, SIMD and calls where the module has them.
-Emits them with the generator's own Emitter, compiles them with tests/diff/harness.c, and runs each from random
-states: x0-x7 point into the scratch buffer (or hold small integers), the buffer holds pointers into itself and random
-data, SP sits near the buffer's top and LR is a sentinel address. Unicorn (Cortex-A57) stops when PC reaches the
-sentinel. A case is skipped when Unicorn faults, writes outside the scratch buffer (module images are mapped
-read-only), leaves the function, or runs longer than --steps instructions. Compares X0-X30, SP, V0-V31 and the
-scratch buffer; NZCV is local to a generated function (recomp/flags.py).
+What single instructions cannot show is tested here: flags and registers kept in locals, loops, jump tables, and that all
+registers are in the Cpu when a call is made. The functions come from the ExeFS modules. They have a condition, stay
+within themselves, and hold no exceptions, system or atomic instructions; calls and jump tables are welcome. Functions are
+put in groups by what they have (a loop, a call, a table, SIMD, a wait, an FCMP in front of a branch) and taken from every group in turn.
 
-Every BL and BLR goes to one stub on both sides (rt_stub in harness.c, Runner.stub here) instead of its callee. The
-stub folds the guest state at the call into a digest and sets the caller-saved registers from it, so the test sees
-whether the emitted code had every register in the Cpu at the call and reads them back after it. Callers of another
-picked function are dropped, as the C side would run that function instead of the stub.
+A case starts with pointers into the scratch buffer in x0 to x7 and a stack at its end; the buffer is full of pointers into
+itself. It does not count when Unicorn leaves the buffer or the function, or needs more than --steps instructions.
+No callee runs: on both sides call number n gives the prepared answer number n, new values in every register a callee
+may change. The registers at each call are compared, and at the return x0 to x30, SP, v0 to v31 and the buffer. The flags
+are not, as a generated function keeps them to itself.
 
-With --patches, the functions start with the table's entry watch (recomp/patches.py `hook`), its spin waits (`spin`) are
-emitted with their gates, and functions that hold one come first (a quarter of the picks at most); a case whose loop
-does not leave runs into --steps.
+With --patches, the functions get the entry watches and the wait loops' gates of the patch table (recomp/patches.py).
 
-Usage: func.py [--exefs DIR] [--modules main,subsdk0,sdk] [--functions N] [--cases K] [--seed S] [--jobs J]
-               [--patches FILE]
+Usage: func.py [--exefs DIR] [--modules main,sdk,subsdk0] [--functions N] [--cases K] [--seed S] [--jobs J]
+               [--patches FILE] [--v-locals K] [--v-trust]
 """
-import argparse
-import os
-import platform
-import random
-import subprocess
+import ctypes
+import multiprocessing as mp
+import re
 import sys
-import time
-import zlib
 from collections import Counter
 from pathlib import Path
 
@@ -37,406 +27,252 @@ import numpy as np
 import unicorn as uc
 from unicorn import arm64_const as A
 
-from common import BUF, BUF_SIZE, MSYS_BIN, ROOT, Emu, abi_flags, compiler, diff_state, rand_fpcr, rand_v, rand_x, run_harness
+from common import ROOT, scratch
+from discover import discover
 import emit
-import flags
-import gen
+from engine import BUF, BUF_SIZE, FPCR, SP, STATE, V, X, Program, Suite, aligned, arguments, compare, table
 import jumptables
-import patches
-import vlocals
 from layout import layout
 from module import Module
+import patches
+import vlocals
 
-SENTINEL = 0x7210000000  # LR on entry; never executed
-PTR_LO, PTR_HI = BUF + 0x8000, BUF + 0x28000
-STACK_TOP = BUF + 0x3F000
-MIN_INSNS, MAX_INSNS = 6, 600
-
-
-FNV = 0x100000001B3
-M64 = (1 << 64) - 1
-
-
-def splitmix(z):
-    z = (z + 0x9E3779B97F4A7C15) & M64
-    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & M64
-    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & M64
-    return z ^ (z >> 31)
+HOME = 0x7230000000                             # x30 at the start; nothing is there
+POINTERS = BUF + 0x4000, BUF + BUF_SIZE - 0x4000
+STACK = BUF + BUF_SIZE - 0x800
+SIZES = 6, 600                                  # instructions
+MOST_CALLS = 200
+CALL, SEEN_V, RETURN, RETURN_V = 50, 34, 68, 20  # struct Call and Return of native.c in words, and where v0 is
+AFTER = [r for r in range(32) if not 8 <= r < 16]
 
 
-def call_mask(w):
-    return ((w & 0xFC000000) == 0x94000000) | ((w & 0xFFFFFC1F) == 0xD63F0000)   # BL, BLR
+# ---------------------------------------------------------------- choosing functions
 
-
-def forbidden_mask(w):
-    """Words a picked function must not contain."""
-    m = (w & 0xFF000000) == 0xD4000000                    # SVC, HVC, SMC, BRK, HLT, DCPS
-    sysi = (w & 0xFFC00000) == 0xD5000000                 # system: MRS, MSR, SYS (DC ZVA), hints, barriers
-    hint_or_barrier = ((w & 0xFFFFF000) == 0xD5032000) | ((w & 0xFFFFF000) == 0xD5033000)
-    m |= sysi & ~hint_or_barrier
-    m |= (w & 0x3F000000) == 0x08000000                   # exclusives, load-acquire / store-release, CAS
-    m |= (w & 0x3F200C00) == 0x38200000                   # LSE atomics
-    return m
-
-
-def cond_mask(w):
-    return (((w & 0xFE000010) == 0x54000000) | ((w & 0x7E000000) == 0x34000000) |
-            ((w & 0x7E000000) == 0x36000000))
-
-
-def simd_mask(w):
-    return ((w & 0x0E000000) == 0x0E000000) | (((w & 0x0A000000) == 0x08000000) & (((w >> 26) & 1) == 1))
-
-
-def pick_functions(name, mod, count, r, spins=None, **opts):
-    """[(entry, end, tags)] of up to count functions of mod, plus the Emitter that will emit them. spins: {spin wait
-    back-edge: head}, emitted with gates."""
-    addresses, _ = gen.discover(mod)
-    starts = (addresses - mod.lo) // 4
+def groups(mod, starts, spins):
+    """{what they have: [index of the function]} for the functions that might do."""
     w = mod.words
-    ends = np.append(starts[1:], len(w))
+    first = (starts - mod.lo) // 4
+    last = np.append(first[1:], len(w))
 
-    def per_fn(mask):
-        cs = np.concatenate([[0], np.cumsum(mask.astype(np.int64))])
-        return cs[ends] - cs[starts]
+    def has(mask):
+        count = np.concatenate([[0], np.cumsum(mask, dtype=np.int64)])
+        return count[last] > count[first]
 
-    size = ends - starts
-    ok = (per_fn(forbidden_mask(w)) == 0) & (per_fn(cond_mask(w)) > 0) & (size >= MIN_INSNS) & (size <= MAX_INSNS)
-    has_br = per_fn((w & 0xFFFFFC1F) == 0xD61F0000) > 0
-    has_call = per_fn(call_mask(w)) > 0
-    cand = np.flatnonzero(ok)
-    with_br = [int(i) for i in cand if has_br[i]]
-    with_call = [int(i) for i in cand if has_call[i] and not has_br[i]]
-    rest = [int(i) for i in cand if not has_br[i] and not has_call[i]]
-    spins = spins or {}
-    gated = np.searchsorted(addresses, np.array(sorted(spins), dtype=np.int64), side='right') - 1
-    with_spin = sorted({int(i) for i in gated} & set(cand.tolist()))
-    for pool in (with_spin, with_br, with_call, rest):
-        r.shuffle(pool)
-    emitter = emit.Emitter(mod, set(addresses.tolist()), spins=spins, **opts)
-    picks, tags_seen = [], Counter()
-    # Functions with a spin wait first, then with a br (jump tables, fallbacks), at most a quarter of the picks each;
-    # then functions with calls, at most half.
-    for pool, quota in ((with_spin, count // 4), (with_br, count // 4), (with_call, count // 2), (rest, count)):
-        taken = 0
-        for i in pool:
-            if len(picks) >= count or taken >= quota:
-                break
-            entry, end = int(addresses[i]), mod.lo + int(ends[i]) * 4
-            if any(e == entry for e, _, _ in picks):
-                continue
-            tags = check_function(emitter, entry, end)
-            if tags is None:
-                continue
-            if any(spins.get(x) is not None for x in range(entry, end, 4)):
-                tags.add('spin_gate')
-            picks.append((entry, end, tags))
-            taken += 1
-    picked = {e for e, _, _ in picks}
-    picks = [p for p in picks if not callees(emitter, p[0], p[1]) & picked]
-    for _, _, tags in picks:
-        tags_seen.update(tags)
-    print(f'{name}: {len(starts)} functions, {len(cand)} candidates, picked {len(picks)}: '
-          f'{dict(tags_seen)}', flush=True)
-    return picks, emitter
+    exception = w & 0xFF000000 == 0xD4000000
+    system = (w & 0xFFC00000 == 0xD5000000) & (w & 0xFFFFE000 != 0xD5032000)    # but not hints and barriers
+    atomic = (w & 0x3F000000 == 0x08000000) | (w & 0x3F200C00 == 0x38200000)
+    condition = (w & 0xFE000000 == 0x54000000) | (w & 0x7C000000 == 0x34000000)
+    size = last - first
+    fit = (size >= SIZES[0]) & (size <= SIZES[1]) & has(condition) & ~has(exception | system | atomic)
+    backward = condition & (w >> 23 & 1 == 1) & (w & 0x7E000000 != 0x36000000) | (w & 0xFE000000 == 0x16000000)
+    waits = np.isin(np.arange(len(starts)), np.searchsorted(starts, np.array(list(spins), dtype=np.int64), side='right') - 1)
+    features = {'wait': waits, 'table': has(w & 0xFFFFFC1F == 0xD61F0000), 'loop': has(backward),
+                'call': has((w & 0xFC000000 == 0x94000000) | (w & 0xFFFFFC1F == 0xD63F0000)),
+                'simd': has((w & 0x0E000000 == 0x0E000000) | (w & 0x0E000000 == 0x0C000000))}
+    compare = w & 0xFF203C00 == 0x1E202000
+    features['fcmp'] = has(np.append(compare[:-1] & (w[1:] & 0xFF000010 == 0x54000000), False))
+    key = sum(f.astype(int) << i for i, f in enumerate(features.values()))
+    return {tuple(name for i, name in enumerate(features) if k >> i & 1): np.flatnonzero(fit & (key == k))
+            for k in np.unique(key[fit]).tolist()}
 
 
-def call_sites(mod, entry, end):
-    """Addresses of the BL and BLR instructions of [entry, end)."""
-    return [a for a in range(entry, end, 4) if mod.lift(a).kind in ('bl', 'blr')]
-
-
-def callees(emitter, entry, end):
-    """Function starts the emitted C of [entry, end) calls directly (`f_<addr>(CPUB(c))`, not through rt_dispatch)."""
-    mod = emitter.mod
-    return {mod.lift(a).target for a in call_sites(mod, entry, end)
-            if mod.lift(a).kind == 'bl' and mod.lift(a).target in emitter.starts}
-
-
-def check_function(emitter, entry, end):
-    """Tags of a function the test can run in isolation, or None."""
-    mod = emitter.mod
+def suitable(mod, entry, end):
+    """Whether control stays inside until a `ret`, as far as the code tells."""
     insns = [mod.lift(a) for a in range(entry, end, 4)]
-    if insns[-1].kind not in emit.TERMINATORS or not any(i.kind == 'ret' for i in insns):
+    if insns[-1].kind not in emit.TERMINATORS or all(i.kind != 'ret' for i in insns):
+        return False
+    for a, ins in zip(range(entry, end, 4), insns):
+        if ins.kind in ('b', 'bcond') and not entry <= ins.target < end or ins.kind == 'trap':
+            return False
+        if ins.kind == 'br' and not jumptables.resolve(mod, a, entry, end) and not jumptables.is_computed(mod, a, entry):
+            return False
+    return True
+
+
+def program(name, emitter, entry, end):
+    """The function as a Program, or None if it calls itself. Its callees get names of their own."""
+    emitter.refs.clear()
+    code = '\n'.join(emitter.versions(entry, end))
+    callees = sorted(emitter.refs)
+    if entry in callees:
         return None
-    tags = set()
-    for k, ins in enumerate(insns):
-        a = entry + 4 * k
-        if ins.kind in ('bl', 'blr'):
-            tags.add('calls')
-        if ins.kind in ('b', 'bcond'):
-            if not entry <= ins.target < end:
-                return None
-            if ins.target <= a:
-                tags.add('loop')
-            if ins.kind == 'bcond' and k and flags.fcmp_cond(insns[k - 1].code or '', ins.cond):
-                tags.add('fcmp_bcond')   # a candidate for the direct FCMP condition (recomp/flags.py fcmp_cond)
-        if ins.kind == 'br':
-            jt = jumptables.resolve(mod, a, entry, end)
-            if jt:
-                tags.add('jump_table')
-            elif jumptables.is_computed(mod, a, entry):
-                tags.add('all_label_fallback')
-            else:
-                return None
-    if simd_mask(mod.words[(entry - mod.lo) >> 2:(end - mod.lo) >> 2]).any():
-        tags.add('simd')
-    return tags
+    names = {emit.fname(a) for a in callees}
+    code = re.sub(r'\bf_[0-9a-f]+\b', lambda m: f'stub_{m[0]}' if m[0] in names else m[0], code)
+    return Program(f'{name} {emit.fname(entry)} ({(end - entry) // 4} instructions)', entry, end - entry, code, data=callees)
 
 
-def build(work, emitted, jobs, cflags):
-    """Compile the emitted functions with harness.c into work/func[.exe]; tests[k] is emitted[k]."""
-    cc = compiler()
-    env = dict(os.environ)
-    if os.name == 'nt' and MSYS_BIN.exists():
-        env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
-    flags = ['-O1', '-fno-strict-aliasing', '-Wno-return-type', '-Wno-unused-label', '-I', str(ROOT / 'runtime')]
-    flags += abi_flags(cflags) + cflags.split()
-    groups = {}
-    for name, entry, end, emitter in emitted:
-        groups.setdefault(name, []).append((entry, end))
-    srcs, n = [], max(1, jobs)
-    for name, fns in groups.items():
-        emitter = next(e for m, _, _, e in emitted if m == name)
-        per = (len(fns) + n - 1) // n
-        for j in range(0, len(fns), per):
-            path = work / f'{name}_{j // per:03d}.c'
-            path.write_text(emit.chunk_text(name, j // per, emitter, fns[j:j + per]))
-            srcs.append(path)
-    table = work / 'table.c'
-    called = set()
-    for _, entry, end, emitter in emitted:
-        called |= callees(emitter, entry, end)
-    table.write_text('#include "cpu.h"\n' + ''.join(f'{emit.fn_proto(emit.fname(e))}\n' for _, e, _, _ in emitted) +
-                     'LiftedFn tests[] = {' + ','.join(emit.fname(e) for _, e, _, _ in emitted) + '};\n' +
-                     f'int ntests = {len(emitted)};\n' + 'void rt_stub_call(Cpu *c, uint64_t target);\n' +
-                     ''.join(f'{emit.fn_head(emit.fname(t))} rt_stub_call(c, {hex(t)}ull); }}\n'
-                             for t in sorted(called)))
-    # fma.c: a --cflags=-march=x86-64-v2 run must exercise the software fma the v2 build links, not the C runtime's.
-    srcs += [table, ROOT / 'tests' / 'diff' / 'harness.c', ROOT / 'runtime' / 'fma.c']
-    objs, procs = [], []
-    for s in srcs:
-        o = work / (s.stem + '.o')
-        objs.append(o)
-        procs.append(subprocess.Popen([cc] + flags + ['-c', str(s), '-o', str(o)], env=env))
-    if any(p.wait() for p in procs):
-        raise SystemExit('compile failed')
-    exe = work / ('func.exe' if os.name == 'nt' else 'func')
-    subprocess.check_call([cc, '-fuse-ld=lld', '-o', str(exe)] + [str(o) for o in objs], env=env)
-    return exe
-
-
-def make_buffer(r):
-    out = bytearray()
-    for _ in range(BUF_SIZE // 8):
-        k = r.random()
-        if k < 0.4:
-            v = r.randrange(PTR_LO, PTR_HI, 8)
-        elif k < 0.7:
-            v = r.randrange(0, 256)
-        else:
-            v = r.getrandbits(64)
-        out += v.to_bytes(8, 'little')
-    return bytes(out)
-
-
-def make_case(r):
-    x = [rand_x(r) for _ in range(31)]
-    for i in range(8):
-        k = r.random()
-        if k < 0.7:
-            x[i] = r.randrange(PTR_LO, PTR_HI, 16)
-        elif k < 0.9:
-            x[i] = r.randrange(0, 64)
-    x[30] = SENTINEL
-    sp = STACK_TOP - r.randrange(0, 0x100, 16)
-    return rand_fpcr(r), x, sp, r.getrandbits(4) << 28, [rand_v(r) for _ in range(32)]
-
-
-class Runner:
-    """Unicorn with the module images read-only, a block hook that stops when execution leaves the function, and a
-    code hook on every call site of the picked functions that stops before the call, for the stub."""
-
-    MAX_CALLS = 1000
-
-    def __init__(self, images, buf0, sites):
-        self.emu = Emu(images)
-        mu = self.emu.mu
-        for base, data in images:
-            mu.mem_protect(base, (len(data) + 0xFFFF) & ~0xFFFF, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
-        mu.mem_map(SENTINEL, 0x1000)
-        mu.mem_write(BUF, buf0)
-        self.buf0 = buf0
-        self.lo = self.hi = self.h = 0
-        self.left = False
-        self.at_call = None
-        mu.hook_add(uc.UC_HOOK_BLOCK, self._block)
-        # One hook per call site, all added before anything is translated, so no cached block lacks one.
-        for a in sorted(sites):
-            mu.hook_add(uc.UC_HOOK_CODE, self._call, begin=a, end=a)
-
-    def _block(self, mu, address, size, user):
-        if not self.lo <= address < self.hi and address != SENTINEL:
-            self.left = True
-            mu.emu_stop()
-
-    def _call(self, mu, address, size, user):
-        if self.lo <= address < self.hi:
-            self.at_call = address
-            mu.emu_stop()
-
-    def stub(self, a):
-        """harness.c rt_stub for the call at a, which Unicorn has not executed yet. Returns the address to resume at."""
-        e, mu = self.emu, self.emu.mu
-        w = int.from_bytes(mu.mem_read(a, 4), 'little')
-        if (w & 0xFC000000) == 0x94000000:   # BL
-            imm = w & 0x03FFFFFF
-            target = (a + ((imm - (1 << 26) if imm >> 25 else imm) << 2)) & M64
-        else:                                 # BLR
-            target = mu.reg_read(e.xregs[(w >> 5) & 31])
-        mu.reg_write(A.UC_ARM64_REG_X30, a + 4)
-        h = ((self.h ^ target) * FNV) & M64
-        for val in list(mu.reg_read_batch(e.xregs)) + [mu.reg_read(A.UC_ARM64_REG_SP)]:
-            h = ((h ^ val) * FNV) & M64
-        for val in mu.reg_read_batch(e.qregs[:8]):
-            h = ((h ^ (val & M64)) * FNV) & M64
-            h = ((h ^ (val >> 64)) * FNV) & M64
-        self.h = h
-        regs = []
-        for i in range(19):
-            s = splitmix((h + i) & M64)
-            regs.append((e.xregs[i], PTR_LO + ((s >> 4) % ((PTR_HI - PTR_LO) // 16)) * 16 if i < 8 and s & 3 else s))
-        regs.append((A.UC_ARM64_REG_NZCV, splitmix((h + 19) & M64) >> 60 << 28))
-        for i in range(8):
-            regs.append((e.qregs[i], splitmix((h + 33 + 2 * i) & M64) << 64 | splitmix((h + 32 + 2 * i) & M64)))
-        mu.reg_write_batch(regs)
-        top = BUF + BUF_SIZE - 16
-        n = int.from_bytes(mu.mem_read(top, 8), 'little')
-        mu.mem_write(top, ((n + 1) & M64).to_bytes(8, 'little') + h.to_bytes(8, 'little'))
-        return a + 4
-
-    def run(self, entry, end, case, steps):
-        """(x, sp, nzcv, pc, v, crc of the buffer) or None if the case is skipped."""
-        fpcr, x, sp, nzcv, v = case
-        e, mu = self.emu, self.emu.mu
-        self.lo, self.hi, self.left, self.h = entry, end, False, 0
-        mu.reg_write_batch(list(zip(e.xregs, x[:31])) + list(zip(e.qregs, v)) +
-                           [(A.UC_ARM64_REG_SP, sp), (A.UC_ARM64_REG_NZCV, nzcv), (A.UC_ARM64_REG_FPCR, fpcr)])
-        pc, ok = entry, False
-        try:
-            for _ in range(self.MAX_CALLS):
-                self.at_call = None
-                mu.emu_start(pc, SENTINEL, count=steps)
-                if self.at_call is None:
-                    ok = not self.left and mu.reg_read(A.UC_ARM64_REG_PC) == SENTINEL
+def choose(job):
+    """[Program] of one module, and how many have what."""
+    name, exefs, base, file, count, seed, table_file, options = job
+    mods = layout(exefs)
+    patch_table = patches.load(table_file, mods) if table_file else patches.Table()
+    mod = Module(name, exefs / name, base)
+    file.write_bytes(mod.image)
+    starts = np.array(discover(mod)[0], dtype=np.int64)
+    spins = patch_table.spins_for(name, base)
+    emitter = emit.Emitter(mod, set(starts.tolist()), spins=spins, hooks=patch_table.hooks_for(name, base),
+                           hooks_off=patch_table.hooks_off, **options)
+    rng = np.random.default_rng([seed, base >> 16 & 0xFFFF])
+    waiting = {what: rng.permutation(found).tolist() for what, found in groups(mod, starts, spins).items()}
+    out, tally = [], Counter()
+    while waiting and len(out) < count:
+        for what in list(waiting):
+            while waiting[what]:
+                i = waiting[what].pop()
+                entry, end = int(starts[i]), int(starts[i + 1]) if i + 1 < len(starts) else mod.hi
+                made = program(name, emitter, entry, end) if suitable(mod, entry, end) else None
+                if made:
+                    out.append(made)
+                    tally.update(what or ('plain',))
                     break
-                pc = self.stub(self.at_call)
-        except uc.UcError:
-            ok = False
-        if not ok:
-            mu.mem_write(BUF, self.buf0)
-            return None
-        o = mu.reg_read_batch(e.out_regs)
-        crc = zlib.crc32(bytes(mu.mem_read(BUF, BUF_SIZE)))
-        mu.mem_write(BUF, self.buf0)
-        return list(o[:31]), o[31], o[32] & 0xF0000000, o[33], list(o[34:]), crc
+            else:
+                del waiting[what]
+    return out[:count], f'{name}: {len(starts)} functions, {len(out[:count])} taken: {dict(tally)}'
+
+
+# ---------------------------------------------------------------- running them
+
+class Functions(Suite):
+    name = 'func'
+    flags = pc = False
+
+    def source(self, programs):
+        stubs = sorted({a for p in programs for a in p.data})
+        return '\n'.join([
+            emit.includes(self.v_locals), 'void test_call(Cpu *c, uint64_t target);',
+            *(f'static void RT_LIFTED stub_{emit.fname(a)}(CpuB *cb) {{ test_call(rt_cpu(cb), {a:#x}ull); }}' for a in stubs),
+            *(p.body for p in programs), table(emit.fname(p.pc) for p in programs)])
+
+    def buffer(self, rng):
+        n = BUF_SIZE // 8
+        kinds = [rng.integers(*POINTERS, n, dtype=np.uint64) & np.uint64(~7 & (1 << 64) - 1), rng.integers(0, 256, n, dtype=np.uint64),
+                 rng.integers(0, 1 << 64, n, dtype=np.uint64)]
+        return np.choose(rng.choice(3, n, p=(0.4, 0.3, 0.3)), kinds).tobytes()
+
+    @staticmethod
+    def pointers(rng, registers):
+        """Makes most of the registers pointers, and some of the others small numbers."""
+        for i in range(len(registers)):
+            kind = rng.random()
+            if kind < 0.7:
+                registers[i] = int(rng.integers(*POINTERS)) & ~15
+            elif kind < 0.9:
+                registers[i] = int(rng.integers(0, 64))
+
+    def prepare(self, program, state, pool):
+        self.pointers(pool.rng, state[:8])
+        state[30], state[SP] = HOME, STACK - 16 * int(pool.rng.integers(0, 16))
+
+    # Unicorn stops in front of every call and return and looks at every `br`.
+
+    def begin(self, bench):
+        self.seen = [aligned(MOST_CALLS * CALL).reshape(-1, CALL) for _ in 'ab']   # the C's calls and Unicorn's
+        self.answers = aligned(MOST_CALLS * RETURN).reshape(-1, RETURN)
+        rng, rows = bench.pool.rng, np.empty((MOST_CALLS, STATE), dtype=np.uint64)
+        bench.pool.fill(rows, X, SP, 32, FPCR, V)
+        for row, answer in zip(rows, self.answers):
+            answer[:19], answer[19] = row[:19], row[32]
+            self.pointers(rng, answer[:8])
+            answer[RETURN_V:] = row[V][:2 * len(AFTER)]
+        bench.lib.native_calls(*(ctypes.c_void_p(a.ctypes.data) for a in (self.seen[0], self.answers)), MOST_CALLS)
+        self.hooks, self.at = [], None
+
+    def watch(self, bench, program):
+        """Hooks for the function. They are in place before Unicorn translates it."""
+        mu = bench.mu
+        for h in self.hooks:
+            mu.hook_del(h)
+        self.hooks, self.at = [], program.pc
+        self.calls_of, self.returns = {}, {}
+        for a, w in zip(range(program.pc, program.pc + program.size, 4), bench.words(program.pc, program.size)):
+            n = w >> 5 & 31
+            if w >> 26 == 0b100101:
+                self.calls_of[a] = a + 4 * ((w & 0x3FFFFFF ^ 0x2000000) - 0x2000000), None
+            elif w & 0xFFFFFC1F == 0xD63F0000:
+                self.calls_of[a] = None, n
+            elif w & 0xFFFFFC1F == 0xD65F0000:
+                self.returns[a] = n
+            elif w & 0xFFFFFC1F != 0xD61F0000:
+                continue
+            else:
+                self.hooks.append(mu.hook_add(uc.UC_HOOK_CODE, self._jump, (program, bench.xreg(n)), a, a))
+                continue
+            self.hooks.append(mu.hook_add(uc.UC_HOOK_CODE, self._stop, None, a, a))
+
+    def _stop(self, mu, address, size, user):
+        self.stopped = address
+        mu.emu_stop()
+
+    def _jump(self, mu, address, size, user):
+        program, register = user
+        if not 0 <= mu.reg_read(register) - program.pc < program.size:
+            self.stopped = None
+            mu.emu_stop()
+
+    def reference(self, bench, program):
+        if self.at != program.pc:
+            self.watch(bench, program)
+        state, pc = bench.theirs, program.pc
+        self.made = 0
+        while True:
+            bench.put()
+            self.stopped = None
+            try:
+                bench.mu.emu_start(pc, 0, count=self.steps)
+            except uc.UcError:
+                return False
+            bench.result()
+            if self.stopped in self.returns:
+                return int(state[self.returns[self.stopped]]) == HOME
+            if self.stopped is None or self.made == MOST_CALLS:
+                return False
+            target, register = self.calls_of[self.stopped]
+            call, answer = self.seen[1][self.made], self.answers[self.made]
+            self.made += 1
+            pc = self.stopped + 4
+            call[0] = state[register] if target is None else target
+            state[30] = pc
+            call[1:33] = state[:32]
+            call[SEEN_V:] = state[V][:16]
+            state[:19], state[32] = answer[:19], answer[19]
+            state[V][:16], state[V][32:] = answer[RETURN_V:RETURN_V + 16], answer[RETURN_V + 16:]
+
+    def explain(self, bench, program):
+        if bench.made != self.made:
+            return [f'{bench.made} calls, not {self.made}']
+        for n in range(self.made):
+            ours, theirs = self.seen[0][n], self.seen[1][n]
+            if ours.tobytes() != theirs.tobytes():
+                names = ['its target', *(f'x{i}' for i in range(31)), 'sp', '', *(f'v{i // 2}' for i in range(16))]
+                return [f'at call {n + 1} {names[i]} {int(ours[i]):#x}, not {int(theirs[i]):#x}'
+                        for i in np.flatnonzero(ours != theirs)[:4].tolist()]
+        return []
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--exefs', type=Path, default=ROOT / 'build' / 'extracted' / 'v121' / 'exefs')
-    ap.add_argument('--modules', default='main,subsdk0,sdk')
-    ap.add_argument('--functions', type=int, default=400, help='per module')
-    ap.add_argument('--cases', type=int, default=12, help='random states tried per function')
-    ap.add_argument('--steps', type=int, default=200000, help='Unicorn instruction cap per case')
-    ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
-    ap.add_argument('--show', type=int, default=20)
-    ap.add_argument('--patches', type=Path, help='patch table whose entry watches and spin waits the functions get')
-    ap.add_argument('--cflags', default='-march=x86-64-v3' if platform.machine().lower() in ('amd64', 'x86_64') else '')
-    ap.add_argument('--v-locals', type=int, default=vlocals.LOCALS,
-                    help='gen.py --v-locals: V registers per function in locals')
-    ap.add_argument('--v-trust', action='store_true', help='gen.py --v-trust: V8-V15 not reloaded after a call')
-    ap.add_argument('--work', type=Path, default=ROOT / 'build' / 'test' / 'func',
-                    help='work directory (chunks, harness, images); one per concurrent run')
+    ap = arguments(__doc__, cases=12)
+    ap.add_argument('--exefs', type=Path, default=ROOT / 'build/extracted/v121/exefs')
+    ap.add_argument('--modules', default='main,sdk,subsdk0')
+    ap.add_argument('--functions', type=int, default=600, help='per module')
+    ap.add_argument('--steps', type=int, default=200000, help='instructions between two calls')
+    ap.add_argument('--patches', type=Path)
+    ap.add_argument('--v-locals', type=int, default=vlocals.LOCALS, metavar='K', help='as of recomp/gen.py')
+    ap.add_argument('--v-trust', action='store_true', help='as of recomp/gen.py')
     args = ap.parse_args()
-    r = random.Random(args.seed)
-    t0 = time.time()
-    want = args.modules.split(',')
-
-    work = args.work
-    work.mkdir(parents=True, exist_ok=True)
-    images, emitted, tags = [], [], []
-    mods = layout(args.exefs)
-    table = patches.load(args.patches, mods) if args.patches else patches.Table()
-    for name, base, _ in mods:
-        if name not in want:
-            continue
-        mod = Module(name, args.exefs / name, base)
-        img = work / f'{name}.img'
-        img.write_bytes(mod.image)
-        images.append((base, img, mod.image))
-        picks, emitter = pick_functions(name, mod, args.functions, r, table.spins_for(name, base),
-                                        v_locals=args.v_locals, v_trust=args.v_trust,
-                                        hooks=table.hooks_for(name, base), hooks_off=table.hooks_off)
-        for entry, end, t in picks:
-            emitted.append((name, entry, end, emitter))
-            tags.append(t)
-    print(f'picked {len(emitted)} functions ({time.time() - t0:.0f}s)', flush=True)
-
-    t1 = time.time()
-    exe = build(work, emitted, args.jobs, args.cflags)
-    print(f'compiled ({time.time() - t1:.0f}s)', flush=True)
-
-    buf0 = make_buffer(r)
-    sites = set()
-    for _, entry, end, emitter in emitted:
-        sites.update(call_sites(emitter.mod, entry, end))
-    runner = Runner([(base, data) for base, _, data in images], buf0, sites)
-    cases, expect, tested, skipped = [], [], set(), 0
-    t2 = time.time()
-    for k, (name, entry, end, _) in enumerate(emitted):
-        for _ in range(args.cases):
-            case = make_case(r)
-            want_state = runner.run(entry, end, case, args.steps)
-            if want_state is None:
-                skipped += 1
-                continue
-            fpcr, x, sp, nzcv, v = case
-            cases.append((k, fpcr, x, sp, nzcv, v, True))
-            expect.append(want_state)
-            tested.add(k)
-    print(f'unicorn: {len(cases)} cases on {len(tested)} functions, {skipped} skipped ({time.time() - t2:.0f}s)',
-          flush=True)
-
-    t3 = time.time()
-    recs, err = run_harness(exe, work, buf0, cases, [(base, img) for base, img, _ in images], stubs=True)
-    print(f'harness: {len(recs)} of {len(cases)} cases ({time.time() - t3:.0f}s)')
-    if err:
-        k = cases[len(recs)][0] if len(recs) < len(cases) else None
-        where = f', stopped in {emitted[k][0]} {emitted[k][1]:#x}' if k is not None else ''
-        print(f'harness failed: {err}{where}')
-
-    fails, nfail = {}, 0
-    for case, want_state, got in zip(cases, expect, recs):
-        # Generated functions keep NZCV in a local (recomp/flags.py) and leave c->nzcv as it was: flags only count
-        # where the function reads them, which the registers and memory show.
-        d = diff_state(got, want_state, check_pc=False, check_mem=True, check_nzcv=False)
-        if d:
-            nfail += 1
-            fails.setdefault(case[0], d[:4])
-    by_tag, fail_tag = Counter(), Counter()
-    for k in tested:
-        by_tag.update(tags[k] or {'plain'})
-        if k in fails:
-            fail_tag.update(tags[k] or {'plain'})
-    print(f'{len(tested)} functions, {len(cases)} cases: {nfail} failing cases, {len(fails)} failing functions '
-          f'({time.time() - t0:.0f}s total)')
-    print(f'  tested by tag: {dict(by_tag)}; failing by tag: {dict(fail_tag)}')
-    for k, d in list(fails.items())[:args.show]:
-        name, entry, end, _ = emitted[k]
-        print(f'  {name:8} {emit.fname(entry)} ({(end - entry) // 4} insns, {sorted(tags[k])}): {"; ".join(d)}')
-    return 1 if fails or err else 0
+    wanted = args.modules.split(',')
+    with scratch('func-images') as folder:
+        options = {'v_locals': args.v_locals, 'v_trust': args.v_trust}
+        jobs = [(name, args.exefs, base, Path(folder) / f'{name}.img', args.functions, args.seed, args.patches, options)
+                for name, base, _ in layout(args.exefs) if name in wanted]
+        with mp.Pool(min(len(jobs), args.jobs)) as pool:
+            chosen = pool.map(choose, jobs, chunksize=1)
+        for _, text in chosen:
+            print(text, flush=True)
+        suite = Functions([(job[2], job[3]) for job in jobs])
+        suite.steps, suite.v_locals = args.steps, args.v_locals
+        programs = [p for found, _ in chosen for p in found]
+        np.random.default_rng(args.seed).shuffle(programs)
+        return compare(suite, programs, args)
 
 
 if __name__ == '__main__':

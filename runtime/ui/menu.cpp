@@ -3502,7 +3502,7 @@ static bool validation_layer_present(void) {
 }
 
 // Every setting the menu shows back to its default (the environment's keys stay), written to totk.ini.
-// C on purpose: tests/menu_reset_bindings_test.py compiles this body as C against cfg.c.
+// Plain C on purpose: tests/settings_menu_test.py compiles this body with the settings.
 static void reset_all(void) {
     // Left alone: Dream Home sizes the house save arrays at start, and turning it off with more rooms than the game's
     // own limit costs the rooms past it (its description says so). Its own row still turns it off.
