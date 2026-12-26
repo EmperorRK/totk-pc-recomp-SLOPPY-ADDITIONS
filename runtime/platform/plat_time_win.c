@@ -2,11 +2,12 @@
 #include "plat_win.h"
 #include <timeapi.h>
 
-// The performance counter runs at a rate fixed at boot. Its scale is set before main, so no thread meets it unset.
+// The performance counter runs at a rate fixed at boot. Its scale is set before main, so no thread meets it unset, and
+// first of all constructors (101): others read the clock, and their order is that of the link (guest_calls.c clock_set).
 static uint64_t hz;
 static PlatScale to_ns;
 
-__attribute__((constructor)) static void clock_start(void) {
+__attribute__((constructor(101))) static void clock_start(void) {
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);   // cannot fail since Windows XP
     hz = (uint64_t)f.QuadPart;
