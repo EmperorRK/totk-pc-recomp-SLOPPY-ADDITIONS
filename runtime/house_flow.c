@@ -2,6 +2,9 @@
 // compares the number of rooms outside with a 15 of its own (the ComparisonValue of two queries) before it sells a room
 // for the plot, takes one out of storage or offers either; past it the room is refused or kept in storage. The larger
 // Dream Home (dream_home.c) serves the file with its own limit there. The numbers change in place, so nothing moves.
+// Its limit is HOUSE_BUILD, lower than the room in the save: building turns every room into a piece on Ultrahand's bonds.
+// Measured with whole houses: 32 rooms come back from "I'm done" complete on both versions; of 40, 2 to 5 rooms and a part
+// of the connections are gone, and with 128 the game runs out of memory and stores an empty house.
 // The two queries are used for nothing else, and a value that is not the game's (a mod's own limit) is left alone.
 #include "house_flow.h"
 
@@ -54,7 +57,7 @@ int house_flow_patch(uint8_t *p, size_t n) {
             slot[count++] = (size_t)at;
         }
     }
-    const int32_t limit = HOUSE_ROOMS;
+    const int32_t limit = HOUSE_BUILD;
     for (int s = 0; s < count; s++) memcpy(p + slot[s], &limit, 4);
     return count;
 }

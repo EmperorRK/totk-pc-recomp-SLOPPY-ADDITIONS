@@ -613,13 +613,22 @@ const CfgMeta cfg_rows[] = {
     {"VFOG_START", "0", "0..200", LOOK, "display"},
     {"VFOG_SUN", "100", "0..300", LOOK, "display"},
     {"VFOG_TINT", "0", "0..100", LOOK, "display"},
-    // vk_wlight.c: the placed lights. The colour, brightness, reach and shadows are those of the next light placed
+    // vk_wlight.c: the placed lights. All but the first two are the look of the light selected in the menu, or of the
+    // next one placed. The colour: #RRGGBB, or a name an older version had (vk_wlight_color)
     {"WORLD_LIGHTS", "1", "0|1", LIVE, "display"},
     {"WORLD_LIGHTS_DEBUG", "0", "0..1", LIVE, "display"},
-    {"WORLD_LIGHT_BRIGHTNESS", "100", "10..400", LIVE, "display"},
-    {"WORLD_LIGHT_COLOR", "warm", "warm|white|cool|red|green|blue|purple", LIVE, "display"},
-    {"WORLD_LIGHT_RADIUS", "10", "2..30", LIVE, "display"},
+    {"WORLD_LIGHT_BRIGHTNESS", "100", "5..1000", LIVE, "display"},
+    {"WORLD_LIGHT_COLOR", "#FFE5BF", NULL, LIVE, "display"},
+    {"WORLD_LIGHT_RADIUS", "10", "1..100", LIVE, "display"},
     {"WORLD_LIGHT_SHADOWS", "1", "0|1", LIVE, "display"},
+    {"WORLD_LIGHT_SHAPE", "lamp", "lamp|spot", LIVE, "display"},
+    {"WORLD_LIGHT_AIM", "camera", "camera|down|character|keep", LIVE, "display"},
+    {"WORLD_LIGHT_HEADING", "0", "0..360", LIVE, "display"},
+    {"WORLD_LIGHT_TILT", "-90", "-90..90", LIVE, "display"},
+    {"WORLD_LIGHT_CONE", "60", "5..170", LIVE, "display"},
+    {"WORLD_LIGHT_SOFTNESS", "40", "0..100", LIVE, "display"},
+    {"WORLD_LIGHT_FOLLOW", "0", "0|1", LIVE, "display"},
+    {"WORLD_LIGHT_GLOW", "1", "0|1", LIVE, "display"},
     // vk_particles.c: the amounts of each kind, percent (0 = that kind is off), and when they show
     {"PARTICLES_WHEN", "auto", "auto|always", LIVE, "display"},
     {"PARTICLES_FIREFLIES", "0", "0..200", LOOK, "display"},

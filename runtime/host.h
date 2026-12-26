@@ -40,6 +40,7 @@ void coop_tick(Cpu *c);
 
 // ---- on the screen
 int gfx_world_to_screen(const float world[3], float out[2], float *distance);   // out: parts of the window's size; 0 behind the camera
+int gfx_camera_view(float eye[3], float ahead[3]);     // where the camera stands and the way it looks in the world; 0 without one
 void menu_toast(int text, int ms);                     // a line at the top for a moment, one of ui_text.h
 void menu_toast_value(int text, double value, int ms);   // with a number or a name in it
 void menu_toast_name(int text, const char *name, int ms);

@@ -36,6 +36,7 @@ typedef struct {
     VkImage img;
     VmaAllocation alloc;
     VkImageView view;
+    uint32_t kinds;  // a bit per kind on it, for the material view's legend; bit 31: parts of it leave the list's mark
     uint8_t state;   // 0 not tried, 1 ready, 2 failed
 } MatMap;
 static struct {
@@ -232,6 +233,58 @@ void vk_matlayer_debug_set(int on) {
     __atomic_store_n(&matl_debug, on ? 1 : 0, __ATOMIC_RELAXED);
 }
 
+// ---- The material view's legend
+
+// The frame each kind was last drawn in, plus 1. Several threads record draws; each writes the same number.
+static uint64_t drawn[VK_MATL_KIND_COUNT];
+static _Thread_local int draw_marked;   // the thread's last draw has a mark from the list or a map
+
+static int view_live(void) { return __atomic_load_n(&matl_debug, __ATOMIC_RELAXED) && !vk_cel_enabled(); }
+
+static int kind_of(uint8_t mark) {   // material.glsl material_kind
+    if (mark >= VK_ITEM_MARK || (mark >= VK_ITEM_PICK_MARK && mark < VK_ITEM_PICK_MARK + 8)) return VK_MATL_KIND_KEEP;
+    return mark >= VK_MATL_FINE_SKIN ? VK_MATL_KIND_SKIN + (mark - VK_MATL_FINE_SKIN) / VK_MATL_FINE_LEVELS : mark >> 3;
+}
+
+static void note_kinds(uint32_t kinds) {
+    uint64_t now = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
+    for (int k = 0; k < VK_MATL_KIND_COUNT; k++)
+        if (kinds >> k & 1) __atomic_store_n(&drawn[k], now, __ATOMIC_RELAXED);
+}
+
+void vk_matlayer_debug_gloss(void) {
+    if (!draw_marked && view_live()) note_kinds(1u << VK_MATL_KIND_KEEP);
+}
+
+int vk_matlayer_debug_kinds(void) {
+    enum { FRAMES = 15 };   // a surface at the edge of the picture does not make its line flicker
+    plat_once(&once, init, NULL);
+    if (!view_live()) return -1;
+    uint64_t now = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
+    int kinds = 0;
+    for (int k = 0; k < VK_MATL_KIND_COUNT; k++) {
+        uint64_t at = __atomic_load_n(&drawn[k], __ATOMIC_RELAXED);
+        if (at && at + FRAMES >= now) kinds |= 1 << k;
+    }
+    return kinds;
+}
+
+uint32_t vk_matlayer_debug_color(int kind) {
+    static const float C[VK_MATL_KIND_COUNT][3] = {
+#define MATL_COLOR(k, r, g, b) [k] = {r, g, b},
+#include "shaders/matl_colors.glsl"
+#undef MATL_COLOR
+    };
+    if (kind < 0 || kind >= VK_MATL_KIND_COUNT) return 0;
+    uint32_t out = 0xff000000u;
+    for (int i = 0; i < 3; i++) {
+        float v = C[kind][i];
+        v = v <= 0.0031308f ? v * 12.92f : 1.055f * powf(v, 1 / 2.4f) - 0.055f;
+        out |= (uint32_t)(v * 255.0f + 0.5f) << (8 * i);
+    }
+    return out;
+}
+
 static uint32_t slot_of(uint64_t id) { return (uint32_t)(id * 0x9E3779B97F4A7C15ull >> 50); }
 
 static uint32_t row_of(uint64_t id) {   // the row of id, a new one when absent; TAB when the table is full
@@ -375,6 +428,19 @@ out:
     return px;
 }
 
+// The kinds on a map as MatMap.kinds. One that covers less than a thousandth of it is a stray texel of its painting.
+static uint32_t kinds_on(const uint8_t *px, size_t count) {
+    size_t n[32] = {0}, open = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (px[4*i + 3] < 128) open++;
+        else n[(px[4*i] * 31 + 127) / 255]++;
+    }
+    uint32_t kinds = open > count / 1000 ? 1u << 31 : 0;
+    for (int k = 0; k < VK_MATL_KIND_COUNT; k++)
+        if (n[k] > count / 1000) kinds |= 1u << k;
+    return kinds;
+}
+
 // Creates and uploads map k into an RGBA8 image left in GENERAL, the layout the texture descriptors name. M.lock held.
 static void load_map(MatMap *m) {
     VkCtx *c = vk_ctx();
@@ -385,6 +451,7 @@ static void load_map(MatMap *m) {
         rt_log("vk_matlayer: %s is not an uncompressed 24- or 32-bit TGA", m->path);
         return;
     }
+    m->kinds = kinds_on(px, (size_t)w * h);
     VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                             .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -851,6 +918,7 @@ static void bind_marks(VkExec *ex, VkFxDraw *d) {
 }
 
 int vk_matlayer_draw(VkExec *ex, VkFxDraw *d) {
+    draw_marked = 0;
     if (!vk_matlayer_on()) return 0;
     int geometry = gbuffer(ex);
     if (!d->has_fs || !d->fs) return 0;
@@ -890,6 +958,12 @@ int vk_matlayer_draw(VkExec *ex, VkFxDraw *d) {
     const GfxShader *v = variant(d->fs, mark, base, &mapped);
     if (!v) return 0;
     d->fs = v;
+    draw_marked = 1;
+    if (!survey_min && view_live()) {
+        uint32_t kinds = mapped ? M.m[map - 1].kinds : 1u << 31;
+        if (mark && kinds >> 31) kinds |= 1u << kind_of(mark);
+        note_kinds(kinds);
+    }
     if (mapped) {
         d->texture_slot = 31;
         d->texture = (ex->tex[1][at] & ~0xfffffull) | (uint64_t)(VK_MATL_MAP_ID + map - 1);   // the texture's sampler

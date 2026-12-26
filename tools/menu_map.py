@@ -98,7 +98,8 @@ def defaults():
     for line in INI.read_text(encoding='utf-8').splitlines():
         m = INI_ENTRY.match(line)
         if m:
-            out.setdefault(m.group(1), m.group(2).partition('#')[0].strip())
+            quoted = re.match(r'"([^"]*)"', m.group(2).strip())   # "#FFE5BF": the # opens no comment there
+            out.setdefault(m.group(1), quoted.group(1) if quoted else m.group(2).partition('#')[0].strip())
     # Advanced options can have their only documented default in the settings reference.
     for line in SETTINGS.read_text(encoding='utf-8').splitlines():
         m = re.match(r'^\| `([a-z0-9_]+)` \(default `([^`]+)`\)', line)
@@ -135,7 +136,7 @@ def ini_entries():
                 break
             if INI_ENTRY.match(above):
                 # A comment glued straight after a value (an ini line that lost its newline) opens the block below.
-                tail = re.search(r'=\s*\S*#\s*(.*)$', above)
+                tail = re.search(r'=\s*[^\s"]*#\s*(.*)$', above)
                 if tail:
                     glued = tail.group(1)
                 break
@@ -145,7 +146,8 @@ def ini_entries():
         if glued:
             block.append(glued)
         text = ' '.join(reversed(block)).strip()
-        inline = m.group(2).split('#', 1)[1].strip() if '#' in m.group(2) else ''
+        value = re.sub(r'^"[^"]*"', '', m.group(2))   # the # of a quoted "#FFE5BF" opens no comment
+        inline = value.split('#', 1)[1].strip() if '#' in value else ''
         if not text:
             text = inline
         elif text.endswith(':') and '. ' not in text:

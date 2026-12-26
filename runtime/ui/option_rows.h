@@ -76,6 +76,8 @@ bool opt_button(const char *id, UiTextId label, UiTextId desc, const char *value
 //   3 or 4 moved it up or down, only when movable: the arrows drawn on it, Ctrl+Up and Ctrl+Down, or the top and left button
 int opt_text_row(const char *id, const char *label, const char *value, const char *note, const char *desc,
                  bool movable);
+// The same row with a colour box behind its value.
+int opt_swatch_row(const char *id, const char *label, const char *value, const char *desc, ImU32 color);
 // The switch, the title and the paragraph with the caller's own words, for the cheats of a cheat file. The switch does not know
 // what it switches: true means the player wants the other state, and the caller sees to it. value replaces the words On and
 // Off. With a TOTK_ name as its id the row is greyed out while the environment sets that name.

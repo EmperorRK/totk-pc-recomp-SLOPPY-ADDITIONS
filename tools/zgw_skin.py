@@ -6,7 +6,8 @@ ZeldaV3_RaulSkin_Alb.0..17 and _Red_Alb. With the port's lighting they read as d
 (docs/agents/symptoms.md). This tool reads the player's ZGW files and writes a small mod that loads above ZGW:
 
 - colour: the chosen stroke groups are filled from the skin around them (a normalised Gaussian fill with a feathered
-  edge, which also takes the light rim beside each stroke), the same mask in every variant; then the painted light
+  edge, which also takes the light rim beside each stroke), the same mask in every variant (a patterned one is filled
+  one colour at a time, so the pattern's edges stay sharp); then the painted light
   goes the same way (groups 10 to 12): the highlight ovals on the breasts, the light spots on the buttocks and what
   the stroke fill leaves at the collarbones and the breast fold are removed, and the shade painted under the breasts
   is halved, since the port's lighting, ambient occlusion and ray tracing light those shapes from the mesh;
@@ -451,10 +452,47 @@ def fill(img: np.ndarray, area: np.ndarray, sigma: float = 14, skin: np.ndarray 
             break
         num = np.where(thin, imgops.gaussian(src, s), num)
         den = np.where(thin, imgops.gaussian(keep, s)[..., None], den)
-    soft = np.clip(imgops.gaussian(area, 3)[..., None] * 1.6, 0, 1)
+    soft = np.clip(imgops.gaussian(area, 3)[..., None] * 1.6, 0, 1) * (den > 1e-4)   # nothing near to fill from: left
     if skin is not None:
         soft = soft * skin[..., None]
     return img * (1 - soft) + num / np.maximum(den, 1e-4) * soft
+
+
+# A skin tone is patterned when a plain fill would move more than this many of its texels (2048 layout) by more than
+# PATTERN_STEP levels: the fill then mixes two colours of a pattern. ZGW's two-coloured skin has about 5900 such texels,
+# its plain ones at most 260 (the navel and the darkest strokes).
+PATTERN_STEP, PATTERN_TEXELS = 40, 1500
+
+
+def clean_colour(rgb: np.ndarray, area: np.ndarray | None, paint: list[tuple[np.ndarray, float]],
+                 skin: np.ndarray) -> tuple[np.ndarray, bool]:
+    """(rgb with the strokes in area filled and each of paint's (mask, share) blended out, whether it is patterned).
+    The strokes are found on tone 0 and lie across a patterned tone's pattern; filled in one go they smear its edges
+    into grey spots (down the spine, under the breasts, at the collarbones). So such a tone's light and dark parts are
+    filled apart, without the two texels along the edge between them: each stroke takes the colour it lies on and the
+    edges stay as ZGW drew them."""
+    def run(img, part):
+        if area is not None:
+            img = fill(img, area, skin=part)
+        for m, share in paint:
+            img = img + share * (fill(img, m, skin=part) - img)
+        return img
+
+    plain = run(rgb, skin)
+    if (np.abs(plain - rgb).max(2) > PATTERN_STEP).sum() < PATTERN_TEXELS:
+        return plain, False
+    # the split between the two colours: the level that parts the skin's brightness best (Otsu)
+    lum = rgb.mean(2)
+    on = skin > 0.5
+    hist = np.bincount(np.clip(lum[on], 0, 255).astype(np.uint8), minlength=256).astype(np.float64)
+    n = np.cumsum(hist)
+    total = np.cumsum(hist * np.arange(256))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between = (total[-1] * n - total * n[-1]) ** 2 / (n * (n[-1] - n))
+    light = lum >= int(np.argmax(np.nan_to_num(between, posinf=0))) + 1
+    for part in (light, ~light):
+        rgb = run(rgb, (on & ~(imgops.dilate_disk((on & ~part).astype(np.uint8), 2) > 0)).astype(np.float32))
+    return rgb, True
 
 
 # ---- mips and colour space -------------------------------------------------------------------------------------
@@ -740,17 +778,14 @@ def main(argv: list[str] | None = None) -> int:
         if img.shape[:2] != (2048, 2048):
             return f"{path.name}: {img.shape[1]}x{img.shape[0]}, left as ZGW has it"
         rgb = img[..., :3].astype(np.float32)
-        if area is not None:
-            rgb = fill(rgb, area, skin=skin)
-        for m, share in paint:
-            rgb = rgb + share * (fill(rgb, m, skin=skin) - rgb)
+        rgb, patterned = clean_colour(rgb, area, paint, skin)
         if navel:
             rgb = shade_navel(rgb)
         new = np.dstack([np.clip(rgb + 0.5, 0, 255).astype(np.uint8), img[..., 3]])
         if a.size != 2048:
             new = np.clip(imgops.resize_up(new, a.size, a.size, "lanczos") + 0.5, 0, 255).astype(np.uint8)
         write(t, mips_rgba(new), out / path.name, a.quality)
-        return path.name
+        return path.name + (": patterned, each colour cleaned on its own" if patterned else "")
 
     with ThreadPoolExecutor(a.jobs) as ex:
         for r in ex.map(albedo, (p for p in albs if p.name not in reused)):

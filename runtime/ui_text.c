@@ -917,9 +917,36 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "materials.",
     [UI_MENU_MATL_GRP_PREVIEW] = "Preview",
     [UI_MENU_MATL_DEBUG] = "Material colour debug view",
-    [UI_MENU_MATL_DEBUG_DESC] = "Colours every mapped outfit and skin surface by its assigned material kind in 3D "
-                                "so you can verify which parts use Cloth, Leather, Metal, Silk, Latex, Gem, Glass, "
-                                "and so on.",
+    [UI_MENU_MATL_DEBUG_DESC] = "Paints outfits and skin in one colour per material, so you see which part is cloth, "
+                                "leather, metal and so on. A legend at the right edge of the screen names the colours in "
+                                "view, and the list below explains all of them. Needs Cel shading off.",
+    [UI_MENU_MATL_GRP_COLORS] = "What the colours mean",
+    [UI_MENU_MATL_COLORS_NOTE] = "Hair, eyes and parts without a material keep their normal look. Light and shade make a "
+                                 "colour a little brighter or darker on the character than in this list.",
+    [UI_MENU_MATL_COLOR_DESC] = "Parts in this colour are shaded as this material. Select it to go to its sliders.",
+    [UI_MENU_MATL_COLOR_GLOSS_DESC] = "Parts in this colour have no material. Only their gloss was changed: with a slider "
+                                      "under Gloss by type of item, with the gloss key or in glossy.txt.",
+    [UI_MENU_MATL_LEGEND] = "Materials in view",
+    [UI_MENU_MATL_LEGEND_NONE] = "No part in view has a material",
+    [UI_MENU_MATL_KIND_GLOSS] = "gloss only",
+    [UI_MENU_MATL_LOOK_GLOSS] = "only the gloss was changed",
+    [UI_MENU_MATL_LOOK_CLOTH] = "matt, soft light at the edges",
+    [UI_MENU_MATL_LOOK_LEATHER] = "satin with a thin polish",
+    [UI_MENU_MATL_LOOK_SILK] = "smooth, bright shimmer at the edges",
+    [UI_MENU_MATL_LOOK_METAL] = "reflects in its own colour",
+    [UI_MENU_MATL_LOOK_FUR] = "no shine, wide soft glow at the edges",
+    [UI_MENU_MATL_LOOK_SKIN] = "soft sheen, warm edge in the shade",
+    [UI_MENU_MATL_LOOK_THIN_SKIN] = "glows red with the sun behind it",
+    [UI_MENU_MATL_LOOK_RUBBER] = "dull, slightly satin",
+    [UI_MENU_MATL_LOOK_LATEX] = "mirror gloss, sharp highlight",
+    [UI_MENU_MATL_LOOK_PLASTIC] = "smooth, even gloss",
+    [UI_MENU_MATL_LOOK_GEM] = "sparkles, strong reflections",
+    [UI_MENU_MATL_LOOK_GLASS] = "very smooth, clear reflections",
+    [UI_MENU_MATL_LOOK_SCALES] = "glossy, coloured shimmer",
+    [UI_MENU_MATL_LOOK_WET] = "darker, with a glossy film of water",
+    [UI_MENU_MATL_LOOK_STONE] = "rough and dry, no shine",
+    [UI_MENU_MATL_LOOK_BONE] = "smooth and satin, warm light",
+    [UI_MENU_MATL_LOOK_EMISSIVE] = "gives light of its own",
     [UI_MENU_MATL_GRP_TYPES] = "Gloss by type of item",
     [UI_MENU_MATL_TYPES_NOTE] = "0% leaves a type as the game has it. Higher is shinier, up to a mirror at 100%; "
                                 "below 0% is duller.",
@@ -1064,7 +1091,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MATL_KIND_METAL] = "metal",
     [UI_MENU_MATL_KIND_FUR] = "fur",
     [UI_MENU_MATL_KIND_SKIN] = "skin",
-    [UI_MENU_MATL_KIND_THIN_SKIN] = "thin",
+    [UI_MENU_MATL_KIND_THIN_SKIN] = "thin skin",
     [UI_MENU_MATL_KIND_RUBBER] = "rubber",
     [UI_MENU_MATL_KIND_LATEX] = "latex",
     [UI_MENU_MATL_KIND_PLASTIC] = "plastic",
@@ -2684,7 +2711,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_CHEATS] = "Cheats",
     [UI_MENU_TAB_QOL] = "Quality of life",
     [UI_MENU_DREAM_HOME] = "Bigger dream home",
-    [UI_MENU_DREAM_HOME_DESC] = "Your house in Tarrey Town holds 128 rooms instead of 15, and the shop there stocks 99 of most "
+    [UI_MENU_DREAM_HOME_DESC] = "Your house in Tarrey Town holds 32 rooms instead of 15, and the shop there stocks 99 of most "
                                 "rooms. Restart required. Keep this on once you have more than 15 rooms: with it off, the "
                                 "game drops the rest. Leave Ultrahand part unlimited on for large builds.",
     [UI_MENU_DREAM_HOME_REFUSED] = "Off for this start: a mod changes the same game code or the save data of the house, so it "
@@ -3151,39 +3178,100 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "which need the sun in view. 0 turns them off.",
     [UI_MENU_GRP_WLIGHT] = "Placed lights",
     [UI_MENU_WLIGHT] = "Placed lights",
-    [UI_MENU_WLIGHT_DESC] = "Lets you set down up to four lights in the world. They stay where you put them, also "
+    [UI_MENU_WLIGHT_DESC] = "Lets you set down up to 32 lights in the world. They stay where you put them, also "
                             "after a restart. Press the Place light key (F3 by default, Controls, Keybinds) to set one "
                             "above the character; press it again while standing at a light to take that one away. "
-                            "With the free camera on, the light goes where the camera is. A fifth light replaces "
-                            "the oldest.",
-    [UI_MENU_WLIGHT_COLOR] = "New light: color",
-    [UI_MENU_WLIGHT_COLOR_DESC] = "Color of the next light you place. Lights already placed keep theirs.",
-    [UI_MENU_WLIGHT_WARM] = "Warm", [UI_MENU_WLIGHT_WHITE] = "White", [UI_MENU_WLIGHT_COOL] = "Cool",
+                            "With the free camera on, the light goes where the camera is. When all 32 are placed, "
+                            "a new one replaces the oldest.",
+    [UI_MENU_WLIGHT_COLOR] = "Light color",
+    [UI_MENU_WLIGHT_COLOR_DESC] = "The light's color. Type #RRGGBB here, or use the color field and the three rows "
+                                  "below.",
     [UI_MENU_WLIGHT_RED] = "Red", [UI_MENU_WLIGHT_GREEN] = "Green", [UI_MENU_WLIGHT_BLUE] = "Blue",
     [UI_MENU_WLIGHT_PURPLE] = "Purple",
-    [UI_MENU_WLIGHT_BRIGHT] = "New light: brightness",
-    [UI_MENU_WLIGHT_BRIGHT_DESC] = "Brightness of the next light you place. At 100 the ground under it is about as "
-                                   "bright as in sunlight. Lights already placed keep theirs.",
-    [UI_MENU_WLIGHT_RADIUS] = "New light: reach",
-    [UI_MENU_WLIGHT_RADIUS_DESC] = "How far the next light you place shines, in meters. Lights already placed keep "
-                                   "theirs.",
-    [UI_MENU_WLIGHT_SHADOWS] = "New light: shadows",
-    [UI_MENU_WLIGHT_SHADOWS_DESC] = "The next light you place casts short shadows behind what is on screen, such as "
-                                    "the character, grass and rocks. Things outside the picture cast none.",
-    [UI_MENU_WLIGHT_PLACE] = "Place or remove a light here",
-    [UI_MENU_WLIGHT_PLACE_DESC] = "Does what the Place light key does: sets a light above the character (at the "
-                                  "free camera while that is on), or takes away the light standing there.",
+    [UI_MENU_WLIGHT_BRIGHT] = "Light brightness",
+    [UI_MENU_WLIGHT_BRIGHT_DESC] = "At 100 the ground under a light placed above the character is about as bright as "
+                                   "in sunlight.",
+    [UI_MENU_WLIGHT_RADIUS] = "Light reach",
+    [UI_MENU_WLIGHT_RADIUS_DESC] = "How far the light shines, in meters.",
+    [UI_MENU_WLIGHT_SHADOWS] = "Light shadows",
+    [UI_MENU_WLIGHT_SHADOWS_DESC] = "The light casts short shadows behind what is on screen, such as the character, "
+                                    "grass and rocks. Things outside the picture cast none. With hardware ray tracing "
+                                    "on, the four nearest lights cast full shadows.",
+    [UI_MENU_WLIGHT_PLACE] = "Place a light here",
+    [UI_MENU_WLIGHT_PLACE_DESC] = "Sets a light above the character, or at the free camera while that is on. It is "
+                                  "selected at once, so the rows below change it.",
     [UI_MENU_WLIGHT_CLEAR] = "Remove all placed lights",
     [UI_MENU_WLIGHT_CLEAR_DESC] = "Takes away every light you placed.",
-    [UI_MENU_WLIGHT_COUNT] = "%d of 4 placed",
+    [UI_MENU_WLIGHT_COUNT] = "%d of 32 placed",
+    [UI_MENU_WLIGHT_PICK] = "Light to change",
+    [UI_MENU_WLIGHT_PICK_DESC] = "The placed light the rows below change, while you watch. It blinks when you choose it. "
+                                 "Next light: the rows set what the next light you place looks like, and the placed "
+                                 "ones stay as they are.",
+    [UI_MENU_WLIGHT_NEXT] = "Next light",
+    [UI_MENU_WLIGHT_NAME_LAMP] = "%d: lamp, %.0f m away",
+    [UI_MENU_WLIGHT_NAME_SPOT] = "%d: spotlight, %.0f m away",
+    [UI_MENU_WLIGHT_GRP_BEAM] = "Direction",
+    [UI_MENU_WLIGHT_GRP_PLACE] = "Position",
+    [UI_MENU_WLIGHT_SHAPE] = "Light shape",
+    [UI_MENU_WLIGHT_SHAPE_DESC] = "A lamp shines all around. A spotlight shines one way, in a beam you can aim.",
+    [UI_MENU_WLIGHT_LAMP] = "Lamp",
+    [UI_MENU_WLIGHT_SPOT] = "Spotlight",
+    [UI_MENU_WLIGHT_AIM] = "New spotlights point",
+    [UI_MENU_WLIGHT_AIM_DESC] = "Where a spotlight points when you place it. With the free camera, fly to the spot, "
+                                "look at what you want lit and place the light.",
+    [UI_MENU_WLIGHT_AIM_CAMERA] = "Where the camera looks",
+    [UI_MENU_WLIGHT_AIM_DOWN] = "Straight down",
+    [UI_MENU_WLIGHT_AIM_CHARACTER] = "At the character",
+    [UI_MENU_WLIGHT_AIM_KEEP] = "As set above",
+    [UI_MENU_WLIGHT_POINT_CAMERA] = "Point where the camera looks",
+    [UI_MENU_WLIGHT_POINT_CAMERA_DESC] = "Turns the beam to the way the camera looks now.",
+    [UI_MENU_WLIGHT_POINT_CHARACTER] = "Point at the character",
+    [UI_MENU_WLIGHT_POINT_CHARACTER_DESC] = "Turns the beam of the selected light to where the character stands now.",
+    [UI_MENU_WLIGHT_FOLLOW] = "Follow the character",
+    [UI_MENU_WLIGHT_FOLLOW_DESC] = "The beam stays on the character as they move, like a stage light. The compass "
+                                   "direction and the tilt below do nothing while this is on.",
+    [UI_MENU_WLIGHT_HEADING] = "Compass direction",
+    [UI_MENU_WLIGHT_HEADING_DESC] = "The way the beam points on the map: 0 north, 90 east, 180 south, 270 west.",
+    [UI_MENU_WLIGHT_TILT] = "Light tilt",
+    [UI_MENU_WLIGHT_TILT_DESC] = "-90 points the beam straight down, 0 level, 90 straight up.",
+    [UI_MENU_WLIGHT_CONE] = "Beam width",
+    [UI_MENU_WLIGHT_CONE_DESC] = "The angle of the beam from edge to edge. 20 is a torch, 60 a stage light, 120 a wide "
+                                 "flood.",
+    [UI_MENU_WLIGHT_SOFTNESS] = "Beam edge softness",
+    [UI_MENU_WLIGHT_SOFTNESS_DESC] = "0 cuts the beam off in a sharp circle, 100 fades it from the middle out.",
+    [UI_MENU_WLIGHT_GLOW] = "Show the light itself",
+    [UI_MENU_WLIGHT_GLOW_DESC] = "Shows a small glowing ball where the light is. Off, only what it lights is seen.",
+    [UI_MENU_WLIGHT_FIELD] = "Color field",
+    [UI_MENU_WLIGHT_FIELD_DESC] = "Click or drag to choose a color. Left to right changes the hue, up and down the "
+                                  "lightness.",
+    [UI_MENU_WLIGHT_LIGHTNESS] = "Color lightness",
+    [UI_MENU_WLIGHT_LIGHTNESS_DESC] = "Darker colors give less light. The hue and vividness stay the same.",
+    [UI_MENU_WLIGHT_VIVID] = "Color vividness",
+    [UI_MENU_WLIGHT_VIVID_DESC] = "From white light to the strongest color at this lightness and hue.",
+    [UI_MENU_WLIGHT_HUE] = "Color hue",
+    [UI_MENU_WLIGHT_HUE_DESC] = "Around the color wheel: 30 red, 110 yellow, 145 green, 200 cyan, 265 blue, 330 pink.",
+    [UI_MENU_WLIGHT_SIDE] = "Move left or right",
+    [UI_MENU_WLIGHT_SIDE_DESC] = "Moves the selected light sideways as the camera sees it, in meters from where it was "
+                                 "when you chose it.",
+    [UI_MENU_WLIGHT_HEIGHT] = "Move up or down",
+    [UI_MENU_WLIGHT_HEIGHT_DESC] = "Raises or lowers the selected light, in meters from where it was when you chose it.",
+    [UI_MENU_WLIGHT_AHEAD] = "Move closer or away",
+    [UI_MENU_WLIGHT_AHEAD_DESC] = "Moves the selected light toward the camera (below 0) or away from it (above 0), in "
+                                  "meters from where it was when you chose it.",
+    [UI_MENU_WLIGHT_HERE] = "Bring the light here",
+    [UI_MENU_WLIGHT_HERE_DESC] = "Moves the selected light above the character, or to the free camera while that is on.",
+    [UI_MENU_WLIGHT_COPY] = "Copy the light",
+    [UI_MENU_WLIGHT_COPY_DESC] = "Places a second light with the same look one meter beside this one and selects it.",
+    [UI_MENU_WLIGHT_REMOVE] = "Remove this light",
+    [UI_MENU_WLIGHT_REMOVE_DESC] = "Takes the selected light away.",
     [UI_MENU_WLIGHT_KEY] = "Place light key",
     [UI_MENU_WLIGHT_KEY_DESC] = "A key or mouse button that sets a light down above the character (at the free "
-        "camera while that is on), or takes away the light standing there (Graphics, Lighting, Placed lights). F3 by "
+        "camera while that is on), or takes away the light standing there (Graphics, Placed lights). F3 by "
         "default; while it is set it presses no other button.",
     [UI_MENU_WLIGHT_PAD] = "Place light button",
     [UI_MENU_WLIGHT_PAD_DESC] = "Gamepad button or combo that sets down or takes away a placed light, as the key "
         "above does; buttons by position joined with +. none by default. Changes while the game runs.",
-    [UI_MENU_WLIGHT_PLACED] = "Light placed (%.0f of 4)", [UI_MENU_WLIGHT_REMOVED] = "Light removed (%.0f left)",
+    [UI_MENU_WLIGHT_PLACED] = "Light placed (%.0f of 32)", [UI_MENU_WLIGHT_REMOVED] = "Light removed (%.0f left)",
     [UI_MENU_GRP_PARTICLES] = "Particles",
     [UI_MENU_GRP_PART_AIR] = "In the air",
     [UI_MENU_GRP_PART_RAIN] = "In the rain",
@@ -3217,9 +3305,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GRP_EMITTER] = "Placed particles",
     [UI_MENU_EMITTER] = "Placed particles",
     [UI_MENU_EMITTER_DESC] = 
-        "Lets you set down up to eight spots in the world that give off particles, at any time and in any weather. "
+        "Lets you set down up to 32 spots in the world that give off particles, at any time and in any weather. "
         "They stay where you put them, also after a restart. Use the button below or the Place particles key "
-        "(Controls, Keybinds). A ninth replaces the oldest.",
+        "(Controls, Keybinds). When all 32 are placed, a new one replaces the oldest.",
     [UI_MENU_EMITTER_KIND] = "New spot: particles",
     [UI_MENU_EMITTER_KIND_DESC] = "What the next spot you place gives off. Spots already placed keep theirs.",
     [UI_MENU_EMITTER_EMBERS] = "Embers",
@@ -3236,7 +3324,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         " that is on), or takes away the spot that is there.",
     [UI_MENU_EMITTER_CLEAR] = "Remove all placed particles",
     [UI_MENU_EMITTER_CLEAR_DESC] = "Takes away every spot you placed.",
-    [UI_MENU_EMITTER_COUNT] = "%d of 8 placed",
+    [UI_MENU_EMITTER_COUNT] = "%d of 32 placed",
     [UI_MENU_EMITTER_KEY] = "Place particles key",
     [UI_MENU_EMITTER_KEY_DESC] = 
         "A key or mouse button that sets down a spot that gives off particles, or takes away the one that is there,"
@@ -3246,7 +3334,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_EMITTER_PAD_DESC] = 
         "Gamepad button or combo that sets down or takes away a particle spot, as the key above does; buttons by "
         "position joined with +. none by default. Changes while the game runs.",
-    [UI_MENU_EMITTER_PLACED] = "Particles placed (%.0f of 8)",
+    [UI_MENU_EMITTER_PLACED] = "Particles placed (%.0f of 32)",
     [UI_MENU_EMITTER_REMOVED] = "Particles removed (%.0f left)",
     [UI_MENU_MOTION_BLUR] = "Motion blur",
     [UI_MENU_MOTION_BLUR_DESC] = "Blurs the world along the camera's movement when you turn or run, as a film camera "
