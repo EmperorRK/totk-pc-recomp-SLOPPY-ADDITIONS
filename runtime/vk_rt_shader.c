@@ -466,7 +466,7 @@ void vk_rt_shader_info(const GfxShader *vs, const GfxShader *fs, VkRtPipeInfo *o
             RTS.scanned++;
             if (info.alpha) RTS.kill++;
             // The XFB patch can only stream a varying the vertex stage actually writes; a location the pipeline's
-            // spirv_add_outputs invented holds undefined data and must not be used as a UV.
+            // vk_spirv.c added holds undefined data and must not be used as a UV.
             if (vs_streams_uv(vs, info.uv_loc)) {
                 info.stride = 32, info.uv_off = 16;
             } else {

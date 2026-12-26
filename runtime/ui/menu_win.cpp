@@ -1,124 +1,87 @@
-// Win32 adapter of the in-game menu: window messages to menu events (menu.h). The only Win32 code of the menu; the SDL3
-// window has its own (ui/menu_sdl.cpp). Window thread.
+// The menu's ears on a Windows window: gfx_window_win.c's window procedure asks menu_window_msg first, on the window thread.
+// menu_sdl.cpp is the same for an SDL window; what a key does is decided for both in window_keys.h.
 //
-// F1 opens and closes the menu, Esc opens it (with the menu open, Esc goes to the menu, which closes). Esc also releases
-// the cursor (input_window_msg runs first; closing the menu gives the capture back). While the menu is open, its keys,
-// the mouse and focus changes go to it; the game polls the keyboard on its own (input_win.c) and gets nothing while the
-// menu is open (input_menu).
+// input_window_msg has seen the message before (Esc also lets go of the mouse there). The menu only gets keys and mouse while
+// it is open. The game does not depend on these messages: input_win.c polls the keyboard, and input_menu keeps it quiet
+// while the menu is open.
 #include <windows.h>
 #include <windowsx.h>
 
-#include "imgui.h"
+#include "ui/menu_input.h"
+#include "ui/window_keys.h"
 
 extern "C" {
-#include "input.h"
 #include "input_win.h"
 #include "ui/menu.h"
 }
 
-static ImGuiKey key_of(WPARAM vk) {
+// The keys the menu has a use for: moving about, its shortcuts, and whatever can be typed into a row (option_rows.cpp
+// entry_char and poll_typed_char). ImGui is not told which Shift or Ctrl it was; Windows does not say it here.
+static const KeyRun kKeys[] = {
+    {VK_LEFT, 1, ImGuiKey_LeftArrow}, {VK_UP, 1, ImGuiKey_UpArrow},
+    {VK_RIGHT, 1, ImGuiKey_RightArrow}, {VK_DOWN, 1, ImGuiKey_DownArrow},
+    {VK_PRIOR, 1, ImGuiKey_PageUp}, {VK_NEXT, 1, ImGuiKey_PageDown},
+    {VK_HOME, 1, ImGuiKey_Home}, {VK_END, 1, ImGuiKey_End},
+    {VK_TAB, 1, ImGuiKey_Tab}, {VK_RETURN, 1, ImGuiKey_Enter}, {VK_ESCAPE, 1, ImGuiKey_Escape}, {VK_SPACE, 1, ImGuiKey_Space},
+    {VK_BACK, 1, ImGuiKey_Backspace}, {VK_DELETE, 1, ImGuiKey_Delete},
+    {VK_SHIFT, 1, ImGuiKey_LeftShift}, {VK_CONTROL, 1, ImGuiKey_LeftCtrl},
+    {'A', 26, ImGuiKey_A}, {'0', 10, ImGuiKey_0}, {VK_NUMPAD0, 10, ImGuiKey_Keypad0},
+    {VK_OEM_PERIOD, 1, ImGuiKey_Period}, {VK_OEM_MINUS, 1, ImGuiKey_Minus}, {VK_OEM_7, 1, ImGuiKey_Apostrophe},
+    {VK_DECIMAL, 1, ImGuiKey_KeypadDecimal}, {VK_SUBTRACT, 1, ImGuiKey_KeypadSubtract},
+    {VK_MULTIPLY, 1, ImGuiKey_KeypadMultiply},
+};
+
+static bool held(int vk) { return GetKeyState(vk) < 0; }
+
+static MenuAct act_of(WPARAM vk, LPARAM info) {
+    KeyPress press = {};
     switch (vk) {
-    case VK_UP: return ImGuiKey_UpArrow;
-    case VK_DOWN: return ImGuiKey_DownArrow;
-    case VK_LEFT: return ImGuiKey_LeftArrow;
-    case VK_RIGHT: return ImGuiKey_RightArrow;
-    case VK_RETURN: return ImGuiKey_Enter;
-    case VK_SPACE: return ImGuiKey_Space;
-    case VK_ESCAPE: return ImGuiKey_Escape;
-    case VK_TAB: return ImGuiKey_Tab;
-    case VK_BACK: return ImGuiKey_Backspace;
-    case VK_DELETE: return ImGuiKey_Delete;   // clears a cell of the remapping rows
-    case VK_HOME: return ImGuiKey_Home;
-    case VK_END: return ImGuiKey_End;
-    case VK_PRIOR: return ImGuiKey_PageUp;
-    case VK_NEXT: return ImGuiKey_PageDown;
-    case VK_SHIFT: return ImGuiKey_LeftShift;
-    case VK_CONTROL: return ImGuiKey_LeftCtrl;
-    case 'Q': return ImGuiKey_Q;   // previous tab
-    case 'E': return ImGuiKey_E;   // next tab
-    // the rest of what a typed entry takes (option_rows.cpp entry_char): a decimal point, a minus and the x of a size
-    case VK_OEM_PERIOD: return ImGuiKey_Period;
-    case VK_DECIMAL: return ImGuiKey_KeypadDecimal;
-    case VK_OEM_MINUS: return ImGuiKey_Minus;
-    case VK_SUBTRACT: return ImGuiKey_KeypadSubtract;
-    case 'X': return ImGuiKey_X;
-    case 'F': return ImGuiKey_F;   // Ctrl+F: the search field
-    case VK_MULTIPLY: return ImGuiKey_KeypadMultiply;
-    default: break;
+    case VK_F1: press.key = KeyPress::F1; break;
+    case VK_F8: press.key = KeyPress::F8; break;
+    case VK_F10: press.key = KeyPress::F10; break;
+    case VK_F11: press.key = KeyPress::F11; break;
+    case VK_ESCAPE: press.key = KeyPress::ESCAPE; break;
+    default: return MenuAct::NONE;
     }
-    // the letters and the apostrophe, for a row that takes words (the armor sets' names, option_rows.cpp
-    // poll_typed_char); without them only the few letters above reached the menu
-    if (vk == VK_OEM_7) return ImGuiKey_Apostrophe;
-    if (vk >= 'A' && vk <= 'Z') return (ImGuiKey)(ImGuiKey_A + (vk - 'A'));
-    // the digits, for a typed entry (option_rows.cpp entry_char)
-    if (vk >= '0' && vk <= '9') return (ImGuiKey)(ImGuiKey_0 + (vk - '0'));
-    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return (ImGuiKey)(ImGuiKey_Keypad0 + (vk - VK_NUMPAD0));
-    return ImGuiKey_None;
+    press.repeated = HIWORD(info) & KF_REPEAT;
+    press.ctrl = held(VK_CONTROL), press.alt = held(VK_MENU), press.shift = held(VK_SHIFT);
+    return menu_act_of(press, menu_takes_text());
 }
 
-extern "C" int menu_window_msg(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *res) {
-    (void)h;
-    switch (m) {
-    case WM_KEYDOWN:
-    case WM_SYSKEYDOWN:
-        // bit 30: auto-repeat
-        // Esc with the menu open (opened by F1 too) is not a toggle here: it goes to the menu, which closes itself
-        if (!(l & (1 << 30)) && (w == VK_F1 || (w == VK_ESCAPE && !menu_takes_text()))) {
-            menu_toggle();
-            *res = 0;
-            return 1;
-        }
-        if (w == VK_F10) {   // also keeps F10 from opening the window menu
-            if (!(l & (1 << 30))) {
-                if (GetKeyState(VK_MENU) < 0) menu_prof_export_csv();
-                else if (GetKeyState(VK_CONTROL) < 0) menu_prof_pin_baseline();
-                else if (GetKeyState(VK_SHIFT) < 0) menu_prof_cycle_view();
-                else menu_perf_cycle();
-            }
-            *res = 0;
-            return 1;
-        }
-        if (w == VK_F11 && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0 && GetKeyState(VK_SHIFT) >= 0) {
-            if (!(l & (1 << 30))) menu_bench_toggle();
-            *res = 0;
-            return 1;
-        }
-        if (w == VK_F8 && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0 && GetKeyState(VK_SHIFT) >= 0) {
-            if (!(l & (1 << 30))) menu_problem_report();
-            *res = 0;
-            return 1;
-        }
-        [[fallthrough]];
-    case WM_KEYUP:
-    case WM_SYSKEYUP:
-        if (!menu_takes_text()) return 0;
-        if (ImGuiKey k = key_of(w)) menu_event_key(k, m == WM_KEYDOWN || m == WM_SYSKEYDOWN);
-        return 0;   // F11 and the system keys keep working
-    case WM_CHAR:   // TranslateMessage's characters, for the search field; Ctrl and Esc combinations are below 0x20
-        if (!menu_takes_text() || w < 0x20 || w == 0x7f) return 0;
-        menu_event_char16((unsigned)w);
-        *res = 0;
-        return 1;
-    case WM_MOUSEMOVE:
-        if (menu_is_open()) menu_event_mouse_pos((float)GET_X_LPARAM(l), (float)GET_Y_LPARAM(l));
-        return 0;
-    case WM_LBUTTONDOWN: case WM_LBUTTONUP:
-    case WM_RBUTTONDOWN: case WM_RBUTTONUP:
-    case WM_MBUTTONDOWN: case WM_MBUTTONUP: {
+// The pointer first: the press may be the first the menu hears of the mouse.
+static void mouse_button(int which, bool down, LPARAM where) {
+    menu_event_mouse_pos((float)GET_X_LPARAM(where), (float)GET_Y_LPARAM(where));
+    menu_event_mouse_button(which, down);
+}
+
+// 1: the message ends here, with *res as its answer. Keys the menu has used go on to the window all the same, so that
+// Windows makes characters of them (WM_CHAR) and its own keys keep working.
+extern "C" int menu_window_msg(HWND, UINT msg, WPARAM w, LPARAM l, LRESULT *res) {
+    bool taken = false;
+    if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) {
         if (!menu_is_open()) return 0;
-        int b = m == WM_LBUTTONDOWN || m == WM_LBUTTONUP ? 0 : m == WM_RBUTTONDOWN || m == WM_RBUTTONUP ? 1 : 2;
-        int down = m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN;
-        menu_event_mouse_pos((float)GET_X_LPARAM(l), (float)GET_Y_LPARAM(l));
-        menu_event_mouse_button(b, down);
-        return 0;
+        switch (msg) {
+        case WM_MOUSEMOVE: menu_event_mouse_pos((float)GET_X_LPARAM(l), (float)GET_Y_LPARAM(l)); break;
+        case WM_MOUSEWHEEL: menu_event_wheel(0, (float)GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA); break;
+        case WM_LBUTTONDOWN: mouse_button(0, true, l); break;
+        case WM_LBUTTONUP: mouse_button(0, false, l); break;
+        case WM_RBUTTONDOWN: mouse_button(1, true, l); break;
+        case WM_RBUTTONUP: mouse_button(1, false, l); break;
+        case WM_MBUTTONDOWN: mouse_button(2, true, l); break;
+        case WM_MBUTTONUP: mouse_button(2, false, l); break;
+        }
+    } else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP) {
+        const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        const MenuAct act = down ? act_of(w, l) : MenuAct::NONE;
+        taken = act != MenuAct::NONE;
+        if (taken) menu_do(act);
+        else if (const int key = menu_takes_text() ? menu_key_of(kKeys, (int)w) : 0) menu_event_key(key, down);
+    } else if (msg == WM_CHAR) {   // a character for the search field; below the space are Ctrl's combinations
+        taken = menu_takes_text() && w >= ' ' && w != 0x7f;
+        if (taken) menu_event_char16((unsigned)w);
+    } else if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
+        menu_event_focus(msg == WM_SETFOCUS);
     }
-    case WM_MOUSEWHEEL:
-        if (menu_is_open()) menu_event_wheel(0, (float)GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA);
-        return 0;
-    case WM_SETFOCUS:
-    case WM_KILLFOCUS:
-        menu_event_focus(m == WM_SETFOCUS);
-        return 0;
-    }
-    return 0;
+    if (taken) *res = 0;
+    return taken;
 }

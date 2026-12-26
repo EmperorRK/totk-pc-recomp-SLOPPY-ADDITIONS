@@ -3,8 +3,8 @@ online co-op, and the story characters a player can be drawn as (the setting coo
 
     python tools/coop/build_mod.py [--over <mod romfs>]... <romfs> <output folder>
 
-Setup runs it (installer/steps.py, CoopPeer) with ZGW's files as --over: the mod adds rows to the game's actor tables, and those
-have to be ZGW's tables when ZGW is played. Python 3.14. Nothing from the game is in this repository.
+A Setup for testing online co-op runs it (installer/core/modparts.py, Coop) with ZGW's files as --over: the mod adds rows to the
+game's actor tables, and those have to be ZGW's tables when ZGW is played. Python 3.14. Nothing from the game is in this repository.
 
 What it makes, under <output folder>/romfs:
 

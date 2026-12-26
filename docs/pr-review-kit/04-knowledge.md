@@ -8,9 +8,9 @@ Before investigating a symptom, or trusting a PR that "fixes" it, look for it he
 A PR that touches these areas must keep them.
 
 - **Queue order.** When anything is submitted, every earlier part is already on the queue. Present, uploads, readbacks
-  from guest threads and the `vkDeviceWaitIdle` sites rely on it. The recorder thread now begins, ends and submits
-  the parts it records; the submitting thread still waits for that submission, so the order holds.
-  `TOTK_REC_END=0` restores the old split.
+  from guest threads and the `vkDeviceWaitIdle` sites rely on it. The recorder thread begins, ends and submits
+  the parts it records, and the submitting thread does not wait for that: `vk_queue_lock` waits instead, until every
+  submission handed to the recorder is on the queue (`vk_rec.c` `rec_queue_wait`). Take the queue only through it.
 - **GPU-written memory is never frozen.** Storage-buffer stores, copies and fills land in imported guest memory
   without a fault or a write-watch bit, so a region only the GPU writes looks idle. Such regions are never frozen
   read-only, and a frozen region is thawed before a GPU write. LAS Recomp never changes the protection of imported
@@ -27,16 +27,16 @@ If a PR touches this code, confirm the fix still holds.
 
 | Symptom | Cause | Where the fix is |
 |---|---|---|
-| lime silhouettes in grass; rectangles in the sky | a target outside the output map must keep its texel; zero-filling it wiped the half-res depth | `vk_pipeline.c` `target_wmask` |
+| lime silhouettes in grass; rectangles in the sky | a target outside the output map must keep its texel; zero-filling it wiped the half-res depth | `vk_fixedfn.c` `writes` |
 | stale grass maps in the far terrain for a second after a hit | write-back of a texture the CPU had rewritten | `vk_texture.c` `write_back` |
 | cut grass stays standing; fire does not spread (#132) | CPU reads of GPU-rendered textures without an invalidate | `vk_texture.c` `vk_texture_write_back_small`, `nvn_pool.c` `nvn_pool_invalidate` |
-| gloom damage on clean ground in the Depths with `sync_ahead` | the game read a one-request pixel buffer before the GPU of the frame in flight wrote it | `vk_memory.c` `vk_mem_shadow_read`, from `nvn_pool.c` `nvn_pool_invalidate` |
+| gloom damage on clean ground in the Depths with `sync_ahead` | the game read a one-request pixel buffer before the GPU of the frame in flight wrote it | `vk_shadow.c` `shadow_read`, from `nvn_pool.c` `nvn_pool_invalidate` |
 | cloud and fog volumes empty for the session | a one-shot draw skipped instead of waiting for its pipeline | `vk_exec_draw.c` `prepare_draw` |
 | tile rectangles | storage buffers bound by Ryujinx first-use order, not the c0 slot | `vk_exec_draw.c` `ssbo_slot` |
-| black dialog background and loading map | 3D targets rejected, the grading LUT never written | `vk_exec.c` `resolve_target` |
+| black dialog background and loading map | 3D targets rejected, the grading LUT never written | `vk_target.c` `target_of` |
 | streaks on cliffs | primitive restart ignored | `vk_exec_draw.c` `restart_for` |
 | streaky map screen | the newest texture picked at shared storage | `vk_texture.c` `vk_texture_by_id` |
-| dark 16x16 blocks on the ground, sage spirit not drawn | G-buffer feedback loop | `vk_exec_draw.c`, `TOTK_FEEDBACK` |
+| dark 16x16 blocks on the ground, sage spirit not drawn | G-buffer feedback loop | `feedback.c`, `TOTK_FEEDBACK` |
 | magenta cave walls, brown sky | CPU-filled textures without a flush | write-watched mirrors, `vk_memory.c`, `vk_texture.c` |
 | black 3D scene | deferred texture binds | `nvn_cmd.c` `Bind*Deferred` |
 | HUD prompt boxes, black stamina wheel | `nvnTextureCompare` ignored the channel mapping | `nvn_texobj.c` |
@@ -44,7 +44,7 @@ If a PR touches this code, confirm the fix still holds.
 | 20 fps | a yield back-off starting before 2 ms | `kernel.c` SVC 0x0B: no back-off |
 | weapons locked after a Fuse (#18) | timer remainder in (0, FLT_EPSILON] with the real-time step | patch under the `realtime` setting |
 | magenta/blue garbage or device lost on RDNA1/2 (#5) | writes into 3D BC block views | in `dev` |
-| black window after a driver update | a pipeline cache from another driver | `vk_pipeline.c` drops the cache by UUID |
+| black window after a driver update | a pipeline cache from another driver | `vk_pipecache.c` drops the cache by UUID |
 
 ## Known open risks
 

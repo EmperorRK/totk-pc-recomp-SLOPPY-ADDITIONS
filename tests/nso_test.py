@@ -12,9 +12,37 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / 'tests'), str(ROOT / 'tools'), str(ROOT / 'recomp')]
 import lz4.block  # noqa: E402
-from exefs_patches_test import BUILD_ID, nso as pack, put, reloc_module  # noqa: E402
 from nso import (DT_GNU_HASH, DT_HASH, DT_NEEDED, DT_NULL, DT_RELR, DT_RELRSZ, DT_STRTAB, DT_SYMTAB, Nso, NsoError,  # noqa: E402
                  R_AARCH64_GLOB_DAT, R_AARCH64_JUMP_SLOT, R_AARCH64_RELATIVE)
+
+
+BUILD_ID = bytes(range(1, 9)) + bytes(24)
+
+
+def pack(text, ro, data, bss=0x1000):
+    """A plain NSO with .text at 0, .rodata at 0x1000 and .data at 0x2000."""
+    parts, at, places = (text, ro, data), 0x100, b''
+    for number, part in enumerate(parts):
+        places += struct.pack('<4I', at, number * 0x1000, len(part), bss if number == 2 else 0)
+        at += len(part)
+    return b'NSO0'.ljust(16, b'\0') + places + BUILD_ID + struct.pack('<3I', *map(len, parts)).ljust(0xA0, b'\0') + b''.join(parts)
+
+
+def put(area, at, data):
+    area[at:at + len(data)] = data
+
+
+def reloc_module():
+    """One relocation of each kind: tables at 0x1200 (RELA), 0x1300 (JMPREL) and 0x1400 (RELR) for words at 0x2100."""
+    ro, data = bytearray(0x500), bytearray(0x300)
+    put(ro, 0x100, b'MOD0' + struct.pack('<6i', 0x2000 - 0x1100, 0, 0, -0x1100, -0x1100, 0))
+    for at, rows in ((0x200, [(0x2100, R_AARCH64_RELATIVE, 8), (0x2108, R_AARCH64_GLOB_DAT, 0)]), (0x300, [(0x2110, R_AARCH64_JUMP_SLOT, 0)])):
+        put(ro, at, b''.join(struct.pack('<3Q', *row) for row in rows))
+    put(ro, 0x400, struct.pack('<Q', 0x2118))
+    # DT_RELA, DT_RELASZ, DT_JMPREL, DT_PLTRELSZ, DT_RELR, DT_RELRSZ
+    put(data, 0, struct.pack('<14Q', 7, 0x1200, 8, 48, 23, 0x1300, 2, 24, 36, 0x1400, 35, 8, 0, 0))
+    put(data, 0x118, struct.pack('<Q', 0x30))
+    return pack(struct.pack('<4I', 0x14000002, 0x1100, 0x52802008, 0xD65F03C0), ro, data)
 
 
 def compressed(raw):

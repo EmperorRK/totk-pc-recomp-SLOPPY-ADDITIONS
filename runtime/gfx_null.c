@@ -1,161 +1,110 @@
-// The null graphics back end: no GPU. Every submit completes at
-// once and advances the fence value, pools always initialise, presents are only counted, texel reads return zeros.
-// A submit performs the CPU-visible side effects of its op streams in order: event signals, counter reports (timestamp
-// ticks, counter 0), buffer-to-buffer copies and uniform updates.
-// It is the CPU-side gate for the NVN front end. Also the back-end choice (gfx_backend) and the statistics (gfx_stats).
-#include <stdint.h>
+// The back end without a graphics card (TOTK_GPU=null): nothing is drawn, and of the recorded commands only those are
+// carried out whose result the game's code can see in memory: signals, counter reports, and copies, fills and updates of
+// buffers. A submission is over when it returns. For tests of the game's side alone.
 #include <string.h>
 
 #include "gfx.h"
 #include "host.h"
 #include "nvn_api.h"
 
-GfxStats gfx_counters;
+static uint64_t submitted;   // submissions so far, all of them done
 
-GfxStats gfx_stats(void) {
-    GfxStats s;
-    s.frames = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    s.nvn_calls = __atomic_load_n(&gfx_counters.nvn_calls, __ATOMIC_RELAXED);
-    s.nvn_distinct = __atomic_load_n(&gfx_counters.nvn_distinct, __ATOMIC_RELAXED);
-    s.unimplemented = __atomic_load_n(&gfx_counters.unimplemented, __ATOMIC_RELAXED);
-    s.validation_errors = __atomic_load_n(&gfx_counters.validation_errors, __ATOMIC_RELAXED);
-    s.shader_failures = __atomic_load_n(&gfx_counters.shader_failures, __ATOMIC_RELAXED);
-    s.draws_skipped = __atomic_load_n(&gfx_counters.draws_skipped, __ATOMIC_RELAXED);
-    return s;
-}
-
-// TOTK_GPU=null|vulkan, default vulkan (rt_config); chosen once.
-const GfxBackend *gfx_backend(void) {
-    static const GfxBackend *chosen;
-    const GfxBackend *b = __atomic_load_n(&chosen, __ATOMIC_ACQUIRE);
-    if (b) return b;
-    const char *gpu = rt_config()->gpu;
-    b = gpu && !strcmp(gpu, "null") ? &gfx_null_backend : &gfx_vulkan_backend;
-    __atomic_store_n(&chosen, b, __ATOMIC_RELEASE);
-    return b;
-}
-
-static uint64_t fence;
-
-static int null_pool_init(pool_t *p) { (void)p; return 1; }
-static void null_pool_fini(pool_t *p) { (void)p; }
-static int null_pool_map_virtual(pool_t *v, int n, const void *requests) { (void)v, (void)n, (void)requests; return 1; }
-static void null_texture_register(int id, const tex_t *t, const view_t *v) { (void)id, (void)t, (void)v; }
-static void null_sampler_register(int id, const samp_par *s) { (void)id, (void)s; }
-static void null_texture_release(const tex_t *t) { (void)t; }
-static void null_program_release(const prog_t *p) { (void)p; }
-
-// The CPU-visible side effects of one op stream, in stream order (MNG nvn_mtl.m mtl_exec and the commit handler:
-// 10618-10642, 1677-1678, 1960-1985). Everything else (draws, dispatches, clears, texture copies) has no effect here.
-// Addresses of CPU-invisible pools (the GPU window) hold no host memory, so those writes are dropped.
-static void *null_cpu_addr(uint64_t addr, uint64_t size, const char *what) {
+// [addr, addr + size) of a memory pool, NULL when only a graphics card could reach it. An address outside all pools is a
+// fault of the game or of our front end, and the picture would not show it here.
+static void *memory(uint64_t addr, uint64_t size, const char *what) {
     if (nvn_gpu_only(addr)) return NULL;
-    if (!nvn_pool_find(addr, size ? size : 1)) rt_fatal("gfx: null back end: %s at %#llx (%llu bytes) is in no memory pool", what,
-                                                        (unsigned long long)addr, (unsigned long long)size);
+    if (!nvn_pool_find(addr, size + !size))
+        rt_fatal("gfx: null back end: %s at %#llx (%llu bytes) is in no memory pool", what, (unsigned long long)addr,
+                 (unsigned long long)size);
     return (void *)(uintptr_t)addr;
 }
 
-// NVNcounterData = {counter, timestamp}. Timestamps are Tegra 19.2 MHz ticks, the base of GetSystemTick; every counter
-// type the null GPU cannot measure (all but the timestamps, samples passed included) reports 0.
-static void null_report(uint64_t addr) {
-    NVNcounterData *d = null_cpu_addr(addr, sizeof *d, "counter report");
-    if (!d) return;
-    uint64_t rec[2] = {0, (uint64_t)((unsigned __int128)kern_now_ns() * 12 / 625)};
-    memcpy(d, rec, sizeof rec);
+static void signal_event(const p_signal_event *s) {
+    if (s->mode == NVN_EVENT_SIGNAL_MODE_ADD) __atomic_fetch_add(s->val, s->value, __ATOMIC_RELEASE);
+    else __atomic_store_n(s->val, s->value, __ATOMIC_RELEASE);
 }
 
-static void null_replay(uint64_t handle) {
-    if (nvn_rec_checking) nvn_rec_check(handle);   // this recording, and through the recursion each called one
-    for (const op_hdr *h = nvn_op_first(handle);; h = nvn_op_next(h)) {
-        const void *a = nvn_op_payload(h);
-        switch (h->op) {
-        case OP_END: return;
-        case OP_CALL:   // TOTK_MAINCOPY's calls by reference
-            null_replay(((const p_jump *)a)->target);
-            break;
-        case OP_SIGNAL_EVENT: {
-            const p_signal_event *e = a;
-            if (e->mode == NVN_EVENT_SIGNAL_MODE_ADD) __atomic_fetch_add(e->val, e->value, __ATOMIC_RELEASE);
-            else __atomic_store_n(e->val, e->value, __ATOMIC_RELEASE);
-            break;
-        }
-        case OP_REPORT_COUNTER: null_report(((const p_report_counter *)a)->addr); break;
-        case OP_COPY_B2B: {
-            const p_copy_b2b *b = a;
-            void *s = null_cpu_addr(b->src, b->size, "buffer copy source"), *d = null_cpu_addr(b->dst, b->size, "buffer copy target");
-            if (s && d) memmove(d, s, b->size);
-            break;
-        }
-        case OP_CLEAR_BUF: {
-            const p_clear_buf *f = a;
-            uint32_t *d = null_cpu_addr(f->addr, f->size, "buffer fill");
-            for (uint64_t i = 0; d && i < f->size / 4; i++) d[i] = f->value;
-            break;
-        }
-        case OP_UPDATE_UB: {
-            const p_update_ub *u = a;
-            void *d = null_cpu_addr(u->dst, u->size, "uniform update");
-            if (d) memcpy(d, u->data, u->size);
-            break;
-        }
-        default: break;
+// Nothing was drawn, so everything counted is 0; the time is the console's, 19.2 million ticks a second.
+static void report_counter(const p_report_counter *c) {
+    NVNcounterData *to = memory(c->addr, sizeof *to, "counter report");
+    const uint64_t zero_and_time[2] = {0, (uint64_t)((unsigned __int128)kern_now_ns() * 19200000 / 1000000000)};
+    _Static_assert(sizeof *to == sizeof zero_and_time, "NVNcounterData is a counter and a time");
+    if (to) memcpy(to, zero_and_time, sizeof zero_and_time);
+}
+
+static void copy_buffer(const p_copy_b2b *c) {
+    const void *from = memory(c->src, c->size, "buffer copy source");
+    void *to = memory(c->dst, c->size, "buffer copy target");
+    if (from && to) memmove(to, from, c->size);
+}
+
+static void fill_buffer(const p_clear_buf *c) {
+    uint32_t *to = memory(c->addr, c->size, "buffer fill");
+    if (to)
+        for (uint32_t *end = to + c->size / sizeof *to; to < end; to++) *to = c->value;
+}
+
+static void update_uniforms(const p_update_ub *u) {
+    void *to = memory(u->dst, u->size, "uniform update");
+    if (to) memcpy(to, u->data, u->size);
+}
+
+static void replay(uint64_t recording) {
+    if (nvn_rec_checking) nvn_rec_check(recording);
+    for (const op_hdr *op = nvn_op_first(recording); op->op != OP_END; op = nvn_op_next(op)) {
+        const void *p = nvn_op_payload(op);
+        switch (op->op) {
+        case OP_CALL: replay(((const p_jump *)p)->target); break;
+        case OP_SIGNAL_EVENT: signal_event(p); break;
+        case OP_REPORT_COUNTER: report_counter(p); break;
+        case OP_COPY_B2B: copy_buffer(p); break;
+        case OP_CLEAR_BUF: fill_buffer(p); break;
+        case OP_UPDATE_UB: update_uniforms(p); break;
         }
     }
 }
 
-static uint64_t null_submit(const uint64_t *handles, int n) {
-    nvn_pins_sweep(nvn_submit_count(), NULL, 0);   // no replay state outlives a submission here
-    for (int i = 0; i < n; i++) null_replay(handles[i]);
-    return __atomic_add_fetch(&fence, 1, __ATOMIC_ACQ_REL);
+static uint64_t submit(const uint64_t *recordings, int n) {
+    nvn_pins_sweep(nvn_submit_count(), NULL, 0);   // nothing here looks at a finalized texture later
+    for (const uint64_t *r = recordings; r < recordings + n; r++) replay(*r);
+    return __atomic_add_fetch(&submitted, 1, __ATOMIC_ACQ_REL);
 }
 
-static int null_fence_wait(uint64_t value, uint64_t timeout_ns) {
-    (void)timeout_ns;
-    return value <= __atomic_load_n(&fence, __ATOMIC_ACQUIRE);   // a value never submitted is never reached
-}
+static uint64_t done(void) { return __atomic_load_n(&submitted, __ATOMIC_ACQUIRE); }
+static int wait_for(uint64_t value, uint64_t timeout_ns) { (void)timeout_ns; return value <= done(); }
 
-static uint64_t null_fence_done(void) { return __atomic_load_n(&fence, __ATOMIC_ACQUIRE); }
-
-static void null_present(const tex_t *t, const int crop[4], uint64_t at_ns) {
+static void present(const tex_t *t, const int crop[4], uint64_t at_ns) {
     (void)t, (void)crop, (void)at_ns;
     __atomic_fetch_add(&gfx_counters.frames, 1, __ATOMIC_RELAXED);
 }
 
-static void null_finish(void) {}
-
-static void null_read_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, uint8_t *dst, uint64_t row,
-                             uint64_t img) {
+// Black, slice by slice: what lies between the slices is not ours to touch.
+static void read_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, uint8_t *dst, uint64_t row, uint64_t img) {
+    const uint64_t rows = r->height > 1 ? (uint64_t)r->height : 1;
     (void)t, (void)v;
-    int h = r->height > 0 ? r->height : 1, d = r->depth > 0 ? r->depth : 1;
-    for (int z = 0; z < d; z++) memset(dst + (uint64_t)z * img, 0, row * (uint64_t)h);
+    for (int slice = 0; slice == 0 || slice < r->depth; slice++) memset(dst + (uint64_t)slice * img, 0, rows * row);
 }
 
-static void null_write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, const uint8_t *src,
-                              uint64_t row, uint64_t img) {
+// ---- calls with nothing to do
+static int pool_init(pool_t *p) { return (void)p, 1; }
+static void pool_fini(pool_t *p) { (void)p; }
+static int map_virtual(pool_t *p, int n, const void *requests) { return (void)p, (void)n, (void)requests, 1; }
+static void texture(int id, const tex_t *t, const view_t *v) { (void)id, (void)t, (void)v; }
+static void sampler(int id, const samp_par *s) { (void)id, (void)s; }
+static void texture_gone(const tex_t *t) { (void)t; }
+static void program_gone(const prog_t *p) { (void)p; }
+static void finish(void) {}
+static void write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, const uint8_t *src, uint64_t row, uint64_t img) {
     (void)t, (void)v, (void)r, (void)src, (void)row, (void)img;
 }
-
-static void null_guest_written(uint64_t addr, uint64_t size) { (void)addr, (void)size; }
-static void null_guest_read(uint64_t addr, uint64_t size) { (void)addr, (void)size; }
-static void null_cpu_synced(uint64_t fence) { (void)fence; }
+static void range(uint64_t addr, uint64_t size) { (void)addr, (void)size; }
+static void synced(uint64_t value) { (void)value; }
 
 const GfxBackend gfx_null_backend = {
-    .name = "null",
-    .pool_init = null_pool_init,
-    .pool_fini = null_pool_fini,
-    .pool_map_virtual = null_pool_map_virtual,
-    .texture_register = null_texture_register,
-    .sampler_register = null_sampler_register,
-    .texture_release = null_texture_release,
-    .program_release = null_program_release,
-    .submit = null_submit,
-    .fence_wait = null_fence_wait,
-    .fence_done = null_fence_done,
-    .present = null_present,
-    .finish = null_finish,
-    .read_texels = null_read_texels,
-    .write_texels = null_write_texels,
-    .guest_written = null_guest_written,
-    .guest_read = null_guest_read,
-    .cpu_synced = null_cpu_synced,
+    "null",
+    .pool_init = pool_init, .pool_fini = pool_fini, .pool_map_virtual = map_virtual,
+    .texture_register = texture, .texture_release = texture_gone, .sampler_register = sampler, .program_release = program_gone,
+    .submit = submit, .fence_wait = wait_for, .fence_done = done, .cpu_synced = synced,
+    .present = present, .finish = finish,
+    .read_texels = read_texels, .write_texels = write_texels, .guest_written = range, .guest_read = range,
 };

@@ -670,20 +670,13 @@ const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS が各フレームから露出を推定せず、ゲームの映像の明るさをそのまま使います: 暗い場面 (地底) "
                                          "で、カメラを動かしている間に霧のかかった広い範囲が 1 フレームだけ暗くなったり明るくなったりしなくなります。オフ: これまでどおり DLSS "
                                          "が自分で露出を推定します。すぐに反映されます。",
-    [UI_MENU_BIND_SKIP] = "同じバインドを省略",
-    [UI_MENU_BIND_SKIP_DESC] = "描画ごとの CPU 時間を減らします: 変わっていないリソースのバインドを作り直しません。 表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_SHADER_MEMO] = "シェーダーのメモ化",
     [UI_MENU_SHADER_MEMO_DESC] = "描画ごとの CPU 時間を減らします: 描画が使うシェーダーを、ゲームが変えるまで覚えておきます。 表示の不具合の原因か調べるときだけオフにしてください。",
-    [UI_MENU_PIPE_MEMO] = "パイプラインのメモ化",
-    [UI_MENU_PIPE_MEMO_DESC] = "描画ごとの CPU 時間を減らします: 状態が同じ間は前の描画のパイプラインを使い回します。 表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_TEX_MEMO] = "テクスチャバインドのメモ化",
     [UI_MENU_TEX_MEMO_DESC] = "描画ごとの CPU 時間を減らします: テクスチャのバインドを描画をまたいで覚えておきます。 表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_DESC_TEMPLATE] = "ディスクリプターテンプレート",
     [UI_MENU_DESC_TEMPLATE_DESC] = "描画ごとの CPU 時間を減らします: リソースのバインドを前もって用意した形でドライバーに渡します (Vulkan のディスクリプターテンプレート)。 "
                                    "表示の不具合の原因か調べるときだけオフにしてください。",
-    [UI_MENU_PUSH_SKIP] = "繰り返しのプッシュディスクリプターを省く",
-    [UI_MENU_PUSH_SKIP_DESC] = "描画ごとの CPU 時間を減らします: 変わっていなければ、描画はリソースのバインド (プッシュディスクリプター) を送り直しません。 "
-                               "表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_SPLIT_DRAWS] = "GPU への早期送信",
     [UI_MENU_SPLIT_DRAWS_DESC] = "パスの間で N 回の描画ごとに GPU の作業を分けて送り、GPU が早く始められるようにします。0 でオフ。",
     [UI_MENU_VK_VALIDATION] = "検証レイヤー",
@@ -3928,19 +3921,13 @@ const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "DLSS 노출 고정",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS가 프레임마다 노출을 추정하지 않고 게임 영상의 밝기를 그대로 사용합니다. 어두운 장면(지저)에서 안개 낀 넓은 영역이 카메라가 "
                                          "움직일 때 한 프레임 동안 어두워지거나 밝아지지 않습니다. 끄기: 예전처럼 DLSS가 노출을 직접 추정합니다. 즉시 적용됩니다.",
-    [UI_MENU_BIND_SKIP] = "같은 바인딩 건너뛰기",
-    [UI_MENU_BIND_SKIP_DESC] = "그리기마다 CPU 시간을 줄입니다: 바뀌지 않은 리소스 바인딩을 다시 만들지 않습니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_SHADER_MEMO] = "셰이더 메모이제이션",
     [UI_MENU_SHADER_MEMO_DESC] = "그리기마다 CPU 시간을 줄입니다: 그리기에 쓰는 셰이더를 게임이 바꿀 때까지 기억합니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
-    [UI_MENU_PIPE_MEMO] = "파이프라인 메모이제이션",
-    [UI_MENU_PIPE_MEMO_DESC] = "그리기마다 CPU 시간을 줄입니다: 상태가 반복되는 동안 이전 그리기의 파이프라인을 다시 씁니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_TEX_MEMO] = "텍스처 바인딩 메모이제이션",
     [UI_MENU_TEX_MEMO_DESC] = "그리기마다 CPU 시간을 줄입니다: 텍스처 바인딩을 그리기 사이에 기억합니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_DESC_TEMPLATE] = "디스크립터 템플릿",
     [UI_MENU_DESC_TEMPLATE_DESC] = "그리기마다 CPU 시간을 줄입니다: 리소스 바인딩을 미리 준비한 형태로 드라이버에 넘깁니다(Vulkan 디스크립터 템플릿). 그래픽 문제의 "
                                    "원인인지 시험할 때만 끄세요.",
-    [UI_MENU_PUSH_SKIP] = "반복된 푸시 디스크립터 건너뛰기",
-    [UI_MENU_PUSH_SKIP_DESC] = "그리기마다 CPU 시간을 줄입니다: 리소스 바인딩(푸시 디스크립터)이 바뀌지 않았으면 다시 보내지 않습니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_SPLIT_DRAWS] = "GPU에 일찍 제출",
     [UI_MENU_SPLIT_DRAWS_DESC] = "패스 사이에서 그리기 N번마다 GPU 작업을 나눠 보내 GPU가 더 일찍 시작하게 합니다. 0이면 끕니다.",
     [UI_MENU_VK_VALIDATION] = "검증 레이어",

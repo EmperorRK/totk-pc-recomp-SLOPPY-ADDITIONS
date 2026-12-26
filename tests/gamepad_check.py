@@ -237,6 +237,9 @@ int main(void) {
     const uint8_t hd[8] = {1, 2, 3, 4, 5, 6, 7, 8}; CHECK(input_rumble_hd_ready() == 1 && input_rumble_hd(hd)); did[0] = 0; shake_thread(); SAW("effect 1 10000102030405060708;");
     wait_ms(200); NOT("effect"); wait_ms(110); CHECK(count(did, "effect 1 10000001404000014040;") == 1); wait_ms(400); NOT("effect");
     input_rumble_hd((const uint8_t[]){0, 1, 0x40, 0x40, 0, 1, 0x40, 0x40}); shake_thread(); wait_ms(400); NOT("effect");
+    // A loud report the worker has not told yet when its time is up gives way to the silent one, a wish for the motors does not
+    input_rumble_hd(hd); now += 300000000; rumble_tick(); did[0] = 0; shake_thread(); CHECK(!strcmp(did, "effect 1 10000001404000014040;"));
+    input_rumble_hd(hd); shake_thread(); input_rumble(3, 4, 5); now += 300000000; rumble_tick(); did[0] = 0; shake_thread(); CHECK(!strcmp(did, "rumble 1 3 4 5;")); rumble_tick(); shake_thread(); SAW("effect 1 10000001404000014040;");
     pro->takes_hd = 0; told[0] = 0; input_rumble_hd(hd); shake_thread(); TOLD("input: \"Pro\" refused an HD rumble report (made up)"); CHECK(!input_rumble_hd_ready() && !input_rumble_hd(hd) && input_rumble(1, 2, 3)); shake_thread(); hd_until = 0;
     // The menu's calibration
     did[0] = 0; told[0] = 0; input_motion_calibrate(); SAW("calibrate Pro #"); TOLD("input: gyro calibration started on Pro\n"); CHECK(STATUS(MOTION_CALIB_DONE) && !strcmp(pad, "Pro"));
@@ -308,7 +311,8 @@ int main(void) {
     set("TEST_PAD", "");
 
     // The end
-    fresh(); ds = add("DualSense", SDL_GAMEPAD_TYPE_PS5, 0x54c, 0xce6); wait_ms(1010); SAW("effect"); did[0] = 0; CHECK(end_count == 2); for (int i = 0; i < 2; i++) ends[i](); snprintf(want, 128, "effect %u 0c0000000000000000000000000000", ds->id); SAW(want); shake_thread(); snprintf(want, 128, "rumble %u 0 0 0;", ds->id); SAW(want); CHECK(joined == 1 && !bad_lock && !held_count);
+    fresh(); ds = add("DualSense", SDL_GAMEPAD_TYPE_PS5, 0x54c, 0xce6); wait_ms(1010); SAW("effect"); did[0] = 0; CHECK(end_count == 2); for (int i = 0; i < 2; i++) ends[i](); snprintf(want, 128, "effect %u 0c0000000000000000000000000000", ds->id); SAW(want); shake_thread(); snprintf(want, 128, "rumble %u 0 0 0;", ds->id); SAW(want); CHECK(joined == 1 && !bad_lock && !held_count); NOT("1000000140");
+    fresh(); pro = add("Pro", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, 0x57e, 0x2009); wait_ms(1010); input_rumble_hd(hd); did[0] = 0; shake_thread(); snprintf(want, 128, "rumble %u 0 0 0;effect %u 10000001404000014040;", pro->id, pro->id); CHECK(!strcmp(did, want));
     return failed != 0;
 }
 '''
@@ -498,10 +502,13 @@ FAULTS = [
     ('no triggers', 'if (cfg_bool("TOTK_RUMBLE_TRIGGERS")) SDL', 'if (0) SDL'),
     ('refused HD is tried on', 'plat_xchg32(&hd_kind, 0)', '1'),
     ('a wish is told twice', '        latest.what = NOTHING;\n        plat_mutex_unlock(&lock);\n        if', '        plat_mutex_unlock(&lock);\n        if'),
+    ('actuators shake on after the game', 'if (input_rumble_hd_ready()) pass_on(&rest);', ''),
+    ('a late loud report is told', '&& latest.what != MOTORS)', '&& latest.what == NOTHING)'),
+    ('silence takes the place of the motors', ' && latest.what != MOTORS)', ')'),
     ('a slow controller holds the lock', '    plat_mutex_unlock(&gamepads_lock);\n    if (!g) return;\n    if (w->what', '    if (!g) { plat_mutex_unlock(&gamepads_lock); return; }\n    if (w->what'),
-    ('it shakes on after the game', '    latest = (Wish){.what = MOTORS};\n', ''),
-    ('actuators hum on', 'if (hd_until && plat_now_ns() > hd_until)', 'if (0)'),
-    ('silence is renewed', 'memcmp(data, at_rest, sizeof at_rest) ?', '1 ?'),
+    ('it shakes on after the game', '    pass_on(&(Wish){.what = MOTORS});\n', ''),
+    ('actuators hum on', 'if (hd_until && plat_now_ns() > hd_until ', 'if (0 '),
+    ('silence is renewed', 'memcmp(data, rest.hd, sizeof rest.hd) ?', '1 ?'),
     ('the handle is never given back', '    SDL_CloseGamepad(g);\n}\n\nstatic void pass_all_on', '}\n\nstatic void pass_all_on'),
     # gamepad_dualsense.c
     ('every gamepad is a DualSense', 'SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5 && ', ''),

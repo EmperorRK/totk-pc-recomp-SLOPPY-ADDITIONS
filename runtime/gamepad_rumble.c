@@ -14,7 +14,7 @@ typedef struct {
     uint32_t ms;
     uint8_t hd[8];
 } Wish;
-static const uint8_t at_rest[8] = {0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40};   // both actuators
+static const Wish rest = {.what = ACTUATORS, .hd = {0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40}};   // both of them
 
 static int32_t motors;        // the gamepad has them
 static int32_t hd_kind;       // it takes the game's own values: 1 a Pro Controller, 2 a single Joy-Con
@@ -70,19 +70,22 @@ static void pass_all_on(void *unused) {
     for (;;) {
         plat_mutex_lock(&lock);
         while (latest.what == NOTHING && !ending) plat_cond_wait(&news, &lock);
+        int last = ending;
         Wish w = latest;
         latest.what = NOTHING;
         plat_mutex_unlock(&lock);
-        if (w.what == NOTHING) return;
+        if (last) break;
         pass_on(&w);
     }
+    // The end. SDL knows nothing of what the actuators were told and drops a stop of motors it never started.
+    pass_on(&(Wish){.what = MOTORS});
+    if (input_rumble_hd_ready()) pass_on(&rest);
 }
 
 // A controller goes on shaking for the time it was told, even without the game. One that does not answer is not waited for.
 static void stop(void) {
     plat_mutex_lock(&lock);
     ending = 1;
-    latest = (Wish){.what = MOTORS};
     plat_cond_signal(&news);
     plat_mutex_unlock(&lock);
     plat_thread_join_ns(runner, 300000000);
@@ -113,20 +116,19 @@ int input_rumble_hd(const uint8_t data[8]) {
     Wish w = {.what = ACTUATORS};
     memcpy(w.hd, data, sizeof w.hd);
     plat_mutex_lock(&lock);
-    hd_until = memcmp(data, at_rest, sizeof at_rest) ? plat_now_ns() + 250000000 : 0;
+    hd_until = memcmp(data, rest.hd, sizeof rest.hd) ? plat_now_ns() + 250000000 : 0;
     leave(w);
     plat_mutex_unlock(&lock);
     return 1;
 }
 
-// A game that hangs or loads must not leave the controller humming
+// A game that hangs or loads must not leave the controller humming. A wish for the motors goes first; the next tick tries
+// again.
 void rumble_tick(void) {
     plat_mutex_lock(&lock);
-    if (hd_until && plat_now_ns() > hd_until) {
+    if (hd_until && plat_now_ns() > hd_until && latest.what != MOTORS) {
         hd_until = 0;
-        Wish w = {.what = ACTUATORS};
-        memcpy(w.hd, at_rest, sizeof w.hd);
-        if (latest.what == NOTHING) leave(w);
+        leave(rest);
     }
     plat_mutex_unlock(&lock);
 }

@@ -24,10 +24,10 @@
 #include "host.h"
 #include "mods.h"
 #include "platform/platform.h"
-#include "restbl.h"
+#include "sarc.h"
 #include "spawner.h"
 
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // restbl.c
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // sarc.c
 
 #define ACTOR 64   // spawner.c valid_name takes shorter names only
 #define TEXT 96
@@ -129,7 +129,7 @@ static void name_member(const char *name, const uint8_t *data, size_t size, void
 // The names of a message archive (already unpacked; freed here). only: just these actors'. from: the rank it starts at.
 static int names_add(void *sarc, size_t n, Array *names, const Array *only, int from) {
     NamesIn in = {names, only, 0, from};
-    int ok = sarc && restbl_sarc_each(sarc, n, name_member, &in);
+    int ok = sarc && sarc_each(sarc, n, name_member, &in);
     free(sarc);
     return ok;
 }

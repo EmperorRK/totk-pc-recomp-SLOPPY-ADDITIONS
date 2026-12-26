@@ -3,9 +3,9 @@
 Each profile has its own (play.py select() keeps them as it keeps the mod list): totk.ini holds those of the profile in
 use, so a change in the F1 menu belongs to it as well. Every other key of totk.ini is shared by all profiles.
 
-The values and defaults are those of runtime/cfg.c metas[] (tests/companion_play_test.py compares them). A setting
+The values and defaults are those of runtime/cfg_table.c (tests/companion_play_test.py compares them). A setting
 without a line in totk.ini shows the default the game would use; on a handheld that is its device profile's
-(cfg.c "device profiles"), which the page names instead of guessing.
+(runtime/cfg_device.c), which the page names instead of guessing.
 """
 import os
 import re

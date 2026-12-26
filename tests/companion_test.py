@@ -225,41 +225,32 @@ class BrowserTest(unittest.TestCase):
 
 
 class ShortcutTest(unittest.TestCase):
-    def test_command_needs_the_kit(self):
-        from installer import shortcuts
-        with tempfile.TemporaryDirectory() as t:
-            game = Path(t)
-            if os.name == 'nt':
-                self.assertIsNone(shortcuts.companion_command(game))
-                (game / 'build-kit' / 'python').mkdir(parents=True)
-                (game / 'build-kit' / 'python' / 'pythonw.exe').write_bytes(b'')
-                self.assertIsNone(shortcuts.companion_command(game), 'a kit without the companion')
-                main = game / 'build-kit' / 'installer' / 'companion' / '__main__.py'
-                main.parent.mkdir(parents=True)
-                main.write_text('', encoding='utf-8')
-                exe, args = shortcuts.companion_command(game)
-                self.assertEqual(exe.name, 'pythonw.exe')
-                self.assertEqual(args, ['-m', 'installer.companion', '--install', str(game)])
+    def test_linux_desktop_entry_quotes_paths(self):
+        from installer.core import finishparts
+        text = finishparts.desktop_entry('A', ['/opt/My $Game', '100%'], '/opt/My $Game', 'i')
+        self.assertIn('Exec=/usr/bin/env -- "/opt/My \\\\$Game" "100%%"\n', text)
+        self.assertIn('Path=/opt/My $Game\n', text)
 
-    def test_linux_entry_quotes(self):
-        from installer import shortcuts
+    def test_the_menu_gets_the_game_and_the_companion_the_desktop_the_game(self):
+        from installer.core import finishparts
         with tempfile.TemporaryDirectory() as t:
-            app = Path(t) / 'Tot K $x.AppImage'
-            app.write_bytes(b'')
-            old = os.environ.get('APPIMAGE')
-            os.environ['APPIMAGE'] = str(app)
-            try:
-                if os.name == 'nt':
-                    return
-                entry = shortcuts.companion_entry(Path(t) / 'game %d', 'icon').decode()
-            finally:
-                if old is None:
-                    del os.environ['APPIMAGE']
-                else:
-                    os.environ['APPIMAGE'] = old
-            self.assertIn('--companion', entry)
-            self.assertIn('\\$x', entry)
-            self.assertIn('game %%d', entry)
+            menu, desk, made = Path(t) / 'menu', Path(t) / 'desk', []
+            with mock.patch.multiple(finishparts, _menu=lambda: menu, _desktop=lambda: desk, WINDOWS=True,
+                                     companion_command=lambda folder: ['companion'],
+                                     _link=lambda path, command, *rest: made.append((path, command[0]))):
+                finishparts.shortcuts(Path(t), True)
+            game = Path(t) / finishparts.GAME
+            self.assertEqual(made, [(menu / f'{finishparts.SHORTCUT}.lnk', game),
+                                    (menu / f'{finishparts.COMPANION}.lnk', 'companion'),
+                                    (desk / f'{finishparts.SHORTCUT}.lnk', game)])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows shortcuts')
+    def test_a_windows_shortcut_holds_its_command(self):
+        from installer.core import finishparts
+        with tempfile.TemporaryDirectory() as t:
+            link = finishparts._link(Path(t) / 'Zelda é.lnk', [sys.executable, '--install', r'C:\My Games\TotK'], t, sys.executable)
+            data = link.read_bytes()
+            self.assertIn(r'--install "C:\My Games\TotK"'.encode('utf-16-le'), data)
 
 
 class PathsTest(unittest.TestCase):

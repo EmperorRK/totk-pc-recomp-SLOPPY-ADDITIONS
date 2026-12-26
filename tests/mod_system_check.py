@@ -4,7 +4,7 @@ For each order of the archives given, it merges them all at once (totk_tkmerge m
 --index), finds the shared files (installer/merge.py shared_files), merges those again (merge --only), and then compares
 what the game would serve (runtime/mods.c: the shared files first, else the highest archive's prepared copy) with the
 full merge, file by file. The resource size table is left out: the game rebuilds it from every table it is given
-(runtime/romfs.c restbl_overlay). A pack (SARC) counts as the same when its members are: TkSharp's merge collects pack
+(runtime/rom_sizes.c rom_sizes_build). A pack (SARC) counts as the same when its members are: TkSharp's merge collects pack
 members from parallel tasks, so two runs of the same merge can store them in another order.
 
     python tests/mod_system_check.py --romfs <install> --helper build/tkmerge/totk_tkmerge.exe --work <dir>

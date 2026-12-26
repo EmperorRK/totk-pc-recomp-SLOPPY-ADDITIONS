@@ -1,525 +1,398 @@
-// ASTC LDR decoder ported from LAS Recomp runtime/nvn/astc.c @ da35b83a (MIT, Copyright (c) 2026 Peiikai); only the include changed.
-// ASTC LDR decoder, 2D only (Khronos Data Format spec, ASTC chapter). Matches ARM astcenc's 8-bit
-// decode bit for bit (the decode_unorm8 path its CLI uses for -dl / -ds into 8-bit images):
-//   endpoints expand to 16 bits (linear: v * 257, sRGB: v << 8 | 0x80, all four channels),
-//   texel = (e0 * (64 - w) + e1 * w + 32) >> 6, output = top 8 bits.
-// Error blocks (illegal encodings, HDR void extents) -> magenta; HDR endpoint modes -> magenta
-// endpoints for that partition only (as astcenc and the spec's LDR profile do).
+// ASTC textures to RGBA8 on the CPU: 2D blocks, LDR, written from the ASTC chapter of the Khronos Data Format
+// Specification. The rounding is that of the specification's 8-bit path, which is astcenc's too: end points widen to 16
+// bits, the weights blend them, and the top byte is the texel. What an LDR decoder has to refuse comes out magenta: the
+// whole block when it is malformed or an HDR constant, one partition when its end points are HDR.
+//
+// Everything that depends on small numbers only is worked out once, at the first use (tables_make): what the 2048 block
+// modes mean, the digits behind the packed base-3 and base-5 groups, and the value every quantized number stands for. A
+// block is then: its mode, its weights (from the top end of the block, bits reversed), its end points (from the low end), and
+// a loop over the texels.
+//
+// This file needs nothing of the program but tex.h: the companion's map (installer/companion/map_tiles.py) builds it alone.
 #include "tex.h"
 
 #include <string.h>
 
-// Quantization levels QUANT_2 .. QUANT_256 (index 0..20): bits / trits / quints per level.
-static const uint8_t q_bits[21]   = {1, 0, 2, 0, 1, 3, 1, 2, 4, 2, 3, 5, 3, 4, 6, 4, 5, 7, 5, 6, 8};
-static const uint8_t q_trits[21]  = {0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
-static const uint8_t q_quints[21] = {0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0};
-enum { QUANT_6 = 4, QUANT_256 = 20 };
+typedef unsigned __int128 Bits;   // a block or what is left of it; what is read past its end is 0
+typedef int32_t Rgba __attribute__((vector_size(16)));
 
-// Unquantization tables indexed by the raw ISE value (trit/quint << bits | bits), generated from the
-// spec's formulas. Weights: QUANT_2..QUANT_32 -> 0..64. Colours: QUANT_6..QUANT_256 -> 0..255.
-static const uint8_t wunq_data[] = {
-    0,64,
-    0,32,64,
-    0,21,43,64,
-    0,16,32,48,64,
-    0,64,12,52,25,39,
-    0,9,18,27,37,46,55,64,
-    0,64,7,57,14,50,21,43,28,36,
-    0,64,17,47,5,59,23,41,11,53,28,36,
-    0,4,8,12,17,21,25,29,35,39,43,47,52,56,60,64,
-    0,64,16,48,3,61,19,45,6,58,23,41,9,55,26,38,13,51,29,35,
-    0,64,8,56,16,48,24,40,2,62,11,53,19,45,27,37,5,59,13,51,22,42,30,34,
-    0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,34,36,38,40,42,44,46,48,50,52,54,56,58,60,62,64,
-};
-static const uint16_t wunq_off[12] = {0,2,5,9,14,20,28,38,50,66,86,110};
-static const uint8_t cunq_data[] = {
-    /* 6 */
-    0,255,51,204,102,153,
-    /* 8 */
-    0,36,73,109,146,182,219,255,
-    /* 10 */
-    0,255,28,227,56,199,84,171,113,142,
-    /* 12 */
-    0,255,69,186,23,232,92,163,46,209,116,139,
-    /* 16 */
-    0,17,34,51,68,85,102,119,136,153,170,187,204,221,238,255,
-    /* 20 */
-    0,255,67,188,13,242,80,175,27,228,94,161,40,215,107,148,54,201,121,134,
-    /* 24 */
-    0,255,33,222,66,189,99,156,11,244,44,211,77,178,110,145,22,233,55,200,88,167,121,134,
-    /* 32 */
-    0,8,16,24,33,41,49,57,66,74,82,90,99,107,115,123,132,140,148,156,165,173,181,189,198,206,214,222,
-    231,239,247,255,
-    /* 40 */
-    0,255,32,223,65,190,97,158,6,249,39,216,71,184,104,151,13,242,45,210,78,177,110,145,19,236,52,203,
-    84,171,117,138,26,229,58,197,91,164,123,132,
-    /* 48 */
-    0,255,16,239,32,223,48,207,65,190,81,174,97,158,113,142,5,250,21,234,38,217,54,201,70,185,86,169,
-    103,152,119,136,11,244,27,228,43,212,59,196,76,179,92,163,108,147,124,131,
-    /* 64 */
-    0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,65,69,73,77,81,85,89,93,97,101,105,109,113,117,121,125,
-    130,134,138,142,146,150,154,158,162,166,170,174,178,182,186,190,195,199,203,207,211,215,219,223,227,
-    231,235,239,243,247,251,255,
-    /* 80 */
-    0,255,16,239,32,223,48,207,64,191,80,175,96,159,112,143,3,252,19,236,35,220,51,204,67,188,83,172,
-    100,155,116,139,6,249,22,233,38,217,54,201,71,184,87,168,103,152,119,136,9,246,25,230,42,213,58,197,
-    74,181,90,165,106,149,122,133,13,242,29,226,45,210,61,194,77,178,93,162,109,146,125,130,
-    /* 96 */
-    0,255,8,247,16,239,24,231,32,223,40,215,48,207,56,199,64,191,72,183,80,175,88,167,96,159,104,151,
-    112,143,120,135,2,253,10,245,18,237,26,229,35,220,43,212,51,204,59,196,67,188,75,180,83,172,91,164,
-    99,156,107,148,115,140,123,132,5,250,13,242,21,234,29,226,37,218,45,210,53,202,61,194,70,185,78,177,
-    86,169,94,161,102,153,110,145,118,137,126,129,
-    /* 128 */
-    0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,58,60,62,64,66,68,
-    70,72,74,76,78,80,82,84,86,88,90,92,94,96,98,100,102,104,106,108,110,112,114,116,118,120,122,124,
-    126,129,131,133,135,137,139,141,143,145,147,149,151,153,155,157,159,161,163,165,167,169,171,173,175,
-    177,179,181,183,185,187,189,191,193,195,197,199,201,203,205,207,209,211,213,215,217,219,221,223,225,
-    227,229,231,233,235,237,239,241,243,245,247,249,251,253,255,
-    /* 160 */
-    0,255,8,247,16,239,24,231,32,223,40,215,48,207,56,199,64,191,72,183,80,175,88,167,96,159,104,151,
-    112,143,120,135,1,254,9,246,17,238,25,230,33,222,41,214,49,206,57,198,65,190,73,182,81,174,89,166,
-    97,158,105,150,113,142,121,134,3,252,11,244,19,236,27,228,35,220,43,212,51,204,59,196,67,188,75,180,
-    83,172,91,164,99,156,107,148,115,140,123,132,4,251,12,243,20,235,28,227,36,219,44,211,52,203,60,195,
-    68,187,76,179,84,171,92,163,100,155,108,147,116,139,124,131,6,249,14,241,22,233,30,225,38,217,46,
-    209,54,201,62,193,70,185,78,177,86,169,94,161,102,153,110,145,118,137,126,129,
-    /* 192 */
-    0,255,4,251,8,247,12,243,16,239,20,235,24,231,28,227,32,223,36,219,40,215,44,211,48,207,52,203,56,
-    199,60,195,64,191,68,187,72,183,76,179,80,175,84,171,88,167,92,163,96,159,100,155,104,151,108,147,
-    112,143,116,139,120,135,124,131,1,254,5,250,9,246,13,242,17,238,21,234,25,230,29,226,33,222,37,218,
-    41,214,45,210,49,206,53,202,57,198,61,194,65,190,69,186,73,182,77,178,81,174,85,170,89,166,93,162,
-    97,158,101,154,105,150,109,146,113,142,117,138,121,134,125,130,2,253,6,249,10,245,14,241,18,237,22,
-    233,26,229,30,225,34,221,38,217,42,213,46,209,50,205,54,201,58,197,62,193,66,189,70,185,74,181,78,
-    177,82,173,86,169,90,165,94,161,98,157,102,153,106,149,110,145,114,141,118,137,122,133,126,129,
-};
-static const uint16_t cunq_off[16] = {0,6,14,24,36,52,72,96,128,168,216,280,360,456,584,744};  // QUANT_256: identity
-_Static_assert(sizeof wunq_data == 142 && sizeof cunq_data == 936, "unquantization table size");
+static inline uint32_t field(Bits b, int at, int n) { return (uint32_t)(b >> at) & ((1u << n) - 1); }
 
-// ---- bits ----
+// ---- quantized numbers
+// A number of a level is a digit of base 1, 3 or 5 above some plain bits. The specification orders the levels by their
+// count of values, 2 to 256
+enum { LEVELS = 21, WEIGHT_LEVELS = 12, FIRST_COLOUR_LEVEL = 4, LONGEST = 5 };
+static const struct { uint8_t base, bits; } levels[LEVELS] = {
+    {1, 1}, {3, 0}, {1, 2}, {5, 0}, {3, 1}, {1, 3}, {5, 1}, {3, 2}, {1, 4}, {5, 2}, {3, 3},
+    {1, 5}, {5, 3}, {3, 4}, {1, 6}, {5, 4}, {3, 5}, {1, 7}, {5, 5}, {3, 6}, {1, 8}};
 
-typedef struct { uint64_t lo, hi; } Bits128;
+// The digits of a group of numbers share one code, whose bits stand in pieces after the plain bits of each number
+typedef struct { uint8_t numbers, piece[LONGEST], code_bits; } Group;
+static const Group groups[6] = {[1] = {1, {0}, 0}, [3] = {5, {2, 2, 1, 2, 1}, 8}, [5] = {3, {3, 2, 2}, 7}};
 
-static inline uint64_t load64(const uint8_t *p) {
-    uint64_t v = 0;
-    for (int i = 7; i >= 0; i--) v = v << 8 | p[i];
-    return v;
+static uint8_t digits3[256][LONGEST], digits5[128][LONGEST];
+static uint8_t colour_value[LEVELS][256], weight_value[WEIGHT_LEVELS][32];   // by digit << bits | plain bits
+static uint8_t colour_level[10][128];                                        // by pairs of numbers and the bits for them; 0 none
+static struct { uint8_t w, h, planes, level, bits; } modes[2048];            // w 0: reserved
+
+// Bits that n numbers of a level take: whole ones, the last group's code cut short after its last number
+static int bits_of(int n, int level) {
+    const Group *g = &groups[levels[level].base];
+    return n * levels[level].bits + (n * g->code_bits + g->numbers - 1) / g->numbers;
 }
 
-// n (<= 32) bits at pos; bits past 127 read as zero.
-static inline uint32_t rbits(const Bits128 *b, int pos, int n) {
-    if (n == 0 || pos >= 128) return 0;
-    uint64_t v;
-    if (pos >= 64) v = b->hi >> (pos - 64);
-    else if (pos == 0) v = b->lo;
-    else v = b->lo >> pos | b->hi << (64 - pos);
-    return (uint32_t)(v & ((1ull << n) - 1));
+static int at_most(int v, int top) { return v > top ? top : v; }
+
+// "C.2.12 Integer Sequence Encoding". Each code has room for a few combinations more than the digits need; those that hold
+// two or more highest digits are the ones moved about
+static void digits3_make(unsigned t, uint8_t *d) {
+    unsigned rest = t & 31;
+    if ((t >> 2 & 7) == 7) rest = (t >> 5) << 2 | (t & 3), d[3] = d[4] = 2;
+    else if ((t >> 5 & 3) == 3) d[4] = 2, d[3] = t >> 7;
+    else d[4] = t >> 7, d[3] = t >> 5 & 3;
+    unsigned low = rest & 3, mid = rest >> 2 & 3, high = rest >> 4;
+    if (low == 3) d[2] = 2, d[1] = high, d[0] = at_most(mid, 2);
+    else if (mid == 3) d[2] = 2, d[1] = 2, d[0] = low;
+    else d[2] = high, d[1] = mid, d[0] = at_most(low, 2);
 }
 
-static inline uint64_t bitrev64(uint64_t v) {
-    v = (v >> 1 & 0x5555555555555555ull) | (v & 0x5555555555555555ull) << 1;
-    v = (v >> 2 & 0x3333333333333333ull) | (v & 0x3333333333333333ull) << 2;
-    v = (v >> 4 & 0x0F0F0F0F0F0F0F0Full) | (v & 0x0F0F0F0F0F0F0F0Full) << 4;
-    v = (v >> 8 & 0x00FF00FF00FF00FFull) | (v & 0x00FF00FF00FF00FFull) << 8;
-    v = (v >> 16 & 0x0000FFFF0000FFFFull) | (v & 0x0000FFFF0000FFFFull) << 16;
-    return v >> 32 | v << 32;
-}
-
-// ---- integer sequence encoding ----
-
-static int ise_bitcount(int count, int q) {
-    int n = count * q_bits[q];
-    if (q_trits[q]) n += (8 * count + 4) / 5;
-    if (q_quints[q]) n += (7 * count + 2) / 3;
-    return n;
-}
-
-static void trits_of(uint32_t T, int t[5]) {
-    uint32_t C;
-    if ((T >> 2 & 7) == 7) {
-        C = (T >> 5 & 7) << 2 | (T & 3);
-        t[4] = t[3] = 2;
-    } else {
-        C = T & 0x1F;
-        if ((T >> 5 & 3) == 3) { t[4] = 2; t[3] = T >> 7 & 1; }
-        else { t[4] = T >> 7 & 1; t[3] = T >> 5 & 3; }
+static void digits5_make(unsigned q, uint8_t *d) {
+    unsigned rest = q & 31, top = q >> 5;
+    d[2] = top;
+    if ((q >> 1 & 3) == 3) {
+        if (!top) { d[0] = d[1] = 4, d[2] = q & 1 ? 4 : q >> 3 & 3; return; }
+        d[2] = 4, rest = (q >> 3 & 3) << 3 | (top ^ 3) << 1 | (q & 1);
     }
-    if ((C & 3) == 3) {
-        t[2] = 2; t[1] = C >> 4 & 1;
-        t[0] = (C >> 3 & 1) << 1 | ((C >> 2 & 1) & ~(C >> 3) & 1);
-    } else if ((C >> 2 & 3) == 3) {
-        t[2] = 2; t[1] = 2; t[0] = C & 3;
-    } else {
-        t[2] = C >> 4 & 1; t[1] = C >> 2 & 3;
-        t[0] = (C >> 1 & 1) << 1 | ((C & 1) & ~(C >> 1) & 1);
-    }
+    int second = (rest & 7) == 5;
+    d[1] = second ? 4 : rest >> 3, d[0] = second ? rest >> 3 : rest & 7;
 }
 
-static void quints_of(uint32_t Q, int q[3]) {
-    if ((Q >> 1 & 3) == 3 && (Q >> 5 & 3) == 0) {
-        uint32_t q0 = Q & 1;
-        q[2] = (int)(q0 << 2 | ((Q >> 4 & 1) & ~q0 & 1) << 1 | ((Q >> 3 & 1) & ~q0 & 1));
-        q[1] = q[0] = 4;
+// The value a number stands for, of width bits. Plain bits are repeated. With a digit the specification gives, for each count
+// of plain bits, a factor for the digit and a pattern in which b, c ... are the plain bits above the lowest; the lowest, a,
+// mirrors the scale
+static int spread(int base, int bits, int number, int width, const char *pattern, int factor) {
+    int low = number & ((1 << bits) - 1), digit = number >> bits, v = 0;
+    if (base == 1) {
+        for (int have = 0; have < width; have += bits) v = v << bits | low;
+        return v >> ((bits - width % bits) % bits);
+    }
+    for (const char *p = pattern; *p; p++) v = v << 1 | (*p != '0' ? low >> (*p - 'a') & 1 : 0);
+    int mirror = low & 1 ? (2 << width) - 1 : 0;
+    return ((digit * factor + v) ^ mirror) >> 2 | (mirror & 1 << (width - 1));
+}
+
+static void values_make(void) {
+    static const struct { const char *pattern; int factor; } colour3[] = {{0}, {"000000000", 204}, {"b000b0bb0", 93},
+        {"cb000cbcb", 44}, {"dcb000dcb", 22}, {"edcb000ed", 11}, {"fedcb000f", 5}},
+        colour5[] = {{0}, {"000000000", 113}, {"b0000bb00", 54}, {"cb0000cbc", 26}, {"dcb0000dc", 13}, {"edcb0000e", 6}},
+        weight3[] = {{0}, {"0000000", 50}, {"b000b0b", 23}, {"cb000cb", 11}}, weight5[] = {{0}, {"0000000", 28}, {"b0000b0", 13}};
+    static const uint8_t bare3[] = {0, 32, 63}, bare5[] = {0, 16, 32, 47, 63};   // weights that are a digit alone
+    for (int l = 0; l < LEVELS; l++) {
+        int base = levels[l].base, bits = levels[l].bits, three = base == 3;
+        for (int n = 0; n < base << bits; n++) {
+            if (l >= FIRST_COLOUR_LEVEL)
+                colour_value[l][n] = spread(base, bits, n, 8, base == 1 ? NULL : three ? colour3[bits].pattern : colour5[bits].pattern,
+                                            base == 1 ? 0 : three ? colour3[bits].factor : colour5[bits].factor);
+            if (l >= WEIGHT_LEVELS) continue;
+            int v = !bits ? (three ? bare3 : bare5)[n]
+                          : spread(base, bits, n, 6, base == 1 ? NULL : three ? weight3[bits].pattern : weight5[bits].pattern,
+                                   base == 1 ? 0 : three ? weight3[bits].factor : weight5[bits].factor);
+            weight_value[l][n] = v + (v > 32);   // 0 to 64, so that a whole weight is exact
+        }
+    }
+    for (int pairs = 1; pairs < 10; pairs++)
+        for (int room = 0; room < 128; room++)
+            for (int l = FIRST_COLOUR_LEVEL; l < LEVELS; l++)
+                if (bits_of(2 * pairs, l) <= room) colour_level[pairs][room] = l;
+}
+
+// ---- block modes: the size of the weight grid, how fine the weights are, one set of them or two
+static void mode_make(unsigned m) {
+    unsigned a = m >> 5 & 3, b = m >> 7 & 3, kind = m >> 2 & 3, w, h, fine = m >> 9 & 1, two = m >> 10 & 1, range;
+    if (m & 3) {
+        range = (m & 3) << 1;
+        switch (kind) {
+        case 0: w = b + 4, h = a + 2; break;
+        case 1: w = b + 8, h = a + 2; break;
+        case 2: w = a + 2, h = b + 8; break;
+        default: w = b & 2 ? (b & 1) + 2 : a + 2, h = b & 2 ? a + 2 : (b & 1) + 6; break;
+        }
+    } else {
+        if (!kind) return;   // void extents among them
+        range = kind << 1;
+        switch (b) {
+        case 0: w = 12, h = a + 2; break;
+        case 1: w = a + 2, h = 12; break;
+        case 2: w = a + 6, h = (m >> 9 & 3) + 6, fine = two = 0; break;   // the two bits belong to the height here
+        default:
+            if (a > 1) return;
+            w = a ? 10 : 6, h = 16 - w;
+        }
+    }
+    int count = w * h << two, level = (range | (m >> 4 & 1)) - 2 + 6 * fine, bits = bits_of(count, level);
+    if (count > 64 || bits < 24 || bits > 96) return;
+    modes[m].w = w, modes[m].h = h, modes[m].planes = 1 + two, modes[m].level = level, modes[m].bits = bits;
+}
+
+static void tables_make(void) {
+    for (unsigned i = 0; i < 256; i++) digits3_make(i, digits3[i]);
+    for (unsigned i = 0; i < 128; i++) digits5_make(i, digits5[i]);
+    values_make();
+    for (unsigned m = 0; m < 2048; m++) mode_make(m);
+}
+
+// The first caller makes them, which is a matter of microseconds; others that come meanwhile wait on the spot
+static void tables_need(void) {
+    enum { MISSING, IN_WORK, READY };
+    static int state;
+    int was = __atomic_load_n(&state, __ATOMIC_ACQUIRE);
+    if (was == READY) return;
+    if (was == MISSING && __atomic_compare_exchange_n(&state, &was, IN_WORK, 0, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
+        tables_make();
+        __atomic_store_n(&state, READY, __ATOMIC_RELEASE);
         return;
     }
-    uint32_t C;
-    if ((Q >> 1 & 3) == 3) { q[2] = 4; C = (Q >> 3 & 3) << 3 | (~(Q >> 5) & 3) << 1 | (Q & 1); }
-    else { q[2] = Q >> 5 & 3; C = Q & 0x1F; }
-    if ((C & 7) == 5) { q[1] = 4; q[0] = C >> 3 & 3; }
-    else { q[1] = C >> 3 & 3; q[0] = C & 7; }
+    while (__atomic_load_n(&state, __ATOMIC_ACQUIRE) != READY) __builtin_ia32_pause();
 }
 
-// Decodes count raw ISE values (tq << bits | bits) starting at bit pos.
-static void ise_decode(const Bits128 *b, int pos, int count, int q, uint8_t *out) {
-    int nb = q_bits[q];
-    if (q_trits[q]) {
-        static const uint8_t tb[5] = {2, 2, 1, 2, 1}, ts[5] = {0, 2, 4, 5, 7};
-        for (int i = 0; i < count; i += 5) {
-            uint32_t m[5], T = 0;
-            int k = 0, t[5];
-            for (; k < 5 && i + k < count; k++) {
-                m[k] = rbits(b, pos, nb); pos += nb;
-                T |= rbits(b, pos, tb[k]) << ts[k]; pos += tb[k];
-            }
-            trits_of(T, t);
-            for (int j = 0; j < k; j++) out[i + j] = (uint8_t)((uint32_t)t[j] << nb | m[j]);
+// count numbers from the low end of b, as the values they stand for
+static void read_numbers(Bits b, int count, int level, const uint8_t *value, uint8_t *out) {
+    int bits = levels[level].bits;
+    const Group *g = &groups[levels[level].base];
+    const uint8_t(*digits)[LONGEST] = levels[level].base == 3 ? digits3 : digits5;
+    if (!g->code_bits) {
+        for (int i = 0; i < count; i++, b >>= bits) out[i] = value[field(b, 0, bits)];
+        return;
+    }
+    for (int i = 0; i < count; i += g->numbers) {
+        int here = at_most(count - i, g->numbers), code = 0, at = 0;
+        uint8_t low[LONGEST];
+        for (int k = 0; k < here; k++) {
+            low[k] = field(b, 0, bits);
+            code |= field(b, bits, g->piece[k]) << at;
+            b >>= bits + g->piece[k], at += g->piece[k];
         }
-    } else if (q_quints[q]) {
-        static const uint8_t qb[3] = {3, 2, 2}, qs[3] = {0, 3, 5};
-        for (int i = 0; i < count; i += 3) {
-            uint32_t m[3], Q = 0;
-            int k = 0, v[3];
-            for (; k < 3 && i + k < count; k++) {
-                m[k] = rbits(b, pos, nb); pos += nb;
-                Q |= rbits(b, pos, qb[k]) << qs[k]; pos += qb[k];
-            }
-            quints_of(Q, v);
-            for (int j = 0; j < k; j++) out[i + j] = (uint8_t)((uint32_t)v[j] << nb | m[j]);
-        }
-    } else {
-        for (int i = 0; i < count; i++, pos += nb) out[i] = (uint8_t)rbits(b, pos, nb);
+        for (int k = 0; k < here; k++) out[i + k] = value[digits[code][k] << bits | low[k]];
     }
 }
 
-// ---- block mode ----
+// ---- end points
+typedef struct { Rgba from, to; } Line;
 
-typedef struct { int wx, wy, dual, quant, wbits; } BlockMode;
+static inline int within_byte(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
-static bool block_mode_2d(uint32_t m, uint32_t bw, uint32_t bh, BlockMode *bm) {
-    uint32_t r = m >> 4 & 1, h = m >> 9 & 1, d = m >> 10 & 1, a = m >> 5 & 3;
-    int wx, wy;
-    if (m & 3) {
-        r |= (m & 3) << 1;
-        uint32_t b = m >> 7 & 3;
-        switch (m >> 2 & 3) {
-        case 0: wx = b + 4; wy = a + 2; break;
-        case 1: wx = b + 8; wy = a + 2; break;
-        case 2: wx = a + 2; wy = b + 8; break;
-        default:
-            b &= 1;
-            if (m & 0x100) { wx = b + 2; wy = a + 2; }
-            else { wx = a + 2; wy = b + 6; }
-            break;
-        }
-    } else {
-        r |= (m >> 2 & 3) << 1;
-        if ((m >> 2 & 3) == 0) return false;
-        uint32_t b = m >> 9 & 3;
-        switch (m >> 7 & 3) {
-        case 0: wx = 12; wy = a + 2; break;
-        case 1: wx = a + 2; wy = 12; break;
-        case 2: wx = a + 6; wy = b + 6; d = 0; h = 0; break;
-        default:
-            if (a == 0) { wx = 6; wy = 10; }
-            else if (a == 1) { wx = 10; wy = 6; }
-            else return false;
-            break;
-        }
+// A number that is stored as base and offset: the offset's top bit is the base's; 6 bits with a sign remain
+static inline int base_of(const uint8_t *v) { return v[0] >> 1 | (v[1] & 0x80); }
+static inline int offset_of(const uint8_t *v) { return ((v[1] >> 1 & 0x3f) ^ 0x20) - 0x20; }
+
+// Colours near grey keep red and green as their distance from blue, which the order of the two end points tells
+static inline Rgba from_blue(Rgba c) { return (Rgba){(c[0] + c[2]) >> 1, (c[1] + c[2]) >> 1, c[2], c[3]}; }
+static inline Line line_of(Rgba a, Rgba b, int swapped) { return swapped ? (Line){from_blue(b), from_blue(a)} : (Line){a, b}; }
+
+// The modes come in fours by their count of numbers (2, 4, 6, 8); the HDR ones among them are magenta
+static Line end_points(int mode, const uint8_t *v) {
+    Rgba a = {0, 0, 0, 255}, b = {0, 0, 0, 255};
+    switch (mode) {
+    case 0:   // two greys
+        return (Line){{v[0], v[0], v[0], 255}, {v[1], v[1], v[1], 255}};
+    case 1: {   // a grey and what is above it
+        int l = v[0] >> 2 | (v[1] & 0xc0), h = at_most(l + (v[1] & 0x3f), 255);
+        return (Line){{l, l, l, 255}, {h, h, h, 255}};
     }
-    int count = wx * wy * (int)(d + 1);
-    bm->wx = wx; bm->wy = wy; bm->dual = (int)d;
-    bm->quant = (int)(r - 2 + 6 * h);
-    bm->wbits = ise_bitcount(count, bm->quant);
-    return count <= 64 && bm->wbits >= 24 && bm->wbits <= 96 && wx <= (int)bw && wy <= (int)bh;
+    case 4:   // two greys, two alphas
+        return (Line){{v[0], v[0], v[0], v[2]}, {v[1], v[1], v[1], v[3]}};
+    case 5: {   // the same as base and offset
+        int l = base_of(v), h = within_byte(l + offset_of(v)), x = base_of(v + 2), y = within_byte(x + offset_of(v + 2));
+        return (Line){{l, l, l, x}, {h, h, h, y}};
+    }
+    case 10:   // a colour and how much of it, two alphas
+        a[3] = v[4], b[3] = v[5];   // fall through
+    case 6:
+        for (int c = 0; c < 3; c++) b[c] = v[c], a[c] = v[c] * v[3] >> 8;
+        return (Line){a, b};
+    case 8: case 12:   // two colours
+        for (int c = 0; c < mode / 4 + 1; c++) a[c] = v[2 * c], b[c] = v[2 * c + 1];
+        return line_of(a, b, a[0] + a[1] + a[2] > b[0] + b[1] + b[2]);
+    case 9: case 13: {   // a colour and offsets
+        int sum = 0;
+        for (int c = 0; c < mode / 4 + 1; c++) a[c] = base_of(v + 2 * c), b[c] = a[c] + offset_of(v + 2 * c);
+        for (int c = 0; c < 3; c++) sum += offset_of(v + 2 * c);
+        Line l = line_of(a, b, sum < 0);
+        for (int c = 0; c < 4; c++) l.from[c] = within_byte(l.from[c]), l.to[c] = within_byte(l.to[c]);
+        return l;
+    }
+    default:
+        return (Line){{255, 0, 255, 255}, {255, 0, 255, 255}};
+    }
 }
 
-// ---- partitions ----
+// ---- partitions: which of the up to four lines a texel is on. The seed gives each a plane over the block, and the texel
+// belongs to the highest, the first of equals
+typedef struct { uint8_t x[4], y[4], start[4]; } Planes;
 
-static uint32_t hash52(uint32_t p) {
-    p ^= p >> 15; p -= p << 17; p += p << 7; p += p << 4;
-    p ^= p >> 5;  p += p << 16; p ^= p >> 7; p ^= p >> 3;
-    p ^= p << 6;  p ^= p >> 17;
+static uint32_t mix(uint32_t h) {
+    h ^= h >> 15, h *= 0xeede0891u;   // the product is the specification's h -= h << 17, h += h << 7, h += h << 4
+    h ^= h >> 5, h += h << 16;
+    h ^= h >> 7, h ^= h >> 3, h ^= h << 6, h ^= h >> 17;
+    return h;
+}
+
+static Planes planes_of(unsigned seed, int parts) {
+    seed += (parts - 1) << 10;
+    uint32_t r = mix(seed);
+    int one = seed & 2 ? 4 : 5, other = parts == 3 ? 6 : 5;
+    Planes p;
+    for (int i = 0; i < 4; i++) {
+        int sx = r >> 8 * i & 15, sy = r >> (8 * i + 4) & 15;
+        p.x[i] = sx * sx >> (seed & 1 ? one : other), p.y[i] = sy * sy >> (seed & 1 ? other : one);
+        p.start[i] = r >> (14 - 4 * i) & 63;
+    }
     return p;
 }
 
-typedef struct { int s[8]; uint32_t r[4]; int count; } PartSel;
-
-static void part_init(PartSel *ps, int seed, int count) {
-    seed += (count - 1) * 1024;
-    uint32_t rnum = hash52((uint32_t)seed);
-    int s[8];
-    for (int i = 0; i < 8; i++) { int v = (int)(rnum >> (4 * i) & 0xF); s[i] = v * v; }
-    int sh1, sh2;
-    if (seed & 1) { sh1 = seed & 2 ? 4 : 5; sh2 = count == 3 ? 6 : 5; }
-    else { sh1 = count == 3 ? 6 : 5; sh2 = seed & 2 ? 4 : 5; }
-    for (int i = 0; i < 8; i++) ps->s[i] = s[i] >> (i & 1 ? sh2 : sh1);
-    ps->r[0] = rnum >> 14; ps->r[1] = rnum >> 10; ps->r[2] = rnum >> 6; ps->r[3] = rnum >> 2;
-    ps->count = count;
+static inline int part_at(const Planes *p, int parts, int x, int y) {
+    int best = 0, highest = -1;
+    for (int i = 0; i < parts; i++) {
+        int h = (p->x[i] * x + p->y[i] * y + p->start[i]) & 63;
+        if (h > highest) highest = h, best = i;
+    }
+    return best;
 }
 
-static inline int part_of(const PartSel *ps, int x, int y) {
-    // z = 0 for 2D, so seeds 9..12 drop out
-    int a = (int)((uint32_t)(ps->s[0] * x + ps->s[1] * y) + ps->r[0]) & 0x3F;
-    int b = (int)((uint32_t)(ps->s[2] * x + ps->s[3] * y) + ps->r[1]) & 0x3F;
-    int c = ps->count >= 3 ? (int)((uint32_t)(ps->s[4] * x + ps->s[5] * y) + ps->r[2]) & 0x3F : 0;
-    int d = ps->count >= 4 ? (int)((uint32_t)(ps->s[6] * x + ps->s[7] * y) + ps->r[3]) & 0x3F : 0;
-    if (a >= b && a >= c && a >= d) return 0;
-    if (b >= c && b >= d) return 1;
-    if (c >= d) return 2;
-    return 3;
+// ---- a block
+typedef struct { uint8_t *to; size_t row; uint32_t w, h; } Out;   // where its texels go, w x h of them wanted
+
+static void fill(const Out *o, const uint8_t rgba[4]) {
+    for (uint32_t y = 0; y < o->h; y++)
+        for (uint32_t x = 0; x < o->w; x++) memcpy(o->to + y * o->row + 4 * x, rgba, 4);
 }
 
-// ---- colour endpoints ----
+// One colour for a whole region; the 16-bit channels fill the upper half. It also says how far around the block the colour
+// goes on, which only has to make sense here
+static int constant(Bits b, uint8_t rgba[4]) {
+    if (field(b, 9, 3) != 6) return 0;   // HDR, or bits that have to be set are not
+    uint32_t s0 = field(b, 12, 13), s1 = field(b, 25, 13), t0 = field(b, 38, 13), t1 = field(b, 51, 13);
+    if ((s0 & s1 & t0 & t1) != 0x1fff && (s0 >= s1 || t0 >= t1)) return 0;
+    for (int c = 0; c < 4; c++) rgba[c] = field(b, 72 + 16 * c, 8);
+    return 1;
+}
 
-static inline int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+typedef struct {
+    int parts, second;       // second: the channel with weights of its own, -1 none
+    Line line[4];
+    int gw, gh;
+    uint8_t weight[2][80];   // of the grid; the rows after the last are read with a factor of 0
+    Planes planes;
+} Block;
 
-// e[0..3] endpoint 0, e[4..7] endpoint 1 (8-bit). Returns false for an HDR mode.
-static bool unpack_endpoints(int cem, const uint8_t *v, int e0[4], int e1[4]) {
-    switch (cem) {
-    case 0:  // L direct
-        e0[0] = e0[1] = e0[2] = v[0]; e1[0] = e1[1] = e1[2] = v[1];
-        e0[3] = e1[3] = 255;
-        return true;
-    case 1: {  // L delta
-        int l0 = v[0] >> 2 | (v[1] & 0xC0);
-        int l1 = l0 + (v[1] & 0x3F);
-        if (l1 > 255) l1 = 255;
-        e0[0] = e0[1] = e0[2] = l0; e1[0] = e1[1] = e1[2] = l1;
-        e0[3] = e1[3] = 255;
-        return true;
+static int read_block(Bits b, uint32_t bw, uint32_t bh, Block *o) {
+    unsigned m = field(b, 0, 11);
+    int parts = field(b, 11, 2) + 1, planes = modes[m].planes, grid = modes[m].w * modes[m].h, end = 128 - modes[m].bits;
+    if (!grid || modes[m].w > bw || modes[m].h > bh || (planes == 2 && parts == 4)) return 0;
+    o->parts = parts, o->gw = modes[m].w, o->gh = modes[m].h;
+
+    uint8_t w[64];
+    Bits top = (Bits)__builtin_bitreverse64((uint64_t)b) << 64 | __builtin_bitreverse64((uint64_t)(b >> 64));
+    read_numbers(top, grid * planes, modes[m].level, weight_value[modes[m].level], w);
+    memset(o->weight, 0, sizeof o->weight);
+    if (planes == 1) memcpy(o->weight[0], w, grid);
+    else for (int i = 0; i < 2 * grid; i++) o->weight[i & 1][i >> 1] = w[i];
+
+    // How each partition's end points are stored. Several share 6 bits near the start, and go on below the weights when they
+    // are not all alike
+    int mode[4] = {field(b, 13, 4)}, start = 17;
+    if (parts > 1) {
+        start = 29;
+        int more = 3 * parts - 4, common = field(b, 23, 2);
+        uint32_t code = field(b, 25, 4) | field(b, end - more, more) << 4;
+        if (common) end -= more;
+        for (int i = 0; i < parts; i++)
+            mode[i] = !common ? code & 15 : (common - 1 + (code >> i & 1)) << 2 | (code >> (parts + 2 * i) & 3);
+        o->planes = planes_of(field(b, 13, 10), parts);
     }
-    case 4:  // LA direct
-        e0[0] = e0[1] = e0[2] = v[0]; e1[0] = e1[1] = e1[2] = v[1];
-        e0[3] = v[2]; e1[3] = v[3];
-        return true;
-    case 5: {  // LA delta
-        int l0 = v[0], l1 = v[1], a0 = v[2], a1 = v[3];
-        l0 |= (l1 & 0x80) << 1; a0 |= (a1 & 0x80) << 1;
-        l1 &= 0x7F; a1 &= 0x7F;
-        if (l1 & 0x40) l1 -= 0x80;
-        if (a1 & 0x40) a1 -= 0x80;
-        l0 >>= 1; a0 >>= 1; l1 >>= 1; a1 >>= 1;  // arithmetic shift of the signed deltas
-        l1 = clamp255(l1 + l0); a1 = clamp255(a1 + a0);
-        e0[0] = e0[1] = e0[2] = l0; e1[0] = e1[1] = e1[2] = l1;
-        e0[3] = a0; e1[3] = a1;
-        return true;
-    }
-    case 6:  // RGB scale
-    case 10: {  // RGB scale + two alphas
-        int s = v[3];
-        for (int c = 0; c < 3; c++) { e1[c] = v[c]; e0[c] = v[c] * s >> 8; }
-        if (cem == 6) e0[3] = e1[3] = 255;
-        else { e0[3] = v[4]; e1[3] = v[5]; }
-        return true;
-    }
-    case 8:  // RGB(A) direct
-    case 12: {
-        int a[4] = {v[0], v[2], v[4], cem == 12 ? v[6] : 0};
-        int b[4] = {v[1], v[3], v[5], cem == 12 ? v[7] : 0};
-        if (a[0] + a[1] + a[2] > b[0] + b[1] + b[2]) {  // blue contraction: swap + uncontract
-            for (int c = 0; c < 4; c++) { e0[c] = b[c]; e1[c] = a[c]; }
-            e0[0] = (e0[0] + e0[2]) >> 1; e0[1] = (e0[1] + e0[2]) >> 1;
-            e1[0] = (e1[0] + e1[2]) >> 1; e1[1] = (e1[1] + e1[2]) >> 1;
-        } else {
-            for (int c = 0; c < 4; c++) { e0[c] = a[c]; e1[c] = b[c]; }
-        }
-        if (cem == 8) e0[3] = e1[3] = 255;
-        return true;
-    }
-    case 9:  // RGB(A) base + delta
-    case 13: {
-        int n = cem == 13 ? 4 : 3;
-        int a[4] = {0, 0, 0, 0}, b[4] = {0, 0, 0, 0};
-        for (int c = 0; c < n; c++) {
-            int base = v[2 * c], delta = v[2 * c + 1];
-            a[c] = base >> 1 | (delta & 0x80);
-            b[c] = delta >> 1 & 0x3F;
-            if (b[c] & 0x20) b[c] -= 0x40;
-        }
-        int sum = b[0] + b[1] + b[2];
-        for (int c = 0; c < 4; c++) b[c] += a[c];
-        if (sum < 0) {  // swap + uncontract
-            for (int c = 0; c < 4; c++) { e0[c] = b[c]; e1[c] = a[c]; }
-            e0[0] = (e0[0] + e0[2]) >> 1; e0[1] = (e0[1] + e0[2]) >> 1;
-            e1[0] = (e1[0] + e1[2]) >> 1; e1[1] = (e1[1] + e1[2]) >> 1;
-        } else {
-            for (int c = 0; c < 4; c++) { e0[c] = a[c]; e1[c] = b[c]; }
-        }
-        for (int c = 0; c < 4; c++) { e0[c] = clamp255(e0[c]); e1[c] = clamp255(e1[c]); }
-        if (cem == 9) e0[3] = e1[3] = 255;
-        return true;
-    }
-    default:  // 2, 3, 7, 11, 14, 15: HDR
-        return false;
+    if (planes == 2) end -= 2;
+    o->second = planes == 2 ? (int)field(b, end, 2) : -1;
+
+    int pairs = 0;
+    for (int i = 0; i < parts; i++) pairs += mode[i] / 4 + 1;
+    if (pairs > 9 || end < start || !colour_level[pairs][end - start]) return 0;
+    uint8_t v[18];
+    const uint8_t *next = v;
+    int level = colour_level[pairs][end - start];
+    read_numbers(b >> start, 2 * pairs, level, colour_value[level], v);
+    for (int i = 0; i < parts; i++) o->line[i] = end_points(mode[i], next), next += 2 * (mode[i] / 4 + 1);
+    return 1;
+}
+
+// Where the texels of a block's side lie on the grid's: the grid point before, and sixteenths to the next
+static void places(uint32_t side, int grid, uint8_t *at, uint8_t *part) {
+    uint32_t scale = (1024 + side / 2) / (side - 1);
+    for (uint32_t i = 0; i < side; i++) {
+        uint32_t p = (scale * i * (grid - 1) + 32) >> 6;
+        at[i] = p >> 4, part[i] = p & 15;
     }
 }
 
-// ---- block ----
-
-static void fill_error(uint8_t *out, int texels) {
-    for (int i = 0; i < texels; i++) {
-        out[4 * i + 0] = 0xFF; out[4 * i + 1] = 0x00; out[4 * i + 2] = 0xFF; out[4 * i + 3] = 0xFF;
+static void write_block(Block *b, uint32_t bw, uint32_t bh, bool srgb, const Out *o) {
+    typedef uint8_t Texel __attribute__((vector_size(4)));
+    Rgba base[4], span[4];
+    for (int i = 0; i < b->parts; i++) {
+        // 8 bits to 16: the byte twice, or for sRGB the byte and a half
+        Rgba from = srgb ? b->line[i].from * 256 + 128 : b->line[i].from * 257;
+        Rgba to = srgb ? b->line[i].to * 256 + 128 : b->line[i].to * 257;
+        base[i] = from * 64 + 32, span[i] = to - from;
+    }
+    uint8_t gx[12], fx[12], gy[12], fy[12];
+    places(bw, b->gw, gx, fx), places(bh, b->gh, gy, fy);
+    int spacing = bw * bh < 31 ? 2 : 1;   // small blocks take every other place of the partition pattern
+    for (uint32_t y = 0; y < o->h; y++) {
+        uint8_t *to = o->to + y * o->row;
+        for (uint32_t x = 0; x < o->w; x++, to += 4) {
+            int both = (fx[x] * fy[y] + 8) >> 4, right = fx[x] - both, below = fy[y] - both, here = 16 - fx[x] - below;
+            const uint8_t *g = b->weight[0] + gy[y] * b->gw + gx[x];
+#define BLEND(g) ((g[0] * here + g[1] * right + g[b->gw] * below + g[b->gw + 1] * both + 8) >> 4)
+            int w = BLEND(g);
+            Rgba weights = {w, w, w, w};
+            if (b->second >= 0) g += sizeof b->weight[0], weights[b->second] = BLEND(g);
+            int p = b->parts > 1 ? part_at(&b->planes, b->parts, x * spacing, y * spacing) : 0;
+            Texel t = __builtin_convertvector((base[p] + span[p] * weights) >> 14, Texel);
+            memcpy(to, &t, 4);
+        }
     }
 }
 
-bool astc_decode_block(const uint8_t block[16], uint32_t bw, uint32_t bh, bool srgb, uint8_t *out) {
-    if (bw < 4 || bh < 4 || bw > 12 || bh > 12) return false;  // not an ASTC 2D footprint
-    int texels = (int)(bw * bh);
-    Bits128 b = {load64(block), load64(block + 8)};
-    uint32_t mode = (uint32_t)(b.lo & 0x7FF);
-
-    if ((mode & 0x1FF) == 0x1FC) {  // void extent
-        if (mode & 0x200) goto error;           // HDR (fp16) constant: error in LDR
-        if ((b.lo >> 10 & 3) != 3) goto error;  // reserved bits
-        uint32_t s0 = rbits(&b, 12, 13), s1 = rbits(&b, 25, 13);
-        uint32_t t0 = rbits(&b, 38, 13), t1 = rbits(&b, 51, 13);
-        bool all_ones = s0 == 0x1FFF && s1 == 0x1FFF && t0 == 0x1FFF && t1 == 0x1FFF;
-        if ((s0 >= s1 || t0 >= t1) && !all_ones) goto error;
-        uint8_t c[4] = {block[9], block[11], block[13], block[15]};  // top 8 bits of the UNORM16s
-        for (int i = 0; i < texels; i++) memcpy(out + 4 * i, c, 4);
-        return true;
+static bool decode(const uint8_t block[16], uint32_t bw, uint32_t bh, bool srgb, const Out *o) {
+    static const uint8_t magenta[4] = {255, 0, 255, 255};
+    Bits b;
+    memcpy(&b, block, 16);
+    uint8_t rgba[4];
+    if (field(b, 0, 9) == 0x1fc) {
+        int fine = constant(b, rgba);
+        fill(o, fine ? rgba : magenta);
+        return fine;
     }
-
-    BlockMode bm;
-    if (!block_mode_2d(mode, bw, bh, &bm)) goto error;
-    int pcount = (int)(b.lo >> 11 & 3) + 1;
-    int wcount = bm.wx * bm.wy;
-
-    // Weights, read backwards from the top of the block.
-    uint8_t raw[64];
-    Bits128 rev = {bitrev64(b.hi), bitrev64(b.lo)};
-    ise_decode(&rev, 0, wcount << bm.dual, bm.quant, raw);
-    if (bm.dual && pcount == 4) goto error;
-
-    const uint8_t *wt = wunq_data + wunq_off[bm.quant];
-    uint8_t grid[2][80];
-    memset(grid, 0, sizeof grid);
-    if (bm.dual) {
-        for (int i = 0; i < wcount; i++) { grid[0][i] = wt[raw[2 * i]]; grid[1][i] = wt[raw[2 * i + 1]]; }
-    } else {
-        for (int i = 0; i < wcount; i++) grid[0][i] = wt[raw[i]];
-    }
-
-    // Colour endpoint modes.
-    int cem[4];
-    int below = 128 - bm.wbits, high = 0;
-    if (pcount == 1) {
-        cem[0] = (int)(b.lo >> 13 & 0xF);
-    } else {
-        high = 3 * pcount - 4;
-        below -= high;
-        uint32_t enc = (uint32_t)(b.lo >> 23 & 0x3F) | rbits(&b, below, high) << 6;
-        uint32_t base = enc & 3;
-        if (base == 0) {
-            for (int i = 0; i < pcount; i++) cem[i] = (int)(enc >> 2 & 0xF);
-            below += high;
-            high = 0;
-        } else {
-            base--;
-            for (int i = 0; i < pcount; i++) cem[i] = (int)(((enc >> (2 + i) & 1) + base) << 2);
-            for (int i = 0; i < pcount; i++) cem[i] |= (int)(enc >> (2 + pcount + 2 * i) & 3);
-        }
-    }
-    int ccount = 0;
-    for (int i = 0; i < pcount; i++) ccount += ((cem[i] >> 2) + 1) * 2;
-    if (ccount > 18) goto error;
-    int cbits = (pcount == 1 ? 111 : 99) - bm.wbits - high - (bm.dual ? 2 : 0);
-    if (cbits < 0) cbits = 0;
-    int cq = -1;
-    for (int q = 20; q >= 0; q--) {
-        if (ise_bitcount(ccount, q) <= cbits) { cq = q; break; }
-    }
-    if (cq < QUANT_6) goto error;
-    uint8_t cv[18];
-    ise_decode(&b, pcount == 1 ? 17 : 29, ccount, cq, cv);
-    if (cq != QUANT_256) {
-        const uint8_t *ct = cunq_data + cunq_off[cq - QUANT_6];
-        for (int i = 0; i < ccount; i++) cv[i] = ct[cv[i]];
-    }
-    int ccs = bm.dual ? (int)rbits(&b, below - 2, 2) : -1;
-
-    // Endpoints, expanded to 16 bits.
-    int ep[4][2][4];
-    for (int p = 0, k = 0; p < pcount; p++) {
-        int *e0 = ep[p][0], *e1 = ep[p][1];
-        if (!unpack_endpoints(cem[p], cv + k, e0, e1)) {
-            static const int magenta[4] = {0xFF, 0x00, 0xFF, 0xFF};
-            memcpy(e0, magenta, sizeof magenta);
-            memcpy(e1, magenta, sizeof magenta);
-        }
-        k += ((cem[p] >> 2) + 1) * 2;
-        for (int c = 0; c < 4; c++) {
-            e0[c] = srgb ? e0[c] << 8 | 0x80 : e0[c] * 257;
-            e1[c] = srgb ? e1[c] << 8 | 0x80 : e1[c] * 257;
-        }
-    }
-
-    // Weight grid -> texel weights (bilinear infill), per axis.
-    int xi[12], xf[12], yi[12], yf[12];
-    for (uint32_t x = 0; x < bw; x++) {
-        int v = (int)(((1024 + bw / 2) / (bw - 1)) * x * (uint32_t)(bm.wx - 1) + 32) >> 6;
-        xi[x] = v >> 4; xf[x] = v & 0xF;
-    }
-    for (uint32_t y = 0; y < bh; y++) {
-        int v = (int)(((1024 + bh / 2) / (bh - 1)) * y * (uint32_t)(bm.wy - 1) + 32) >> 6;
-        yi[y] = (v >> 4) * bm.wx; yf[y] = v & 0xF;
-    }
-
-    PartSel ps = {0};
-    if (pcount > 1) part_init(&ps, (int)(b.lo >> 13 & 0x3FF), pcount);
-    int small = texels < 32;
-
-    uint8_t *o = out;
-    for (uint32_t y = 0; y < bh; y++) {
-        for (uint32_t x = 0; x < bw; x++, o += 4) {
-            int fs = xf[x], ft = yf[y];
-            int w11 = (fs * ft + 8) >> 4, w10 = fs - w11, w01 = ft - w11, w00 = 16 - fs - ft + w11;
-            int i0 = yi[y] + xi[x];
-            int w[2];
-            for (int pl = 0; pl <= bm.dual; pl++) {
-                const uint8_t *g = grid[pl];
-                w[pl] = (g[i0] * w00 + g[i0 + 1] * w10 + g[i0 + bm.wx] * w01 + g[i0 + bm.wx + 1] * w11 + 8) >> 4;
-            }
-            int p = pcount > 1 ? part_of(&ps, small ? (int)x << 1 : (int)x, small ? (int)y << 1 : (int)y) : 0;
-            const int *e0 = ep[p][0], *e1 = ep[p][1];
-            for (int c = 0; c < 4; c++) {
-                int wc = c == ccs ? w[1] : w[0];
-                o[c] = (uint8_t)((e0[c] * (64 - wc) + e1[c] * wc + 32) >> 14);  // >> 6, then top 8 bits
-            }
-        }
-    }
+    Block r;
+    if (!read_block(b, bw, bh, &r)) { fill(o, magenta); return false; }
+    write_block(&r, bw, bh, srgb, o);
     return true;
-
-error:
-    fill_error(out, texels);
-    return false;
 }
 
-void astc_decode_ldr(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t bw, uint32_t bh,
-                     bool srgb, uint8_t *rgba_out) {
-    if (bw < 4 || bh < 4 || bw > 12 || bh > 12) return;
-    uint32_t bx = (width + bw - 1) / bw, by = (height + bh - 1) / bh;
-    uint8_t tmp[12 * 12 * 4];
-    for (uint32_t j = 0; j < by; j++) {
-        for (uint32_t i = 0; i < bx; i++) {
-            const uint8_t *src = blocks + 16 * ((size_t)j * bx + i);
-            uint32_t x0 = i * bw, y0 = j * bh;
-            uint32_t cw = width - x0 < bw ? width - x0 : bw, ch = height - y0 < bh ? height - y0 : bh;
-            // decode in place when the block's rows are contiguous in the output
-            uint8_t *dst = width == bw && ch == bh ? rgba_out + (size_t)y0 * width * 4 : tmp;
-            astc_decode_block(src, bw, bh, srgb, dst);
-            if (dst == tmp) {
-                for (uint32_t y = 0; y < ch; y++)
-                    memcpy(rgba_out + ((size_t)(y0 + y) * width + x0) * 4, tmp + y * bw * 4, cw * 4);
-            }
+static int is_footprint(uint32_t bw, uint32_t bh) { return bw >= 4 && bh >= 4 && bw <= 12 && bh <= 12; }
+
+bool astc_decode_block(const uint8_t block[16], uint32_t bw, uint32_t bh, bool srgb, uint8_t *rgba_out) {
+    if (!is_footprint(bw, bh)) return false;
+    tables_need();
+    return decode(block, bw, bh, srgb, &(Out){rgba_out, bw * 4, bw, bh});
+}
+
+void astc_decode_ldr(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t bw, uint32_t bh, bool srgb,
+                     uint8_t *rgba_out) {
+    if (!is_footprint(bw, bh)) return;
+    tables_need();
+    size_t row = (size_t)width * 4;
+    for (uint32_t y = 0; y < height; y += bh)
+        for (uint32_t x = 0; x < width; x += bw, blocks += 16) {   // the last ones of a row and column are cut to the picture
+            uint32_t w = width - x < bw ? width - x : bw, h = height - y < bh ? height - y : bh;
+            decode(blocks, bw, bh, srgb, &(Out){rgba_out + y * row + 4 * (size_t)x, row, w, h});
         }
-    }
 }

@@ -91,8 +91,7 @@ def main():
         ('Settings coverage', sys.executable, 'tests/settings_doc_check.py'),
         ('Menu pages', sys.executable, 'tools/menu_map.py', '--check'),
         ('Shader header freshness', py, 'tools/build_shaders.py', '--check'),
-        ('Installer cache keys', py, 'tests/installer_test.py', 'RuntimeAbiTest', 'LiftKeyTest',
-         'PrepareKeysTest', 'PluginsStaleTest', 'CompileKeyTest'),
+        ('Setup cache keys', py, 'tests/setup_core_build_test.py'),
     ]
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     failed = []

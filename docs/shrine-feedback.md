@@ -33,13 +33,14 @@ snapshot, keyed by frame counter, attachment-image signature, source image and s
 image while those values match; a changed frame, attachment set or snapshot generation requires another copy.
 Snapshot-induced rendering restarts do not invalidate it. Cached copies are reserved before allocating copies for
 other attachments of the draw, so a later lookup cannot overwrite an image already selected for sampling.
-The regular and incremental descriptor paths compare the source-to-snapshot-view mapping. Reusing a view, or updating
-its pixels in place, does not invalidate its descriptors. A draw without a snapshot uses the normal texture bindings.
-The per-slot descriptor cache (`slot_desc`) and `bind_fast` compare the mapping as well: a draw without a snapshot must
-not take the snapshot view that a draw before it bound at the same slot. The far terrain is such a draw: it samples the
-linear depth it writes, without discard or blending, and keeps a fragment only while it is not behind that depth. With
-the snapshot view left in its slot it drew over what earlier draws of the pass had put in front of it in most frames
-and not in the others, and distant snow flickered.
+Reusing a view, or updating its pixels in place, does not invalidate its descriptors. A draw without a snapshot uses the
+normal texture bindings.
+A kept fragment texture descriptor (`bind_fast`, `runtime/vk_binds.c`) remembers which snapshots it was made with, and
+is made again for a draw with others: a draw without a snapshot must not take the snapshot view that a draw before it
+bound at the same slot. The far terrain is such a draw: it samples the linear depth it writes, without discard or
+blending, and keeps a fragment only while it is not behind that depth. With the snapshot view left in its slot it drew
+over what earlier draws of the pass had put in front of it in most frames and not in the others, and distant snow
+flickered.
 
 This is an approximation, rather than a version of the attachments' contents. A snapshot contains depth at the
 first eligible draw, not necessarily at the start of a Vulkan render pass. Writes or clears to unchanged attachments

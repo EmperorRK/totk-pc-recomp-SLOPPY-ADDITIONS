@@ -55,7 +55,7 @@ class ThemeTest(unittest.TestCase):
                                             'TabSelectedOverline', 'NavCursor')]
             for got, there in zip(mine, want):
                 self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(theme._rgb(got), theme._rgb(there))), (name, mine, want))
-        cfg = (ROOT / 'runtime/cfg.c').read_text(encoding='utf-8')
+        cfg = (ROOT / 'runtime/cfg_table.c').read_text(encoding='utf-8')
         offered = re.search(r'"MENU_THEME", "default", "([^"]+)"', cfg)[1].split('|')
         self.assertEqual(set(offered), set(theme.THEMES) | {'custom'})
 

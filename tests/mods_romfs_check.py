@@ -1,18 +1,18 @@
-"""The mods folder served as RomFS overlays (runtime/romfs.c, runtime/mods.c): load order, added files, case, Unicode.
+"""Mod folders over the game's RomFS, checked on a built totk.exe.
 
-    .venv\\Scripts\\python tests\\mods_romfs_check.py --exe build\\v121-<tag>\\totk.exe --version v121 [--romfs <dir>]
+    python tests/mods_romfs_check.py --exe <build>/totk.exe --version v121|v143 [--romfs <folder with index.json, romfs.bin>]
 
-Builds a mods folder in a temp directory with files of its own bytes at real RomFS paths (from
-build/extracted/<version>/romfs/index.json unless --romfs says otherwise), runs `totk.exe --probe-fs` on it and reads the `mods:` lines of the log.
---probe-fs compares the bytes it reads through the RomFS with every overlay file, so a wrong winner fails it too.
-A second folder checks the merged resource size table the start writes to the profile (runtime/romfs.c
-restbl_overlay): a grown file's entry, an added file's, a shipped table's and another version's table's. Then the
-table kept across starts (restbl_cache, on by default; runtime/romfs.c restbl_cache_key): served again when nothing
-changed, built again after a changed mod file, an added or removed mod, another order, a new totk.exe, a damaged key
-or table.
-Needs the extracted RomFS of the version.
+Every case fills a temporary mods folder, starts `totk.exe --probe-fs` on it and reads the log. The probe itself compares
+what the game would read with the mod files, so its exit code says whether the right file won; the log says how the
+start counted them. The cases:
+  winners   load order, added files, letter case, a non-Latin folder name, files of other game versions, TKMM's romfslite
+  textures  which mod owns a texture that comes in several files, and the texture heap a pack asks for
+  sizes     the resource size table the start merges from the mods and writes to the profile
+  kept      that table kept for the next start, and every reason to build it again
+Needs the RomFS of the version (its index.json gives real paths; the default is build/extracted/<version>/romfs).
 """
 import argparse
+import itertools
 import json
 import os
 import shutil
@@ -25,285 +25,321 @@ from pathlib import Path
 
 import zstandard
 
-ROOT = Path(__file__).resolve().parents[1]
-UNI = 'Ж мод'
+HERE = Path(__file__).resolve().parent
+TABLES = 'System/Resource/ResourceSizeTable.'
 
 
-def pick_paths(version, romfs):
-    index = json.loads((romfs / 'index.json').read_text(encoding='utf-8'))
-    paths = [f['path'] for f in index['files'] if 1024 <= f['size'] <= 65536]
-    have = set(f['path'] for f in index['files'])
-    p1 = next(p for p in paths if any(c.isalpha() for c in p.rsplit('/', 1)[-1]))
-    p2 = next(p for p in paths if p != p1)
-    i = next(k for k, c in enumerate(p1) if c.isalpha() and k > p1.rfind('/'))
-    p1case = p1[:i] + p1[i].swapcase() + p1[i + 1:]
-    assert p1case not in have
-    return p1, p2, p1case
+class Report:
+    def __init__(self):
+        self.passed = self.failed = 0
+
+    def __call__(self, good, what, log=''):
+        self.passed += bool(good)
+        self.failed += not good
+        if not good:
+            print(f'FAIL {what}')
+            shown = [l for l in log.splitlines() if 'mods: ' in l or 'resource size' in l or 'HeapDef' in l]
+            print('\n'.join('     ' + l[:240] for l in shown[-20:]))
+        return bool(good)
 
 
-def put(root, mod, rel, data, part='romfs', times=64):
-    f = Path(root) / mod / part / rel
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_bytes(data * times)
+class Bench:
+    """One mods folder with a profile of its own, and the program that reads both."""
+
+    def __init__(self, exe, folder):
+        self.exe, self.mods, self.profile = exe, folder / 'mods', folder / 'profile'
+        self.mods.mkdir(parents=True)
+
+    def file(self, mod, path, data, part='romfs'):
+        target = self.mods / mod / part / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return target
+
+    def start(self, order, off=(), keep='0', **more):
+        """(exit code, log). keep: the setting restbl_cache, None for its default; more: environment."""
+        env = {k: v for k, v in os.environ.items() if k != 'TOTK_RESTBL_CACHE'}
+        env.update(TOTK_MODS_DIR=str(self.mods), TOTK_MODS_ORDER='|'.join(order), TOTK_MODS_DISABLED='|'.join(off),
+                   TOTK_BACKGROUND_WINDOW='1', TOTK_ASSUME_FOCUS='1', **more)
+        if keep is not None:
+            env['TOTK_RESTBL_CACHE'] = keep
+        done = subprocess.run([self.exe, '--profile', self.profile, '--probe-fs'], env=env, timeout=600,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return done.returncode, done.stdout.decode('utf-8', 'replace')
 
 
-def run(exe, mods, order, disabled='', cache='0'):
-    """--probe-fs with a profile of its own beside mods (the merged resource size table is written there). cache None
-    leaves TOTK_RESTBL_CACHE unset, so the default applies."""
-    env = dict(os.environ, TOTK_MODS_DIR=str(mods), TOTK_MODS_ORDER=order, TOTK_MODS_DISABLED=disabled,
-               TOTK_BACKGROUND_WINDOW='1', TOTK_ASSUME_FOCUS='1')
-    env.pop('TOTK_RESTBL_CACHE', None)
-    if cache is not None:
-        env['TOTK_RESTBL_CACHE'] = cache
-    profile = Path(mods).parent / 'profile'
-    r = subprocess.run([str(exe), '--profile', str(profile), '--probe-fs'], env=env, capture_output=True, timeout=600)
-    log = (r.stdout + r.stderr).decode('utf-8', 'replace')
-    return r.returncode, log
+class RomFS:
+    def __init__(self, folder):
+        self.folder = folder
+        listing = json.loads((folder / 'index.json').read_text(encoding='utf-8'))
+        self.files = {f['path']: (f['offset'], f['size']) for f in listing['files']}
+
+    def read(self, path, size=None):
+        at, whole = self.files[path]
+        with open(self.folder / 'romfs.bin', 'rb') as image:
+            image.seek(at)
+            return image.read(whole if size is None else size)
 
 
-# ---- the resource size table (RESTBL: "RESTBL", u32 version, u32 name length, u32 hashed count, u32 named count,
-# {u32 crc32, u32 size} sorted, then {char[name length], u32 size})
-def restbl_read(data):
-    raw = zstandard.ZstdDecompressor().decompress(data)
-    assert raw[:6] == b'RESTBL'
-    _, name_len, hashed, named = struct.unpack_from('<4I', raw, 6)
-    out = dict(struct.unpack_from('<II', raw, 22 + i * 8) for i in range(hashed))
-    hashes = [struct.unpack_from('<I', raw, 22 + i * 8)[0] for i in range(hashed)]
-    assert hashes == sorted(hashes), 'hashed entries out of order'
-    at = 22 + hashed * 8
-    for _ in range(named):
-        out[raw[at:at + name_len].split(b'\0')[0].decode()] = struct.unpack_from('<I', raw, at + name_len)[0]
-        at += name_len + 4
-    return out, raw
+def served(mod, replaced=0, added=0, lost=0, foreign=0):
+    return (f'mods: {mod}: {replaced + added} files served ({replaced} replaced, {added} added), '
+            f'0 merged with other archives, {lost} overridden, {foreign} for another game version')
 
 
-def restbl_pack(entries, raw):
-    """raw (a table) with the sizes of its hashed entries set from entries (crc32 -> size, existing hashes only)."""
-    out = bytearray(raw)
-    hashed = struct.unpack_from('<I', raw, 14)[0]
-    for i in range(hashed):
-        h = struct.unpack_from('<I', raw, 22 + i * 8)[0]
-        if h in entries:
-            struct.pack_into('<I', out, 26 + i * 8, entries[h])
-    return zstandard.ZstdCompressor(write_content_size=True).compress(bytes(out))
+def has(log, line):
+    """The log holds the line and it ends there, so that a longer one does not pass for it."""
+    return any(l.endswith(line) for l in log.splitlines())
 
 
-def key(path):
-    return zlib.crc32((path[:-3] if path.endswith(('.zs', '.mc')) else path).encode())
+# ---- winners
+
+def other_case(path, taken):
+    """The path with one letter of its file name in the other case."""
+    start = path.rfind('/') + 1
+    for i in range(start, len(path)):
+        twin = path[:i] + path[i].swapcase() + path[i + 1:]
+        if twin != path and twin not in taken:
+            return twin
+    return None
 
 
-def restbl_case(exe, version, romfs, check, tmp):
-    index = json.loads((romfs / 'index.json').read_text())
-    files = {f['path']: f for f in index['files']}
-    table_path = next(p for p in files if p.startswith('System/Resource/ResourceSizeTable.') and
-                      p.endswith('.rsizetable.zs'))
-    with (romfs / 'romfs.bin').open('rb') as image:
-        def read(path, n=None):
-            image.seek(files[path]['offset'])
-            return image.read(n or files[path]['size'])
-        game, game_raw = restbl_read(read(table_path))
-        packs = [p for p in files if p.startswith('Pack/Actor/') and p.endswith('.pack.zs') and key(p) in game]
-        grown, shipped_key, old_key, old_other = packs[0], packs[1], packs[2], packs[3]
-        was = zstandard.get_frame_parameters(read(grown, 18)).content_size
-    zs = zstandard.ZstdCompressor(write_content_size=True)
-    mods = Path(tmp) / 'restbl' / 'mods'
-    put(mods, 'Grow', grown, zs.compress(bytes(was + 100000)), times=1)
-    put(mods, 'Grow', 'Pack/Actor/ModTest_Added.pack.zs', zs.compress(bytes(50000)), times=1)
-    put(mods, 'Ships', table_path, restbl_pack({key(shipped_key): game[key(shipped_key)] + 12345}, game_raw), times=1)
-    put(mods, 'Old', old_key, b'old', times=1)   # smaller than the original: only its table raises it
-    put(mods, 'Old', table_path.replace('.Product.', '.Product.999', 1) if '.Product.' in table_path else
-        'System/Resource/ResourceSizeTable.Product.999.Nin_NX_NVN.rsizetable.zs',
-        restbl_pack({key(old_key): game[key(old_key)] + 7777, key(old_other): game[key(old_other)] + 5555},
-                    game_raw), times=1)
-    code, log = run(exe, mods, 'Grow|Ships|Old')
-    check(code == 0, 'probe-fs passes with the resource size table mods', log)
-    merged_file = mods.parent / 'profile' / 'mods' / table_path.rsplit('/', 1)[1]
-    check(merged_file.is_file(), f'the merged table is written to the profile ({merged_file.name})', log)
-    if not merged_file.is_file():
-        return
-    merged, _ = restbl_read(merged_file.read_bytes())
-    g = game[key(grown)]
-    check(merged[key(grown)] >= g + 100000, f'a file grown by 100000 bytes: entry {g} -> {merged[key(grown)]}')
-    added = merged.get(key('Pack/Actor/ModTest_Added.pack.zs'), 0)
-    check(added >= 50000 + 256, f'an added 50000-byte pack gets an entry ({added})')
-    check(merged[key(shipped_key)] == game[key(shipped_key)] + 12345, 'a shipped table\'s larger entry is merged')
-    check(merged[key(old_key)] == game[key(old_key)] + 7777, 'another version\'s table raises its own mod\'s file')
-    check(merged[key(old_other)] == game[key(old_other)], 'another version\'s table leaves other files alone')
-    lower = [h for h, s in game.items() if merged.get(h, 0) < s]
-    check(not lower, f'no entry of the game\'s table is lowered ({len(lower)})')
-    restbl_cache_case(exe, mods, merged_file, grown, check)
+def winners(exe, version, romfs, folder, check):
+    small = (p for p, (_, size) in romfs.files.items() if 1024 <= size <= 65536 and other_case(p, romfs.files))
+    first, second = itertools.islice(small, 2)
+    flipped = other_case(first, romfs.files)
+    b, far = Bench(exe, folder), 'Ж мод'
+    contents = [('Top', first), ('Top', 'New/added.bin'),
+                ('Low', first), ('Low', second), ('Low', 'New/added.bin'),
+                ('Low', TABLES + 'Product.999.rsizetable.zs'),        # no game has version 999: counted, never served
+                ('Case', flipped), ('Case', 'Sound/Resource/Named.Product.999.bars'),   # served, under this very name
+                (far, second)]
+    for n, (mod, path) in enumerate(contents):
+        b.file(mod, path, b'%s file %d;' % (mod.encode(), n) * (40 + n))
+    b.file('Lite', 'Lite/added.bin', b'lite' * 90, part='romfslite')
+    order = ['Top', 'Low', far, 'Case']
+
+    code, log = b.start(order)
+    check(code == 0, 'winners: the probe reads every winner\'s bytes', log)
+    for line in (served('Top', replaced=1, added=1), served('Low', replaced=1, lost=2, foreign=1),
+                 served('Case', added=1, lost=1, foreign=1), served(far, lost=1), served('Lite', added=1),
+                 'mods: Top: overrides Low at 2 files', 'mods: Low: 2 files overridden by Top',
+                 'mods: Top: overrides Case at 1 files', f'mods: {far}: 1 files overridden by Low'):
+        check(has(log, line), f'winners: {line}', log)
+    check(flipped not in log, 'winners: a path in another case is the game\'s own path', log)
+
+    code, log = b.start(order, off=['Top'])
+    check(code == 0, 'winners: the probe passes with the first mod off', log)
+    check(has(log, served('Low', replaced=2, added=1, foreign=1)), 'winners: the next mod takes over', log)
+    about = [l for l in log.splitlines() if 'mods: Top: ' in l and 'mods: Top: off' not in l]
+    check(not about, 'winners: a mod that is off serves nothing', log)
 
 
-HIT = 'the mods\' files are the ones of the last start'
-BUILT = 'RomFS: resource size table: built again: '
+# ---- textures
+
+def heap_def(kib):
+    """A BYML file with one number in it: {Heaps: {TextureHeap: {Size: kib}}}."""
+    names = [b'Heaps', b'Size', b'TextureHeap']
+    text, offsets, at = b'', [], 4 + 4 * (len(names) + 1)
+    for name in names:
+        offsets.append(at + len(text))
+        text += name + b'\0'
+    offsets.append(at + len(text))
+    strings = struct.pack(f'<I{len(offsets)}I', 0xc2 | len(names) << 8, *offsets) + text
+    strings += b'\0' * (-len(strings) % 4)
+    root = 16 + len(strings)
+
+    def one_entry(name, kind, value):
+        return struct.pack('<III', 0xc1 | 1 << 8, names.index(name) | kind << 24, value)
+    body = (one_entry(b'Heaps', 0xc1, root + 12) + one_entry(b'TextureHeap', 0xc1, root + 24) +
+            one_entry(b'Size', 0xd1, kib))
+    return zstandard.compress(struct.pack('<2sHIII', b'YB', 2, 16, 0, root) + strings + body)
 
 
-def restbl_cache_case(exe, mods, table, grown, check):
-    """restbl_cache = 1 across starts on the mods restbl_case made (order Grow|Ships|Old)."""
-    keyf = table.with_name(table.name + '.key')
-    order = 'Grow|Ships|Old'
-
-    def start(what, hit, why=None, order=order):
-        code, log = run(exe, mods, order, cache='1')
-        ok = code == 0 and (HIT in log) == hit and (why is None or BUILT + why in log)
-        check(ok, f'restbl_cache: {what}: ' + ('served from the last start' if hit else f'built again ({why})'), log)
-
-    start('first start', False, 'no usable key')
-    check(keyf.is_file() and keyf.stat().st_size == 80, 'restbl_cache: the key file is written beside the table')
-    good = table.read_bytes()
-    start('same mods', True)
-    check(table.read_bytes() == good, 'restbl_cache: the served table is the built one')
-
-    changed = 'the mods, the game files or the build changed'
-    f = mods / 'Grow' / 'romfs' / grown
-    data = f.read_bytes()
-    f.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))   # same size, new bytes and write time
-    start('a mod file rewritten', False, changed)
-    start('the rewritten file again', True)
-    f.write_bytes(data)
-    start('the file restored', False, changed)
-
-    put(mods, 'Extra', 'Pack/Actor/ModTest_Extra.pack.zs',
-        zstandard.ZstdCompressor(write_content_size=True).compress(bytes(40000)), times=1)
-    start('a mod added', False, changed, order=order + '|Extra')
-    shutil.rmtree(mods / 'Extra')
-    start('the mod removed', False, changed)
-    start('another order', False, changed, order='Ships|Grow|Old')
-    start('the first order again', False, changed)
-    check(table.read_bytes() == good, 'restbl_cache: the table built again equals the first one')
-
-    st = os.stat(exe)
-    try:
-        os.utime(exe, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))   # what a new build changes
-        start('a new totk.exe', False, changed)
-    finally:
-        os.utime(exe, ns=(st.st_atime_ns, st.st_mtime_ns))
-    start('the old totk.exe again', False, changed)
-
-    keyf.write_bytes(keyf.read_bytes()[:40])
-    start('a torn key file', False, 'no usable key')
-    keyf.write_bytes(os.urandom(80))
-    start('a key file of random bytes', False, 'no usable key')
-    start('after the damaged key', True)
-    t = bytearray(table.read_bytes())
-    t[len(t) // 2] ^= 0xff
-    table.write_bytes(bytes(t))
-    start('a damaged table', False, 'the kept table is missing or damaged')
-    check(table.read_bytes() == good, 'restbl_cache: the damaged table is replaced by the built one')
-    table.unlink()
-    start('a missing table', False, 'the kept table is missing or damaged')
-
-    key_before = keyf.read_bytes()
-    code, log = run(exe, mods, order)
-    check(code == 0 and HIT not in log and BUILT not in log and keyf.read_bytes() == key_before,
-          'restbl_cache = 0: the table is built, the key is neither read nor written', log)
-    code, log = run(exe, mods, order, cache=None)
-    check(code == 0 and HIT in log, 'restbl_cache unset (the default, 1): served from the last start', log)
-
-
-def texture_heap_table(kib):
-    """Minimal little-endian BYML containing Heaps.TextureHeap.Size, independent of any game dump."""
-    keys = b'Heaps\0Size\0TextureHeap\0'
-    table = struct.pack('<5I', 0x3c2, 20, 26, 31, 20 + len(keys)) + keys
-    table += bytes(-len(table) % 4)
-    root = 16 + len(table)
-    raw = struct.pack('<2sHIII', b'YB', 2, 16, 0, root) + table
-    for field, value in [(0xc1000000, root + 12), (0xc1000002, root + 24), (0xd1000001, kib)]:
-        raw += struct.pack('<3I', 0x1c1, field, value)
-    return zstandard.ZstdCompressor().compress(raw)
-
-
-def texture_pack_case(exe, version, check, tmp):
-    mods = Path(tmp) / 'textures' / 'mods'
+def textures(exe, version, romfs, folder, check):
+    b = Bench(exe, folder)
     heap = 'System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs'
+    # A folder with a heap definition is a texture pack. A texture is one .txtg file or several numbered ones, and all of
+    # it has to come from one mod.
+    for mod, names, part in (('High', ('Armor', 'Boots.0'), 'RomFS'), ('Low', ('Boots', 'Armor.3'), 'RomFS'),
+                             ('Outfit', ('Armor.0',), 'romfs'), ('Second', ('Armor.1',), 'romfs'),
+                             ('.texpack-import-123', ('Boots.2',), 'RomFS')):
+        for name in names:
+            b.file(mod, f'TexToGo/Probe.{name}.txtg', f'{mod} {name} '.encode() * 50, part)
+        if part == 'RomFS' and mod[0] != '.':
+            b.file(mod, heap, heap_def(600000), part)
+    order = ['High', 'Low', 'Outfit', 'Second']
+
+    code, log = b.start(order)
+    check(code == 0, 'textures: the probe passes', log)
     for pack in ('High', 'Low'):
-        put(mods, pack, heap, texture_heap_table(600000), part='RomFS', times=1)
-    put(mods, 'High', 'TexToGo/Probe.Armor.txtg', b'base', part='RomFS')
-    put(mods, 'High', 'TexToGo/Probe.Boots.0.txtg', b'upper', part='RomFS')
-    put(mods, 'Low', 'TexToGo/Probe.Boots.txtg', b'lower', part='RomFS')
-    put(mods, 'Low', 'TexToGo/Probe.Armor.3.txtg', b'lower', part='RomFS')
-    put(mods, 'Outfit', 'TexToGo/Probe.Armor.0.txtg', b'outfit')
-    put(mods, 'Second', 'TexToGo/Probe.Armor.1.txtg', b'other')
-    put(mods, '.texpack-import-123', 'TexToGo/Probe.Boots.2.txtg', b'incomplete')
-    order = 'High|Low|Outfit|Second'
-    code, log = run(exe, mods, order)
-    check(code == 0 and 'mods: Outfit: overrides High at 1 files' in log and
-          'mods: Outfit: overrides Low at 1 files' in log,
-          'the highest ordinary mod owns the whole texture even below the packs', log)
-    check('mods: High: overrides Low at 2 files' in log and '.texpack-import-123' not in log,
-          'the higher pack owns the split boots and heap table, interrupted imports stay hidden', log)
-    code, log = run(exe, mods, order, disabled='High|Outfit')
-    check(code == 0 and 'mods: Second: overrides Low at 1 files' in log and
-          'mods: Low: 2 files served' in log, 'disabling winners restores the next texture owners', log)
-    if version == 'v121':
-        # The largest input request would put the end of the texture pool past a 32-bit byte offset.
-        put(mods, 'Low', heap, texture_heap_table(506880 + 4096 * 1024), part='RomFS', times=1)
-        code, log = run(exe, mods, order, disabled='High')
-        check(code == 0 and ('limited from 4194304 to 3145728 KiB' in log or
-                             'limited from 4194304 to 3670016 KiB' in log),
-              'a pack cannot grow the pool past the texture loader offset range', log)
-    code, log = run(exe, mods, order, disabled='High|Low')
-    check(code == 0 and 'ships a HeapDef' not in log and 'texture files left' not in log and
-          'mods: Outfit: 1 files served' in log, 'disabled packs leave other mods and heap sizing alone', log)
+        check(has(log, f'mods: Outfit: overrides {pack} at 1 files'),
+              f'textures: an ordinary mod has the texture before the pack {pack}', log)
+    check(has(log, 'mods: High: overrides Low at 2 files'), 'textures: the higher pack has the boots and the heap', log)
+    check('.texpack-import-123' not in log, 'textures: an import that was cut short stays out', log)
+
+    code, log = b.start(order, off=['High', 'Outfit'])
+    check(code == 0 and has(log, 'mods: Second: overrides Low at 1 files') and has(log, served('Low', added=1, replaced=1, lost=1)),
+          'textures: with the owners off the next ones serve', log)
+
+    code, log = b.start(order, off=['High', 'Low'])
+    check(code == 0 and has(log, served('Outfit', added=1)), 'textures: without packs the mods still serve', log)
+    check('ships a HeapDef' not in log and 'texture files left' not in log,
+          'textures: without packs nothing is said about them', log)
+
+    if version == 'v121':   # without its patch the texture loader counts the pool in 32 bits
+        b.file('Low', heap, heap_def(506880 + (4 << 20)), 'RomFS')
+        code, log = b.start(order, off=['High'], TOTK_POOL64_PATCH='0')
+        limits = [f'limited from {4 << 20} to {mib << 10} KiB' for mib in (3072, 3584)]
+        check(code == 0 and any(l in log for l in limits), 'textures: a pack cannot ask for more than the loader reaches', log)
+
+
+# ---- sizes: "RESTBL", u32 version, name length, count by hash, count by name; {crc32, size} in order; {name, size}
+
+class SizeTable:
+    HEAD = 22
+
+    def __init__(self, packed):
+        self.raw = raw = zstandard.decompress(packed)
+        magic, _, name_len, n, named = struct.unpack_from('<6s4I', raw)
+        if magic != b'RESTBL':
+            raise ValueError('not a resource size table')
+        pairs = list(struct.iter_unpack('<II', raw[self.HEAD:self.HEAD + 8 * n]))
+        self.sorted = all(a[0] < b[0] for a, b in zip(pairs, pairs[1:]))
+        self.sizes = dict(pairs)
+        rows = struct.iter_unpack(f'<{name_len}sI', raw[self.HEAD + 8 * n:self.HEAD + 8 * n + named * (name_len + 4)])
+        self.named = {name.rstrip(b'\0'): size for name, size in rows}
+
+    def raised(self, more):
+        """This table, packed, with the sizes of some hashes raised."""
+        raw = bytearray(self.raw)
+        for i, h in enumerate(self.sizes):
+            if h in more:
+                struct.pack_into('<I', raw, self.HEAD + 8 * i + 4, self.sizes[h] + more[h])
+        return zstandard.compress(bytes(raw))
+
+
+def hash_of(path):
+    return zlib.crc32(path.removesuffix('.zs').removesuffix('.mc').encode())
+
+
+def sizes(exe, version, romfs, folder, check):
+    table = next(p for p in romfs.files if p.startswith(TABLES) and p.endswith('.rsizetable.zs'))
+    game = SizeTable(romfs.read(table))
+    actors = [p for p in romfs.files if p.startswith('Pack/Actor/') and p.endswith('.pack.zs') and hash_of(p) in game.sizes]
+    grown, listed, foreign, unshipped = actors[:4]
+    was = zstandard.get_frame_parameters(romfs.read(grown, 18)).content_size
+
+    b, order = Bench(exe, folder), ['Grow', 'Ships', 'Old']
+    b.file('Grow', grown, zstandard.compress(bytes(was + 100000)))
+    b.file('Grow', 'Pack/Actor/ModTest_Added.pack.zs', zstandard.compress(bytes(50000)))
+    b.file('Ships', table, game.raised({hash_of(listed): 12345}))
+    # Made for another game version: only what it says about the files of its own mod counts. The file is smaller than the
+    # game's, so nothing but that table raises it.
+    b.file('Old', foreign, b'old')
+    b.file('Old', TABLES + 'Product.999.Nin_NX_NVN.rsizetable.zs',
+           game.raised({hash_of(foreign): 7777, hash_of(unshipped): 5555}))
+    code, log = b.start(order)
+    check(code == 0, 'sizes: the probe passes', log)
+    written = b.profile / 'mods' / table.rsplit('/', 1)[1]
+    if not check(written.is_file(), f'sizes: {written.name} is in the profile', log):
+        return
+    new = SizeTable(written.read_bytes())
+    more = lambda path: new.sizes[hash_of(path)] - game.sizes[hash_of(path)]
+    check(new.sorted, 'sizes: the entries are in the order of their hashes')
+    check(new.named == game.named, 'sizes: the entries by name are the game\'s')
+    check(more(grown) >= 100000, f'sizes: a pack grown by 100000 bytes gets {more(grown)} more')
+    added = new.sizes.get(hash_of('Pack/Actor/ModTest_Added.pack.zs'), 0)
+    check(added >= 50256, f'sizes: an added pack of 50000 bytes gets {added}')
+    check(more(listed) == 12345, 'sizes: a mod\'s own table raises an entry')
+    check(more(foreign) == 7777, 'sizes: a table of another version raises a file of its mod')
+    check(more(unshipped) == 0, 'sizes: and no other file')
+    lowered = [h for h, size in game.sizes.items() if new.sizes.get(h, 0) < size]
+    check(not lowered, f'sizes: {len(lowered)} entries are below the game\'s')
+    kept(b, order, written, grown, check)
+
+
+def kept(b, order, table, grown, check):
+    """The table kept for the next start: each step changes one thing and says what the start must do with it."""
+    key, exe = table.with_name(table.name + '.key'), Path(b.exe)
+    pack = b.mods / 'Grow' / 'romfs' / grown
+    original, stamp = pack.read_bytes(), exe.stat()
+    extra = b.mods / 'Extra'
+    NO_KEY, CHANGED, NO_TABLE = ('no usable key', 'the mods, the game files or the build changed',
+                                 'the kept table is missing or damaged')
+    REUSED = 'the mods\' files are the ones of the last start'
+    REBUILT = 'RomFS: resource size table: built again: '
+
+    def damage():
+        data = bytearray(table.read_bytes())
+        data[len(data) // 2] ^= 255
+        table.write_bytes(data)
+
+    def exe_time(later):
+        os.utime(exe, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + later * 10**9))
+
+    nothing = lambda: None
+    swapped = [order[1], order[0], *order[2:]]
+    steps = [   # what happens, how, the order from then on, why the table is built again (None: it is reused)
+        ('the first start', nothing, order, NO_KEY),
+        ('nothing changed', nothing, order, None),
+        ('a mod file with other bytes', lambda: pack.write_bytes(original[:-1] + bytes([original[-1] ^ 1])), order, CHANGED),
+        ('the same file again', nothing, order, None),
+        ('its old bytes', lambda: pack.write_bytes(original), order, CHANGED),
+        ('one more mod', lambda: b.file('Extra', 'Pack/Actor/ModTest_Extra.pack.zs', zstandard.compress(bytes(40000))),
+         [*order, 'Extra'], CHANGED),
+        ('that mod gone', lambda: shutil.rmtree(extra), order, CHANGED),
+        ('another order', nothing, swapped, CHANGED),
+        ('the old order', nothing, order, CHANGED),
+        ('a newer totk.exe', lambda: exe_time(2), order, CHANGED),
+        ('the old totk.exe', lambda: exe_time(0), order, CHANGED),
+        ('half a key file', lambda: key.write_bytes(key.read_bytes()[:40]), order, NO_KEY),
+        ('a key file of noise', lambda: key.write_bytes(os.urandom(80)), order, NO_KEY),
+        ('the key written again', nothing, order, None),
+        ('a damaged table', damage, order, NO_TABLE),
+        ('no table', table.unlink, order, NO_TABLE),
+    ]
+    first = None
+    try:
+        for what, change, now, why in steps:
+            change()
+            code, log = b.start(now, keep='1')
+            told = REUSED in log if why is None else REUSED not in log and REBUILT + why in log
+            check(code == 0 and told, f'kept: {what}: ' + ('used again' if why is None else f'built again, {why}'), log)
+            first = first or table.read_bytes()
+            if now == order and pack.read_bytes() == original:
+                check(table.read_bytes() == first, f'kept: {what}: the table is the first one')
+            check(key.is_file() and key.stat().st_size == 80, f'kept: {what}: the key file is whole')
+    finally:
+        exe_time(0)
+
+    before = key.read_bytes(), key.stat().st_mtime_ns
+    code, log = b.start(order, keep='0')
+    check(code == 0 and REUSED not in log and REBUILT not in log, 'kept: restbl_cache = 0 always builds', log)
+    check((key.read_bytes(), key.stat().st_mtime_ns) == before, 'kept: restbl_cache = 0 leaves the key file alone')
+    code, log = b.start(order, keep=None)
+    check(code == 0 and REUSED in log, 'kept: the setting is on by default', log)
 
 
 def main():
+    sys.stdout.reconfigure(errors='replace')
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--exe', type=Path, required=True)
     ap.add_argument('--version', choices=('v121', 'v143'), required=True)
-    ap.add_argument('--romfs', type=Path,
-                    default=ROOT / 'build/extracted' / 'v143' / 'romfs',
-                    help='the extracted romfs (its index.json names the real file paths)')
-    args = ap.parse_args()
-    p1, p2, p1case = pick_paths(args.version, args.romfs)
-    fails = 0
+    ap.add_argument('--romfs', type=Path, help='folder with index.json and romfs.bin of that version')
+    ap.add_argument('--case', action='append', choices=[c.__name__ for c in CASES], help='run only this case')
+    a = ap.parse_args()
+    romfs = RomFS(a.romfs or HERE.parent / 'build' / 'extracted' / a.version / 'romfs')
+    check = Report()
+    for case in CASES:
+        if a.case and case.__name__ not in a.case:
+            continue
+        with tempfile.TemporaryDirectory(prefix='totk-mods-') as folder:
+            case(a.exe.resolve(), a.version, romfs, Path(folder), check)
+    print(f'mods_romfs_check: {check.passed} passed, {check.failed} failed')
+    return 1 if check.failed else 0
 
-    def check(ok, what, log=None):
-        nonlocal fails
-        print(('PASS ' if ok else 'FAIL ') + what)
-        if not ok:
-            fails += 1
-            if log:
-                print('\n'.join(l for l in log.splitlines() if 'mods' in l or 'overlay' in l.lower())[-3000:])
 
-    with tempfile.TemporaryDirectory() as tmp:
-        mods = Path(tmp) / 'mods'
-        put(mods, 'Top', p1, b'mod-A')
-        put(mods, 'Low', p1, b'mod-B')
-        put(mods, 'Low', p2, b'mod-C')
-        put(mods, 'Top', 'New/added.bin', b'mod-D')
-        put(mods, 'Low', 'New/added.bin', b'mod-E')
-        put(mods, 'Case', p1case, b'mod-F')
-        put(mods, UNI, p2, b'mod-G')
-        # a file of another game version's (no RomFS has a Product.999 table): counted, never served
-        put(mods, 'Low', 'System/Resource/ResourceSizeTable.Product.999.rsizetable.zs', b'mod-H')
-        # any other file named for another version: counted, and served under its name as an added file
-        put(mods, 'Case', 'Sound/Resource/Named.Product.999.bars', b'mod-J')
-        put(mods, 'Lite', 'Lite/added.bin', b'mod-I', part='romfslite')   # TKMM's romfslite folder
-
-        code, log = run(args.exe, mods, f'Top|Low|{UNI}|Case')
-        check(code == 0, 'probe-fs passes with five mods (served bytes equal the winners\' files)', log)
-        for line in ('mods: Top: 2 files served (1 replaced, 1 added), 0 merged with other archives, 0 overridden',
-                     'mods: Low: 1 files served (1 replaced, 0 added), 0 merged with other archives, 2 overridden, 1 for another game version',
-                     'mods: Case: 1 files served (0 replaced, 1 added), 0 merged with other archives, 1 overridden, 1 for another game version',
-                     f'mods: {UNI}: 0 files served (0 replaced, 0 added), 0 merged with other archives, 1 overridden',
-                     'mods: Lite: 1 files served (0 replaced, 1 added), 0 merged with other archives, 0 overridden',
-                     # the conflict table (runtime/mods.c mods_conflicts_log), each way
-                     'mods: Top: overrides Low at 2 files', 'mods: Low: 2 files overridden by Top',
-                     'mods: Top: overrides Case at 1 files', f'mods: {UNI}: 1 files overridden by Low'):
-            check(line in log, line, log)
-        check(p1case not in log, 'the case-flipped path is served as the RomFS path, not added', log)
-
-        code, log = run(args.exe, mods, f'Top|Low|{UNI}|Case', disabled='Top')
-        check(code == 0, 'probe-fs passes with Top switched off', log)
-        check('mods: Low: 3 files served (2 replaced, 1 added), 0 merged with other archives, 0 overridden' in log, 'Low serves P1 and the added file', log)
-        check('mods: Top: ' not in log.replace('mods: Top: off', ''), 'a switched-off mod serves nothing', log)
-
-        texture_pack_case(args.exe, args.version, check, tmp)
-        restbl_case(args.exe, args.version, args.romfs, check, tmp)
-    print('mods_romfs_check:', 'FAIL' if fails else 'ok')
-    return 1 if fails else 0
-
+CASES = (winners, textures, sizes)
 
 if __name__ == '__main__':
     sys.exit(main())

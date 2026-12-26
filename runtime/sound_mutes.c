@@ -24,8 +24,8 @@
 // A door's own sound and Link putting an item away are other entries and stay.
 //
 // The game unpacks that table with zstd's streaming decoder, which the port does not intercept, so the mutes are
-// written into the file: at start romfs.c (slink_overlay) passes the game's file to sound_mutes_build, which unpacks
-// it with the pack dictionary, patches one 32-bit field per muted call and packs it again, and romfs.c serves the
+// written into the file: at start rom_made.c) passes the game's file to sound_mutes_build, which unpacks
+// it with the pack dictionary, patches one 32-bit field per muted call and packs it again, and rom_made.c serves the
 // result in its place. The field:
 //   - a call inside a switch: its condition (an offset into the condition table) points at a condition that never
 //     holds, an integer "equals" whose value no command or flag takes, so the switch skips it;

@@ -407,7 +407,7 @@ static void put_str(void *out, const char *text, size_t n) { s_put(out, text, n)
 static void redact(Str *out, const char *text, size_t n) { redact_text(put_str, out, text, n); }
 
 // The log: whole up to LOG_WHOLE bytes, else its first LOG_HEAD (the start: GPU, mods, settings) and last LOG_TAIL bytes,
-// cut at line ends. The log is open for writing all the while (main.c log_open), so it is read through a shared handle.
+// cut at line ends. The log is open for writing all the while (logfile.c log_file_open), so it is read through a shared handle.
 static void read_log(Str *out) {
     enum { LOG_WHOLE = 3 << 20, LOG_HEAD = 256 << 10, LOG_TAIL = (3 << 20) - (256 << 10) };
     const char *path = rt_log_path();

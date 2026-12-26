@@ -20,7 +20,6 @@ Versions are the ones the build was verified with; newer patch releases are fine
 | .NET SDK | 10.0 | winget `Microsoft.DotNet.SDK.10` | the shader translator (`totk_xlate.exe`) |
 | Vulkan SDK | 1.4.363 | winget `KhronosGroup.VulkanSDK` | validation layers, `vulkaninfo` |
 | uv | 0.13 | standalone installer from astral.sh | the two Python environments |
-| hactool | 1.4.0 @ `1d64a83` | `.venv\Scripts\python tools\build_hactool.py`, see below | NCA and update extraction |
 
 MSYS2 packages, after `pacman -Syuu` (run it twice; the first pass updates the core and exits):
 
@@ -37,20 +36,6 @@ PATH:
   the publish fails at the link step (MSB3073).
 - Another `cmake` or `ninja` earlier on PATH (a 32-bit winlibs MinGW, for example) is picked up by accident. The build
   scripts call Ninja from `C:\msys64\ucrt64\bin` themselves; from a shell, put `C:\msys64\ucrt64\bin` first.
-
-### hactool
-
-`tools/build_hactool.py` fetches SciresM/hactool at `1d64a83` into `toolchain\src\hactool`, applies the three patches in
-`tools/hactool/` and builds a static `toolchain\hactool\hactool.exe` with MSYS2 UCRT64 gcc (a few seconds):
-
-- `portable.patch`: the parts of MacNativeGames' `build_hactool()` that run on Windows, the `MNG_TITLE_KEYS` variable and
-  the two BKTR fixes in `nca.c` for the subsection table padding and the subsection layout of newer cumulative updates;
-- `unicode.patch`: a manifest with `<activeCodePage>UTF-8</activeCodePage>`, so paths under a non-ASCII user profile
-  reach it intact;
-- `mbedtls-asm-clobbers.patch`: the `memory` and `cc` clobbers the bundled mbedtls 2.6.1's x86-64 multiply asm lacks.
-  Without them a clang build (the Linux release) fails every RSA signature check and the update merge stops.
-
-hactool reads `-k <prod.keys>`; MSYS2 shells set `HOME`, which hides its default key location, so pass `-k` there.
 
 ## Build
 
@@ -99,14 +84,13 @@ omfs`): no build step reads it, and
    .venv\Scripts\python tools\build_game.py --version <ver>
    ```
 
-   Two bit-identical speedups are on by default: `gen.py` binds each PLT stub of a game module to
+   Two speedups are on by default: `gen.py` binds each PLT stub of a game module to
    the function its symbol resolves to, so a call through the PLT skips `rt_dispatch` while the GOT holds that
-   function (`runtime/pltdirect.h`; at boot `rt_plt_check` logs a `plt-direct:` line per module), and `build_game.py`
-   compiles the generated code with `RT_FPFORM`, cheaper exact forms of the FP result check and FPCR tests
-   (`runtime/simd_fp.h`). `build_game.py` also compiles with `RT_FPNATIVE` by default, skipping the FP result check for
-   IEEE add, sub, mul, nmul, div, abd, sqrt and madd (relying on host IEEE NaN bit patterns and round-to-nearest
-   `FPCR.RMode`, while keeping `FMINMAX`, `MULX`, `RECPS` and `RSQRTS` exact). `gen.py --no-plt-direct`,
-   `build_game.py --no-fpform` and `build_game.py --no-fpnative` turn them off for A/B builds.
+   function (`runtime/pltdirect.h`; at boot `rt_plt_check` logs a `plt-direct:` line per module), with the same
+   results, and `build_game.py` compiles with `RT_FPNATIVE`, which skips the check of FP results
+   (`runtime/simd_fp.h`) for add, sub, mul, nmul, div, abd, sqrt and madd: the host's answers are Arm's there but for the
+   bits of NaNs and results at the edge of the tiny ones, under the rounding mode the game uses. `gen.py --no-plt-direct`
+   and `build_game.py --no-fpnative` turn them off for A/B builds.
    `build_game.py --lifted-abi 0` compiles the same generated C with the calls between lifted functions as they were
    before `RT_LIFTED_ABI` (`runtime/cpu.h`), `1` with the new pointer but the platform's calling convention.
 
@@ -129,13 +113,12 @@ omfs`): no build step reads it, and
    ```
 
    A build into another `--out` (a task build, or a private lift of a patch change with `--gen generated\<ver>-<tag>`)
-   hardlinks the objects of the main build `build\<ver>` and compiles only `runtime/` and the generated files whose
-   compile differs. An object is reused when the main `build.ninja` has the same compiler, flags and rule, the main
-   build is up to date, and every file its compile read according to the main Ninja deps log (the `.c`, the `runtime/`
-   and generated headers, the system headers) has the same bytes in this build's trees and has not changed since the
-   object was written, and neither has the compiler. A lift that changes one patch site then compiles one or two chunks
-   instead of all of them. The build prints `reused N of M generated objects`; `--verbose` lists the others with the
-   reason, and `--full-build` compiles everything.
+   hardlinks the objects of the main build `build\<ver>` and compiles only `runtime/` and the generated files that differ.
+   The main build keeps a recipe of each object in `obj/recipes.json`: the compiler, the flags, and the contents of every
+   file the compile read, by their place in `runtime/` and the generated C. An object is taken when this build's recipe is
+   the same (`tools/build_objects.py`). A lift that changes one patch site then compiles one or two files instead of all of
+   them. The build prints `reused N of M generated objects`; `--verbose` lists the others with the reason, and
+   `--full-build` compiles everything.
    `--patches` builds in the frame-rate, resolution and other patch sets, switchable at run time. The link copies
    `SDL3.dll`, `libiconv-2.dll` and `libopus-0.dll` next to the exe.
    For Xbox and PlayStation button prompts, run `make_romfs_patches.py` twice more for each, with `--prompts xbox`,
@@ -157,7 +140,7 @@ omfs`): no build step reads it, and
    draws the largest 16:9 size inside it (2560x1440) and the present adds bars, instead of a wide camera over a
    stretched HUD (`runtime/resolution.c`, `shape_fallback`). For the full shape make `romfs-patches-<w>x<h>` once per
    size: `make_romfs_patches.py --version <ver> --aspect <w>x<h> --out build\<ver>\romfs-patches-<w>x<h>` (the sizes
-   the installer maps to are in `installer/screens.py`); `build_game.py` copies every `romfs-patches*`
+   Setup maps to are in `installer/core/shapes.py`); `build_game.py` copies every `romfs-patches*`
    folder next to `totk.exe`.
 
 6. Prepare the shaders (once per build folder and translator). It needs `refs\MacNativeGames` (`tools\fetch_refs.sh`)
@@ -222,8 +205,8 @@ Requirements:
 
 The steps are the Windows ones with POSIX paths: `.venv/bin/python` in place of `.venv\Scripts\python`, and `totk` in
 place of `totk.exe`. `build_game.py` takes clang, lld and Ninja from PATH (or the ones in `<dir>/bin` with
-`--toolchain <dir>`) and links against the system libraries, with `libstdc++` static and an `$ORIGIN` rpath;
-`build_hactool.py` builds `hactool` with make. `tools/prepare_shaders.py` reads the shader list from
+`--toolchain <dir>`) and links against the system libraries, with `libstdc++` static and an `$ORIGIN` rpath.
+`tools/prepare_shaders.py` reads the shader list from
 `refs/MacNativeGames` at `origin/HEAD`, which must be the pinned commit with its history (the list format changed later).
 
 The probes open a window, so from an SSH session they need the desktop session's display, or they stop at `gpu 0
@@ -233,7 +216,7 @@ WAYLAND_DISPLAY=wayland-1 SDL_VIDEODRIVER=wayland` (the socket name is in `$XDG_
 Memory: on Windows the GPU imports guest memory and `GetWriteWatch` tracks the CPU's writes to it. On Linux,
 re-protecting imported memory invalidates the driver's userptr buffer on every submit (about 1.3 ms per 16 MiB on
 amdgpu), and importing pins the pages, which drops their write protection. Each CPU-visible pool therefore gets a
-host-visible copy (shadow storage, `runtime/vk_memory.c`): the pages the CPU wrote go in before each submit, and the GPU's
+host-visible copy (shadow storage, `runtime/vk_shadow.c`): the pages the CPU wrote go in before each submit, and the GPU's
 writes come back at its fence. In play that costs about 0.2 ms a frame and doubles the memory of those pools (about
 1.1 GB). `shadow = 1` in `totk.ini` (or `TOTK_SHADOW=1`) turns it on under Windows too. The Steam Deck's RADV has `VK_EXT_external_memory_host` as
 well: the shadow copies are chosen for the measured cost above, not for a missing extension.
@@ -255,14 +238,18 @@ Before a commit:
 
 A change to the button prompts (`tools/make_romfs_patches.py --prompts`, `tools/button_icons.py`) passes
 `.venv-py314\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game
-files); a change to the settings passes `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
+files); a change to the settings passes `python tests\settings_test.py --cc clang --mutants`, `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
 when a setting is described neither in `totk.ini.example` nor in [settings.md](settings.md).
-HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
-Set `HUD_TEST_ROMFS` to a verified extracted RomFS directory to include a real-archive comparison against the
-pre-port layout generator; all game-derived temporary data stays under `build/`.
-`python tests/romfs_shapes_check.py --cc <clang>` compiles the production folder-selection and preparation helpers
-to check canonical aliases, capped/full fallback, prompt arguments, the missing 16:9 prompts and generation
-deduplication without game files. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
+A change to the settings menu (`runtime/ui/`) or the choice of its language (`runtime/ui_text.c`) passes
+`python tests\menu_parts_test.py --out build\menu-parts` (add `--cxx` and `--cc` when Clang is not on PATH): the
+input, the test script, the lists, the texts of the mods, the Amiibo folder and, on Windows, the window messages. It
+opens no window and needs no game.
+A change to the menus of other screen shapes (`tools/ultrawide_layout.py`) passes `.venv-py314\Scripts\python
+tests\hud_layout_test.py`: where every pane lands on wide and tall screens, on an archive the test makes itself. With
+`HUD_TEST_ROMFS=build\extracted\<ver>\romfs` the same rules are checked on the game's own archive.
+`python tests/files_test.py --cc <clang>` runs the unit tests of the file and save modules without game files; its
+`rom_start` starts a small made-up game with mods, prompts, screen shapes and missing folders, and checks which file
+serves each path, the resource size table and the commands that make a folder. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
 publish it once and that a folder with a manifest is kept.
 A change to the faster quick menus (`tools/fast_quick_menu.py`) passes `python tests\fast_quick_menu_check.py --romfs
 build\extracted\<ver>\romfs --version <ver>` on 1.2.1 and 1.4.3. It edits the ten Sequence modules of your own RomFS
@@ -294,7 +281,7 @@ of the chunk text goes into `chunk_key` with a case there. On game files, a lift
 folder and a `--no-cache` lift into an empty one give the same files apart from `manifest.json` and
 `lift_cache.json`.
 
-The lifter (`recomp/`) and the CPU headers (`runtime/cpu.h`, `runtime/simd.h`) are checked against Unicorn. Every lifter
+The lifter (`recomp/`) and the CPU headers (`runtime/cpu*.h`, `runtime/simd*.h`) are checked against Unicorn. Every lifter
 change passes these, all run with `.venv`:
 
 | Test | Checks | Game files |
@@ -304,16 +291,26 @@ change passes these, all run with `.venv`:
 | `tests\diff\atomic.py` | exclusive load/store sequences and ARMv8.1 atomics | no |
 | `tests\diff\func.py` | whole functions as the generator emits them, loops, jump tables and calls included (calls go to a stub that checks the registers at the call) | yes |
 | `tests\diff\symexec.py` | the symbolic execution behind the jump tables (`recomp/symexec.py`), every rule in random sequences | no |
-| `tests\flags_check.py` | the function-local flag helpers of `runtime\cpu.h` against its packed ones | no |
-| `tests\fpslim_check.py` | the scalar and vector FP ops of `runtime\simd_fp.h` against those of an earlier commit (`--base`, read from git), bit for bit under every FPCR.FZ/DN/RMode | no |
-| `tests\fpform_check.py` | the `RT_FPFORM` forms of the FP helpers (on in every `build_game.py` build) against the plain ones (`--no-fpform`), bit for bit, under every FPCR.FZ/DN/RMode, at -O1 and -O2; the s2d form relies on the CPU reading a denormal as zero under MXCSR.DAZ, so run it once on each CPU family | no |
-| `tests\excl_mt.py` | the exclusive monitor helpers under contention and a value change by another thread, on several threads; ABA (X->Y->X) is reported as the known limit of the compare-and-swap monitor, not checked | no |
+| `tests\flags_check.py` | the flag, carry, division and bit helpers of `runtime\cpu_int.h` against the definitions of the Arm manual, and with planted faults | no |
+| `tests\fp_ops_check.py` | the scalar and vector FP operations of `runtime\simd_fp.h` against exact results rounded once, in whole numbers, under every FPCR.FZ/DN/RMode; also as the game is built (`RT_FPNATIVE`), and for `--cpu v2` | no |
+| `tests\fcmp_cond_check.py` | lifted FCMP and FCMPE with every condition behind them (`recomp/flags.py` `fcmp_cond`) against the order of the two numbers | no |
+| `tests\tbl_check.py` | TBL and TBX with every index in every lane, with the registers in the Cpu and in C locals | no |
+| `tests\fma_check.py` | `runtime\fma.c`, the software FMA of a `--cpu v2` build, against the CPU's own instruction in every rounding mode with DAZ and FTZ on and off, and with planted faults | no |
+| `tests\nso_check.py` | the reader of NSO files and its LZ4 (`runtime\nso.c`), on whole, cut and damaged data, against a byte-by-byte model, and with planted faults | no |
+| `tests\dispatch_check.py` | jumps through registers and calls between host and guest (`runtime\dispatch.c`, `runtime\hostfn.c`) on made-up modules, wrong tables and jumps, and with planted faults | no |
+| `tests\memory_check.py` | the guest's memory (`runtime\memory.c`, `runtime\mem_*.c`): random memory SVCs against a model of every page, blocks that freeze while threads write, the pool, and with planted faults | no |
+| `tests\kernel_check.py` | the kernel (`runtime\kernel.c`, `kern_*.c`) on real threads: order and priorities of waits, time-outs, events, handles, cores, interruptions with all registers, lent priorities, fibers, many threads at once; versions with a planted fault have to fail |
+| `tests\frame_rate_check.py` | the frame limit with each setting that changes it, the game's step and clocks, Link's place, PNG files and `TOTK_SHOTS` series, for all three versions; versions with a planted fault have to fail |
+| `tests\svc_check.py` | the table of SVCs (`runtime\svc.c`): which part serves each one and with which arguments, the results, the SVCs that end the game with a message; versions with a planted fault have to fail |
+| `tests\memx_check.py` | the inline compares and copies of the replay (`runtime\memx.h`) against the C library, for every length up to 700 bytes, and with planted faults | no |
+| `tests\patch_switch_check.py` | the switches of the code patch sets (`runtime\patches.c`), with random commands against a model, and with planted faults | no |
+| `tests\excl_mt.py` | exclusive loads and stores of every size: their rules one by one, then counters, a lock and the ARMv8.1 minima and maxima on several threads; that a value changed and changed back goes unnoticed is reported as the known limit of the compare-and-swap monitor, not judged | no |
 | `tests\jumptables_check.py` | `recomp/jumptables.py` against a Unicorn oracle; must report 0 disagreements, on 1.4.3 too | yes |
 
 A `--cpu v2` build passes the same differential tests with `--cflags=-march=x86-64-v2`; they compile `runtime/fma.c`
-too, so they check the software fma the v2 build links rather than the C runtime's.
+and `runtime/simd_lib.c` too, so they check the software fma the v2 build links rather than the C runtime's.
 
-Runtime probes, each a mode of `totk.exe` (the list is at the top of `runtime/main.c`): `--probe-kernel`,
+Runtime probes, each a mode of `totk.exe` (`totk.exe --help` lists them): `--probe-kernel`,
 `--probe-vkexec`, `--probe-nvn-tex` and `--probe-shader` cover most runtime changes. `--probe-shader` and the draw
 part of `--probe-vkexec` translate shaders of the census below: they look for `build/<ver>/shaders/jobs.json` of the
 exe's own version first, then of the other one.

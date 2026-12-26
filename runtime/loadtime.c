@@ -1,6 +1,6 @@
 // In-game loading screens timed: save loads, fast travel, shrine and Depths entries, respawns. A load is the game's
-// loading fade (LoadingFade_00, the screen quicksave.c also reads) from the frame it opens to the moment the HUD
-// (PlayerStatus_00) is back with the fade closed, once the HUD has stayed BACK_MS (as quicksave.c reads the end of a
+// loading fade (LoadingFade_00, the screen quickload.c also reads) from the frame it opens to the moment the HUD
+// (PlayerStatus_00) is back with the fade closed, once the HUD has stayed BACK_MS (as quickload.c reads the end of a
 // load); if an event hides the HUD, the load ends at fade close. Each load logs
 // one line with its time, the frames presented, the RomFS files opened and bytes read and the host zstd work in it,
 // and adds a line to <profile>/loading-screens.txt, so two builds or settings can be compared on the same scripted
@@ -15,7 +15,7 @@
 #include "platform/platform.h"
 
 #define POLL_MS 50          // the screens are looked at this often: a load's ends are this exact
-#define BACK_MS 500         // the HUD back this long ends the load (quicksave.c BACK_MS)
+#define BACK_MS 500         // the HUD back this long ends the load (quickload.c BACK_MS)
 #define NO_HUD_MS 10000     // the fade closed and no HUD this long: the load ended at the fade's close (an event)
 #define MAX_LOAD_MS 600000  // a fade open this long is not a load: no line
 

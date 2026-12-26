@@ -2,7 +2,7 @@
 // merged archives. When the enabled mods and this build differ in that, the game starts the setup in its place, which
 // builds the game again and starts it.
 //
-// The setup leaves the command for that in build-cache/rebuild.txt (installer/steps.py write_rebuild_command), an
+// The setup leaves the command for that in build-cache/rebuild.txt (installer/core/finishparts.py Finish), an
 // argument per line. The program may be given from the install folder, and the command runs there.
 //
 // It must not go round in circles: a rebuild that failed or was cancelled leaves everything as it was. So

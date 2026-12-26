@@ -17,7 +17,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from installer import cli  # noqa: E402
 from installer.companion import (api_mods, manager, mods, play, profiles, ready, saves, server,  # noqa: E402
                                  startset)  # noqa: E402
 from companion_saves_test import UID, make_profile  # noqa: E402
@@ -189,14 +188,13 @@ class BuildingTest(Base):
                 call()
 
     def test_nothing_changes_while_the_setup_holds_its_lock(self):
-        self.assertIsNone(cli.hold_build_lock(self.inst), 'a first install has no build-cache')
         cache = self.inst / 'build-cache'
         self.assertFalse(cache.exists())
         cache.mkdir()
-        held = cli.hold_build_lock(self.inst)
-        self.refused()
-        self.assertIsNone(cli.hold_build_lock(self.inst, tries=2), 'a busy lock does not stop a setup')
-        held.release()
+        with saves.lock(cache):
+            self.refused()
+            with self.assertRaises(saves.Busy):
+                saves.lock(cache)
         self.assertFalse(play.view(self.inst)['building'])
 
     def test_the_moment_before_the_setup_starts(self):
@@ -299,9 +297,9 @@ class StartSettingsTest(Base):
         return {s['key']: s['value'] for s in startset.view(self.text())}
 
     def test_the_table_is_the_games(self):
-        """Every value and default the page offers is one runtime/cfg.c metas[] has."""
+        """Every value and default the page offers is one runtime/cfg_table.c has."""
         metas = {m[0].lower(): (m[1], m[2]) for m in re.findall(
-            r'^    \{"(\w+)", "([^"]*)", (NULL|"[^"]*"), (?:LIVE|RESTART)\}', (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8'), re.M)}
+            r'^    \{"(\w+)", "([^"]*)", (NULL|"[^"]*"), (?:LIVE|RESTART), (?:NULL|"[^"]*")\},', (ROOT / 'runtime' / 'cfg_table.c').read_text(encoding='utf-8'), re.M)}
         for _, key, _, _, default, choices in startset.SETTINGS:
             if key == startset.RAY_TRACING:
                 levels = metas['rt_preset'][1].strip('"').split('|')
@@ -404,7 +402,7 @@ class SafeStartTest(Base):
         self.assertTrue((safe / 'save' / UID).is_dir())
 
     def test_the_overrides_are_keys_of_the_game(self):
-        source = (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8')
+        source = (ROOT / 'runtime' / 'cfg_table.c').read_text(encoding='utf-8')
         for key, value in play.SAFE_SETTINGS.items():
             allowed = re.search(r'^    \{"' + key + r'", "[^"]*", (NULL|"[^"]*"),', source, re.M).group(1).strip('"')
             self.assertTrue(allowed == 'NULL' or value in allowed.split('|'), key)

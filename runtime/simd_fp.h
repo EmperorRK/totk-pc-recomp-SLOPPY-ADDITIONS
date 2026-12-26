@@ -1,636 +1,475 @@
-// Adapted from LAS Recomp runtime/simd_fp.h @ da35b83 (MIT, Copyright (c) 2026 Peiikai).
-// FP helpers for one precision; included twice by simd.h (F = s/float, d/double). No include guard.
-// Scalar entry points take/return T, vector ones VT (all lanes; callers zero the unused half for Q=0).
-
-#define FN(x) SIMD_CAT(x, F)
-#define SGN ((U)1 << (NB - 1))
-#define EXPM ((((U)1 << EB) - 1) << MB)
-#define QB ((U)1 << (MB - 1))
-#define DNAN (EXPM | QB)
-#define MINN ((U)1 << MB) // smallest normal
-#define VK(v) ((VT){} + (T)(v))
-#define K(v) ((T)(v))
-
-SI U FN(fb)(T x) { U u; memcpy(&u, &x, sizeof u); return u; }
-SI T FN(fv)(U u) { T x; memcpy(&x, &u, sizeof x); return x; }
-SI int FN(isnan)(U u) { return (u & ~SGN) > EXPM; }
-SI int FN(issnan)(U u) { return FN(isnan)(u) && !(u & QB); }
-SI int FN(isqnan)(U u) { return FN(isnan)(u) && (u & QB); }
-SI int FN(isinf)(U u) { return (u & ~SGN) == EXPM; }
-SI int FN(iszero)(U u) { return !(u & ~SGN); }
-SI int FN(isden)(U u) { return !(u & EXPM) && (u & ~SGN); }
-// The asm hides the float origin of u: LLVM turns the bit test into an FP class compare otherwise, and with
-// MXCSR.DAZ set (FPCR.FZ) the host compare sees a denormal as zero. Same in FN(vflush).
-SI T FN(flush)(T x) {
-    U u = FN(fb)(x);
-    __asm__("" : "+r"(u));
-    return FN(fv)(FN(isden)(u) ? u & SGN : u);
-}
-// FPCR.FZ input flush for helpers that run host FP.
-SI T FN(fz)(Cpu *c, T x) { return c->fpcr & FPCR_FZ ? FN(flush)(x) : x; }
-SI T FN(neg)(T x) { return FN(fv)(FN(fb)(x) ^ SGN); }
-
-// FPProcessNaN(s): first signalling NaN (quietened), else first quiet NaN, else (invalid op) default NaN
-SN T FN(nan1)(Cpu *c, T a) {
-    U x = FN(fb)(a);
-    if (!(c->fpcr & FPCR_DN) && FN(isnan)(x)) return FN(fv)(x | QB);
-    return FN(fv)(DNAN);
-}
-SN T FN(nan2)(Cpu *c, T a, T b) {
-    U x = FN(fb)(a), y = FN(fb)(b);
-    if (!(c->fpcr & FPCR_DN)) {
-        if (FN(issnan)(x)) return FN(fv)(x | QB);
-        if (FN(issnan)(y)) return FN(fv)(y | QB);
-        if (FN(isnan)(x)) return a;
-        if (FN(isnan)(y)) return b;
-    }
-    return FN(fv)(DNAN);
-}
-SN T FN(nan3)(Cpu *c, T a, T b, T d) {
-    U x = FN(fb)(a), y = FN(fb)(b), z = FN(fb)(d);
-    if (!(c->fpcr & FPCR_DN)) {
-        if (FN(issnan)(x)) return FN(fv)(x | QB);
-        if (FN(issnan)(y)) return FN(fv)(y | QB);
-        if (FN(issnan)(z)) return FN(fv)(z | QB);
-        if (FN(isnan)(x)) return a;
-        if (FN(isnan)(y)) return b;
-        if (FN(isnan)(z)) return d;
-    }
-    return FN(fv)(DNAN);
-}
-
-// ---- FMA flavours. FMA_S / FMA_V: fast paths, host MXCSR is round-to-nearest there (simd_directed() is checked first).
-// FMA_X: scalar FMA for the slow paths, any host rounding mode.
-// Without hardware FMA (Ivy Bridge, no -mfma) clang turns __builtin_elementwise_fma into a call to the C runtime's
-// fmaf/fma for every lane, which is very slow and keeps the thread outside generated code. For float the product of
-// two floats is exact in a double (24 x 24 = 48 bits), so the fused op is done in double. A plain
-// (float)(x * y + z) rounds twice and can differ by one ulp; rounding the double sum to odd first (Boldo-Melquiond)
-// makes the final float rounding exact: TwoSum gives the error e of s = fl(p + z), and when e != 0 and s has an even
-// last bit, s is moved one ulp toward the exact value (the odd neighbour). Inf/NaN lanes are left alone (e is NaN
-// there, so the ordered compares below are false). Double has no wider type: it keeps the C runtime's fma.
-#if defined(__FMA__) || defined(__aarch64__) || NB == 64
-#define FMA_S(x, y, z) __builtin_elementwise_fma(x, y, z)
-#define FMA_V(x, y, z) __builtin_elementwise_fma(x, y, z)
-#define FMA_X(x, y, z) __builtin_elementwise_fma(x, y, z)
+// The FP helpers of one precision. simd.h includes this for FP_BITS 32 and 64, and FN(name) is name_s or name_d. There is no
+// guard against that, and the macros of the precision end with the file.
+#if FP_BITS == 32
+#define FN(name) SIMD_JOIN(name, s)
+#define T float
+#define U uint32_t
+#define VT vf32
+#define VU vu32
+#define VS vs32
+#define LANES 4
+#define FRACTION 23
 #else
-typedef double simd_vf64x4 __attribute__((vector_size(32)));
-typedef uint64_t simd_vu64x4 __attribute__((vector_size(32)));
-SI float fma_rn_s(float x, float y, float z) {
-    double p = (double)x * (double)y, zd = (double)z, s = p + zd;
-    double bb = s - p, e = (p - (s - bb)) + (zd - bb); // TwoSum: s + e == p + zd exactly
-    uint64_t u;
-    memcpy(&u, &s, sizeof u);
-    if (((e < 0.0) | (e > 0.0)) && !(u & 1)) u += (e > 0.0) == (s > 0.0) ? 1 : (uint64_t)-1;
-    memcpy(&s, &u, sizeof s);
-    return (float)s;
+#define FN(name) SIMD_JOIN(name, d)
+#define T double
+#define U uint64_t
+#define VT vf64
+#define VU vu64
+#define VS vs64
+#define LANES 2
+#define FRACTION 52
+#endif
+#define SIGN ((U)1 << (FP_BITS - 1))
+#define SMALLEST_NORMAL ((U)1 << FRACTION)                 // as bits, like the next three
+#define INF_BITS (SIGN - SMALLEST_NORMAL)
+#define QUIET ((U)1 << (FRACTION - 1))
+#define DEFAULT_NAN (INF_BITS | QUIET)
+#define EACH_LANE(i) _Pragma("clang loop unroll(full)") for (int i = 0; i < LANES; i++)
+
+CPU_INLINE U FN(bits)(T x) { return ((union { T value; U bits; }){x}).bits; }
+CPU_INLINE T FN(from)(U bits) { return ((union { U bits; T value; }){bits}).value; }
+CPU_INLINE T FN(neg)(T x) { return FN(from)(FN(bits)(x) ^ SIGN); }
+CPU_INLINE VT FN(vneg)(VT v) { return (VT)((VU)v ^ SIGN); }
+CPU_INLINE VT FN(vsplat)(VT v, int lane, int Q) { return (VT)(Q || LANES == 2 ? (VU){} + ((VU)v)[lane] : (VU){((VU)v)[lane], ((VU)v)[lane]}); }
+
+// ---------------------------------------------------------------- denormal numbers
+
+// Zero in place of a denormal number, with its sign. The asm statement keeps clang from turning the test of the bits into
+// an FP comparison, which reads denormal numbers as zero itself when FPCR.FZ is set.
+CPU_INLINE T FN(flushed)(T x) {
+    U b = FN(bits)(x);
+    __asm__("" : "+r"(b));
+    return FN(from)(b & INF_BITS ? b : b & SIGN);
 }
-SI vf32 fma_rn_v(vf32 x, vf32 y, vf32 z) {
-    simd_vf64x4 p = CVT(x, simd_vf64x4) * CVT(y, simd_vf64x4), zd = CVT(z, simd_vf64x4), s = p + zd;
-    simd_vf64x4 bb = s - p, e = (p - (s - bb)) + (zd - bb);
-    simd_vu64x4 u = (simd_vu64x4)s;
-    simd_vu64x4 fix = (simd_vu64x4)((e < 0.0) | (e > 0.0)) & (simd_vu64x4)((u & 1) == 0);
-    simd_vu64x4 up = (simd_vu64x4)((e > 0.0) == (s > 0.0));
-    u += fix & ((up & 1) | ~up); // +1 toward the exact value, i.e. +1 if e and s share a sign, else -1
-    return CVT((simd_vf64x4)u, vf32);
+CPU_INLINE VT FN(vflushed)(VT v) {
+    VU b = (VU)v;
+    __asm__("" : "+x"(b));
+    return (VT)(b & ((VU)((b & INF_BITS) != 0) | SIGN));
 }
-// Any rounding mode: directed modes are exact with a plain double (same-direction double rounding is harmless).
-SI float fma_any_s(float x, float y, float z) {
-    if (__builtin_expect(_mm_getcsr() & 0x6000u, 0)) return (float)((double)x * (double)y + (double)z);
-    return fma_rn_s(x, y, z);
+CPU_INLINE T FN(flush_fz)(const Cpu *c, T x) { return c->fpcr & FPCR_FZ ? FN(flushed)(x) : x; }
+CPU_INLINE VT FN(vflush_fz)(const Cpu *c, VT v) { return c->fpcr & FPCR_FZ ? FN(vflushed)(v) : v; }
+
+// ---------------------------------------------------------------- NaNs
+
+CPU_INLINE int FN(is_signalling)(T x) { return x != x && !(FN(bits)(x) & QUIET); }
+
+// The NaN an operation on n operands gives: the first signalling one among them, made quiet; else the first quiet one; the
+// default one if there is none, as the operation was invalid then, or if FPCR.DN is set
+COLD T FN(nan_of)(const Cpu *c, const T *operands, int n) {
+    if (c->fpcr & FPCR_DN) return FN(from)(DEFAULT_NAN);
+    for (int i = 0; i < n; i++)
+        if (FN(is_signalling)(operands[i])) return FN(from)(FN(bits)(operands[i]) | QUIET);
+    for (int i = 0; i < n; i++)
+        if (operands[i] != operands[i]) return operands[i];
+    return FN(from)(DEFAULT_NAN);
 }
-#define FMA_S(x, y, z) fma_rn_s(x, y, z)
-#define FMA_V(x, y, z) fma_rn_v(x, y, z)
-#define FMA_X(x, y, z) fma_any_s(x, y, z)
+
+// ---------------------------------------------------------------- arithmetic
+
+// The operations as the host computes them, on one element or on vectors: `number` makes a constant of the operands' kind.
+// FMADD is a + b * d. FRECPS is 2 + a * b and FRSQRTS (3 + a * b) / 2, with the first operand negated by the
+// caller, as the manual does before it looks for NaNs.
+#define FP_COMPUTE(op, a, b, d, number, fma)                                                                    \
+    ((op) == FOP_ADD ? (a) + (b) : (op) == FOP_SUB ? (a) - (b) : (op) == FOP_DIV ? (a) / (b)                    \
+     : (op) == FOP_NMUL ? -((a) * (b)) : (op) == FOP_SQRT ? __builtin_elementwise_sqrt(a)                       \
+     : (op) == FOP_ABD ? __builtin_elementwise_abs((a) - (b)) : (op) == FOP_MADD ? fma(b, d, a)                 \
+     : (op) == FOP_RECPS ? fma(a, b, number(2)) : (op) == FOP_RSQRTS ? fma(a, b, number(3)) * number(0.5)       \
+     : (a) * (b))
+#define ONE_NUMBER(x) ((T)(x))
+#define VECTOR_NUMBER(x) ((VT){} + (T)(x))
+
+// Without FMA in the host, clang calls fma or fmaf (fma.c) for every lane. Four floats are quicker here: the products are
+// exact as doubles, and the sums are rounded to odd before they become floats (fma.c fmaf has the reason). This is
+// for rounding to nearest only.
+#if !defined(__FMA__) && FP_BITS == 32
+typedef double Doubles4 __attribute__((vector_size(32)));
+typedef int64_t Longs4 __attribute__((vector_size(32)));
+CPU_INLINE vf32 vfma_nearest(vf32 x, vf32 y, vf32 z) {
+    Doubles4 product = CVT(x, Doubles4) * CVT(y, Doubles4), addend = CVT(z, Doubles4), sum = product + addend;
+    Doubles4 added = sum - product, lost = (product - (sum - added)) + (addend - added);
+    Longs4 bits = (Longs4)sum, away = (lost > 0) == (sum > 0);   // -1 where the exact sum is farther from zero
+    bits += ((lost < 0) | (lost > 0)) & ((bits & 1) - 1) & (-2 * away - 1);
+    return CVT((Doubles4)bits, vf32);
+}
+#define VECTOR_FMA vfma_nearest
+#else
+#define VECTOR_FMA __builtin_elementwise_fma
 #endif
 
-// The arithmetic itself, for scalars (KK = K) and vectors (KK = VK). MADD: a + b*d (a = addend).
-// RECPS/RSQRTS get their first operand already negated (FPNeg happens before NaN processing).
-#define FCALC(op, a, b, d, KK, FMA)                                                                     \
-    ((op) == FOP_ADD ? (a) + (b) : (op) == FOP_SUB ? (a) - (b)                                     \
-   : (op) == FOP_MUL || (op) == FOP_MULX ? (a) * (b) : (op) == FOP_NMUL ? -((a) * (b))              \
-   : (op) == FOP_DIV ? (a) / (b) : (op) == FOP_ABD ? __builtin_elementwise_abs((a) - (b))          \
-   : (op) == FOP_SQRT ? __builtin_elementwise_sqrt(a)                                              \
-   : (op) == FOP_MADD ? FMA(b, d, a)                                                            \
-   : (op) == FOP_RECPS ? FMA(a, b, KK(2))                                                     \
-   : (op) == FOP_RSQRTS ? FMA(a, b, KK(3)) * KK(0.5) : (a))
-
-// Lanes whose fast result needs fixing: NaN results (NaN operand or invalid op), RSQRTS overflow.
-#define FBAD(op, r) ((op) == FOP_RSQRTS ? ((r) != (r)) | (__builtin_elementwise_abs(r) == K(INFINITY)) : (r) != (r))
-
-// (3 + a*b) / 2 with one rounding (a already negated): halve a normal operand first, so a product beyond
-// the format's range (which the fast path rounds to inf, or to the largest normal when rounding down) is exact.
-SN T FN(rsqrts)(T a, T b) {
-    if (__builtin_elementwise_abs(a) >= FN(fv)(2 * MINN)) return FMA_X(a * K(0.5), b, K(1.5));
-    if (__builtin_elementwise_abs(b) >= FN(fv)(2 * MINN)) return FMA_X(a, b * K(0.5), K(1.5));
-    return FMA_X(a, b, K(3)) * K(0.5);
-}
-
-// ARM result for a lane flagged by FBAD (operands already flushed).
-SN T FN(fix)(Cpu *c, int op, T a, T b, T d) {
-    U x = FN(fb)(a), y = FN(fb)(b), z = FN(fb)(d);
-    int nan = FN(isnan)(x) || FN(isnan)(y);
-    switch (op) {
-    case FOP_SQRT: return FN(nan1)(c, a); // NaN in, or negative -> default NaN
-    case FOP_MADD:
-        if (FN(isnan)(x) || FN(isnan)(y) || FN(isnan)(z)) {
-            if (FN(isqnan)(x) && ((FN(isinf)(y) && FN(iszero)(z)) || (FN(iszero)(y) && FN(isinf)(z))))
-                return FN(fv)(DNAN);
-            return FN(nan3)(c, a, b, d);
-        }
-        return FN(fv)(DNAN);
-    case FOP_MULX:
-        if (!nan) return FN(fv)(((x ^ y) & SGN) | FN(fb)(K(2)));
-        break;
-    case FOP_RECPS:
-        if (!nan) return K(2);
-        break;
-    case FOP_RSQRTS:
-        if (!nan) {
-            if ((FN(isinf)(x) && FN(iszero)(y)) || (FN(iszero)(x) && FN(isinf)(y))) return K(1.5);
-            return FN(rsqrts)(a, b);
-        }
-        break;
-    case FOP_NMUL: return FN(neg)(FN(nan2)(c, a, b));
-    case FOP_ABD: return FN(fv)(FN(fb)(FN(nan2)(c, a, b)) & ~SGN);
-    }
-    return FN(nan2)(c, a, b);
-}
-
-// FMAX/FMIN/FMAXNM/FMINNM (operands already flushed)
-SI T FN(minmax)(Cpu *c, int op, T a, T b) {
-    U x = FN(fb)(a), y = FN(fb)(b);
-    if (__builtin_expect(FN(isnan)(x) || FN(isnan)(y), 0)) {
-        if (op == FOP_MAXNM || op == FOP_MINNM) {
-            if (FN(isqnan)(x) && !FN(isnan)(y)) return b;
-            if (FN(isqnan)(y) && !FN(isnan)(x)) return a;
-        }
-        return FN(nan2)(c, a, b);
-    }
-    if (op == FOP_MAX || op == FOP_MAXNM) return a == b ? FN(fv)(x & y) : a > b ? a : b;
-    return a == b ? FN(fv)(x | y) : a < b ? a : b;
-}
-#define FMINMAX(op) ((op) >= FOP_MAX && (op) <= FOP_MINNM)
-
-// FPCR.FZ / RMode path: flush inputs, round in the FPCR mode, flush tiny results (tininess is detected
-// before rounding on ARM: a result rounded up to the smallest normal is recomputed toward zero).
-SN T FN(slow)(Cpu *c, int op, T a, T b, T d) {
+// The exact answer to every case, for one element: any rounding mode, NaNs, tiny results.
+COLD_ALL T FN(exact)(Cpu *c, int op, T a, T b, T d) {
 #pragma STDC FENV_ACCESS ON
-    uint64_t fpcr = c->fpcr;
-    if (fpcr & FPCR_FZ) a = FN(flush)(a), b = FN(flush)(b), d = FN(flush)(d);
-    if (FMINMAX(op)) return FN(minmax)(c, op, a, b);
-    unsigned old = simd_rm_enter(fpcr);
-    volatile T va = a, vb = b, vd = d;
-    volatile T vr = op == FOP_RSQRTS ? FN(rsqrts)(va, vb) : FCALC(op, va, vb, vd, K, FMA_X);
-    T r = vr;
-    if (FBAD(op, r)) vr = FN(fix)(c, op, a, b, d), r = vr;
-    if ((fpcr & FPCR_FZ) && (FN(fb)(r) & ~SGN) <= MINN && !FN(iszero)(FN(fb)(r))) {
-        if ((FN(fb)(r) & ~SGN) == MINN) {
-            simd_rm_rz();
-            volatile T vz = FCALC(op, va, vb, vd, K, FMA_X);
-            if ((FN(fb)(vz) & ~SGN) < MINN) r = FN(fv)(FN(fb)(r) & SGN);
-        } else {
-            r = FN(fv)(FN(fb)(r) & SGN);
-        }
+    const T x[] = {FN(flush_fz)(c, a), FN(flush_fz)(c, b), FN(flush_fz)(c, d)};
+    int operands = op == FOP_SQRT ? 1 : op == FOP_MADD ? 3 : 2, has_nan = 0;
+    for (int i = 0; i < operands; i++) has_nan |= x[i] != x[i];
+    unsigned was = rounding_begin(c);
+    volatile T va = x[0], vb = x[1], vd = x[2], result;
+    if (op == FOP_RSQRTS && !has_nan) {
+        // 3 + a * b may be too large where its half is not. So the larger operand is halved first, unless both are small:
+        // then nothing is lost either way.
+        if (__builtin_fabs(va) < 1) va = x[1], vb = x[0];
+        if (__builtin_fabs(va) >= 1) result = __builtin_elementwise_fma((T)(va * (T)0.5), (T)vb, (T)1.5);
+        else result = __builtin_elementwise_fma((T)va, (T)vb, (T)3) * (T)0.5;
+    } else {
+        result = FP_COMPUTE(op, (T)va, (T)vb, (T)vd, ONE_NUMBER, __builtin_elementwise_fma);
     }
-    simd_rm_leave(old);
+    T r = result;
+    if (r != r) {
+        if (!has_nan && op == FOP_MULX) r = FN(from)(((FN(bits)(a) ^ FN(bits)(b)) & SIGN) | FN(bits)(2));   // 0 * infinity
+        else if (!has_nan && op == FOP_RECPS) r = 2;
+        else if (!has_nan && op == FOP_RSQRTS) r = 1.5;
+        else if (op == FOP_MADD && !(x[1] != x[1]) && !(x[2] != x[2]) && !FN(is_signalling)(x[0]) && (T)(vb * vd) != (T)(vb * vd))
+            r = FN(from)(DEFAULT_NAN);   // 0 * infinity is invalid, whatever quiet NaN is added
+        else r = FN(nan_of)(c, x, operands);
+        if (op == FOP_NMUL) r = FN(neg)(r);
+        if (op == FOP_ABD) r = FN(from)(FN(bits)(r) & ~SIGN);
+    } else if (c->fpcr & FPCR_FZ && __builtin_fabs(r) <= FN(from)(SMALLEST_NORMAL) && op != FOP_RSQRTS) {
+        // Tiny results are zero, where tiny is judged before rounding: a result rounded up to the smallest normal number
+        // counts, which the host does not flush. Rounded toward zero, it shows.
+        _mm_setcsr(_mm_getcsr() | HOST_RC);
+        result = FP_COMPUTE(op, (T)va, (T)vb, (T)vd, ONE_NUMBER, __builtin_elementwise_fma);
+        if (__builtin_fabs(result) < FN(from)(SMALLEST_NORMAL)) r = FN(from)(FN(bits)(r) & SIGN);
+    }
+    rounding_end(was);
     return r;
 }
 
-// Fast-path results that need a second look: FBAD lanes, and +-smallest normal. Under FZ the host runs with
-// FTZ|DAZ, which flushes denormal inputs and tiny results like ARM, but x86 detects tininess after rounding:
-// an exact result just below the smallest normal that rounds up to it is flushed on ARM only. The slow path
-// decides both cases with the operands flushed.
-#define FREDO(op, r) (FBAD(op, r) | (__builtin_elementwise_abs(r) == FN(fv)(MINN)))
-// The complement of FREDO for every op but RSQRTS, as one compare: |r| ordered and not the smallest normal (LLVM folds
-// it to fcmp one, a single ucomiss + jne for scalars and one vcmpps for vectors).
-#define FOK(r) ((__builtin_elementwise_abs(r) < FN(fv)(MINN)) | (__builtin_elementwise_abs(r) > FN(fv)(MINN)))
-// FOK against the thread's threshold (cpu.h rt_fpcr_threshold), the check of the fast paths: the same as FOK in
-// round-to-nearest, where the threshold is the smallest normal, and false for every result under a directed RMode,
-// where the threshold is NaN, so that RMode needs no test of its own. The threshold is a memory operand of the compare.
-#define FOKT(r, th) ((__builtin_elementwise_abs(r) < (th)) | (__builtin_elementwise_abs(r) > (th)))
-// RT_FPFORM (on in tools/build_game.py builds, off with --no-fpform): ADD, SUB, ABD and SQRT check only "r or the threshold is NaN", one
-// unordered compare without the abs. That is exact because these ops never hit the +-smallest normal case FOKT exists
-// for, with MXCSR in round-to-nearest and FTZ|DAZ equal to FPCR.FZ (cpu.h rt_fpcr_sync):
-// - FZ flushes a result when its exact value is tiny (below the smallest normal) before rounding on ARM, after
-//   rounding on x86. Every float is a multiple of the smallest denormal 2^(emin - MB), so a sum or difference is one
-//   too, and one below the smallest normal is a denormal itself: no rounding happens, x86 sees it tiny and FTZ
-//   flushes it as ARM does (signed zero of the exact result on both). An exact value at or above the smallest normal
-//   rounds to at least the smallest normal (rounding is monotone): neither side flushes. ABD is |SUB|.
-// - SQRT of a normal operand (DAZ flushed the denormals, as ARM's FZ input flush does) is at least 2^(emin / 2):
-//   never tiny. Without FZ the square root of a denormal is normal for the same reason.
-// - Inputs: DAZ flushes denormal operands to signed zero as FPCR.FZ does; without FZ neither flushes.
-// So the host result equals ARM's whenever it is not NaN. NaN keeps going to redo (payload, default NaN, operand
-// order), and a directed RMode makes the threshold NaN, so every result is unordered against it and goes to redo as
-// before. MUL, NMUL, MULX, DIV, MADD and RECPS can round up to the smallest normal from below and keep FOKT.
-#ifdef RT_FPFORM
-#ifndef FADDCLASS
-#define FADDCLASS(op) ((op) == FOP_ADD || (op) == FOP_SUB || (op) == FOP_ABD || (op) == FOP_SQRT)
-#endif
-#if NB == 32
-#define FUNORD_V(r, th) (_mm_movemask_ps(_mm_cmpunord_ps((__m128)(r), (__m128)(th))) != 0)
-#else
-#define FUNORD_V(r, th) (_mm_movemask_pd(_mm_cmpunord_pd((__m128d)(r), (__m128d)(th))) != 0)
-#endif
-#define FBAD_TH(op, r, th) (FADDCLASS(op) ? __builtin_isunordered(r, th) : !FOKT(r, th))
-#define FBAD_THV(op, r, th) (FADDCLASS(op) ? FUNORD_V(r, th) : __builtin_reduce_and(FOKT(r, th)) == 0)
-#else
-#define FBAD_TH(op, r, th) (!FOKT(r, th))
-#define FBAD_THV(op, r, th) (__builtin_reduce_and(FOKT(r, th)) == 0)
-#endif
-// A result FOKT rejected. A NaN result in round-to-nearest goes straight to fix: the host already ran the operation
-// on the operands FPCR.FZ flushes (MXCSR.DAZ), so slow would compute the same NaN and return fix of the flushed
-// operands, and fix's result for these ops is never tiny, so slow's FZ result flush would leave it alone. RSQRTS
-// keeps the slow path because its fix result can be tiny.
-SN T FN(redo)(Cpu *c, int op, T a, T b, T d, T r) {
-    uint64_t fpcr = c->fpcr;
-    if (op != FOP_RSQRTS && !(fpcr & FPCR_RM) && r != r) {
-        if (fpcr & FPCR_FZ) a = FN(flush)(a), b = FN(flush)(b), d = FN(flush)(d);
-        return FN(fix)(c, op, a, b, d);
-    }
-    if (fpcr & (FPCR_FZ | FPCR_RM)) return FN(slow)(c, op, a, b, d);
-    return FBAD(op, r) ? FN(fix)(c, op, a, b, d) : r;
-}
-
-// Slow-path entries of FN(op), one per op. A call site passes c and the operands the op reads, nothing else: the op is
-// in the entry's name, the host result is recomputed here from the same operands under the same MXCSR, and only MADD
-// has a third operand (d is unused by the other ops). redo returns the host result only when it is not NaN, and a
-// result that is not NaN has one value, so recomputing it gives redo the bits the call site computed. SNA
-// (preserve_all) keeps every register of the caller, so the cold block at the site is the argument moves, the call and
-// the jump back. FN(rd2) holds the register saves of the two-operand entries once per file; its op is the last
-// argument so the entries pass a and b on in the registers they arrived in.
-SNA T FN(rd2)(Cpu *c, T a, T b, int op) { return FN(redo)(c, op, a, b, K(0), FCALC(op, a, b, K(0), K, FMA_S)); }
-#define FRD2(nm, OP) SNA T FN(rd_##nm)(Cpu *c, T a, T b) { return FN(rd2)(c, a, b, OP); }
-FRD2(add, FOP_ADD) FRD2(sub, FOP_SUB) FRD2(mul, FOP_MUL) FRD2(mulx, FOP_MULX) FRD2(nmul, FOP_NMUL) FRD2(div, FOP_DIV)
-FRD2(abd, FOP_ABD) FRD2(sqrt, FOP_SQRT) FRD2(recps, FOP_RECPS) FRD2(rsqrts, FOP_RSQRTS)
-#undef FRD2
-SNA T FN(rd_madd)(Cpu *c, T a, T b, T d) { return FN(redo)(c, FOP_MADD, a, b, d, FCALC(FOP_MADD, a, b, d, K, FMA_S)); }
-SI T FN(rd)(Cpu *c, int op, T a, T b, T d) {
-    switch (op) {
-    case FOP_ADD: return FN(rd_add)(c, a, b);
-    case FOP_SUB: return FN(rd_sub)(c, a, b);
-    case FOP_MUL: return FN(rd_mul)(c, a, b);
-    case FOP_MULX: return FN(rd_mulx)(c, a, b);
-    case FOP_NMUL: return FN(rd_nmul)(c, a, b);
-    case FOP_DIV: return FN(rd_div)(c, a, b);
-    case FOP_ABD: return FN(rd_abd)(c, a, b);
-    case FOP_SQRT: return FN(rd_sqrt)(c, a, b);
-    case FOP_RECPS: return FN(rd_recps)(c, a, b);
-    case FOP_RSQRTS: return FN(rd_rsqrts)(c, a, b);
-    default: return FN(rd_madd)(c, a, b, d);
-    }
-}
-
-// Scalar FP op (constant op folds the selection). RMode = nearest runs on the host, with or without FZ. A directed
-// RMode is rare, so it shares the result check (the FOKT threshold): the host result, computed in round-to-nearest,
-// is then thrown away and redo recomputes in the FPCR mode. Min and max do not round, so RMode does not matter to them.
-//
-// RT_FPFORM: min and max flush their result instead of both operands under FZ. The compares in FN(minmax) run under
-// MXCSR.DAZ = FPCR.FZ, so they order the raw operands as ARM orders the flushed ones; the result is then one raw
-// operand, whose flush is the flushed operand ARM returns, or for equal operands x & y (max) / x | y (min) of the raw
-// bits: equal under DAZ means both are normal with the same bits (the AND/OR is that value) or both flush to zero,
-// and then the AND/OR keeps the sign ARM gives (+0 for max unless both are -0, -0 for min if either is) with only
-// denormal or zero magnitude bits, which the flush clears. A NaN operand goes to nan2 or, for FMAXNM/FMINNM with one
-// quiet NaN, returns the other raw operand, flushed here as ARM flushes it.
-// RT_FPNATIVE (on in tools/build_game.py builds, off with --no-fpnative): skips the NaN / smallest-normal result check
-// for standard IEEE ops (ADD, SUB, MUL, NMUL, DIV, ABD, SQRT, MADD), returning the host result directly. Safe because
-// MXCSR.FTZ|DAZ mirrors FPCR.FZ (cpu.h rt_fpcr_sync), the game stays in round-to-nearest (cpu.h RT_FPCR_NOTE /
-// main.c rt_fpcr_rmode logs if guest code ever sets a directed FPCR.RMode), and game logic does not depend on ARM
-// NaN payload/default-NaN bit patterns or pre-rounding tininess at +-MINN. FMINMAX, MULX, RECPS and RSQRTS stay on
-// the exact ARM paths.
-#ifndef FPNATIVE_OP
-#define FPNATIVE_OP(op)                                                                                            \
-    ((op) == FOP_ADD || (op) == FOP_SUB || (op) == FOP_MUL || (op) == FOP_NMUL || (op) == FOP_DIV ||               \
-     (op) == FOP_ABD || (op) == FOP_SQRT || (op) == FOP_MADD)
-#endif
-
-SI T FN(op)(Cpu *c, int op, T a, T b, T d) {
-    if (FMINMAX(op)) {
-#ifdef RT_FPFORM
-        T m = FN(minmax)(c, op, a, b);
-        return c->fpcr & FPCR_FZ ? FN(flush)(m) : m;
-#else
-        if (c->fpcr & FPCR_FZ) a = FN(flush)(a), b = FN(flush)(b);
-        return FN(minmax)(c, op, a, b);
-#endif
-    }
-    T r = FCALC(op, a, b, d, K, FMA_S);
+// Whether the host's result r is Arm's too. It is not, or may not be, when it is a NaN, when it is the smallest normal number
+// and may have been a tiny one before rounding (FPCR.FZ), and when FPCR asks for another rounding mode. All in one
+// comparison: the threshold t (cpu.h rt_fpcr_threshold) is the smallest normal number, or a NaN in another mode.
+// - A sum, a difference and a root are never rounded to the smallest normal number from below: sums of that size are exact,
+//   and the root of a normal number is far above it. For them it is enough that r and t are numbers.
+// - FRSQRTS can overflow where Arm's halved sum does not, so that infinity is looked at as well: r - r is a NaN then.
+// Minima and maxima are apart (minmax). RT_FPNATIVE, on in the builds, takes the host's result of the plain operations as it is.
+// Under the FPCR the game runs with, only the bits of NaNs and results at the edge of the tiny ones can differ.
+#ifndef FP_CHECKED   // once for both precisions
+#define FP_SUM_LIKE(op) ((op) == FOP_ADD || (op) == FOP_SUB || (op) == FOP_ABD || (op) == FOP_SQRT)
 #ifdef RT_FPNATIVE
-    if (FPNATIVE_OP(op)) return r;
+#define FP_CHECKED(op) ((op) > FOP_MADD)
+#else
+#define FP_CHECKED(op) 1
 #endif
-    if (__builtin_expect(op == FOP_RSQRTS ? FREDO(op, r) | simd_directed(c) : FBAD_TH(op, r, SIMD_CAT(simd_th, F)(c)), 0))
-        r = FN(rd)(c, op, a, b, d);
-    return r;
+#endif
+
+// The lower and the higher of two numbers, as FMIN and FMAX have it: -0 is below +0. The host's instruction gives the second
+// operand when both are zero, so with either order of the operands the two results differ in just the sign.
+CPU_INLINE VT FN(minmax)(const Cpu *c, int op, VT a, VT b) {
+    int max = op == FOP_MAX || op == FOP_MAXNM;
+#if FP_BITS == 32
+    __m128 x = (__m128)a, y = (__m128)b;
+    VT r = max ? (VT)_mm_and_ps(_mm_max_ps(x, y), _mm_max_ps(y, x)) : (VT)_mm_or_ps(_mm_min_ps(x, y), _mm_min_ps(y, x));
+#else
+    __m128d x = (__m128d)a, y = (__m128d)b;
+    VT r = max ? (VT)_mm_and_pd(_mm_max_pd(x, y), _mm_max_pd(y, x)) : (VT)_mm_or_pd(_mm_min_pd(x, y), _mm_min_pd(y, x));
+#endif
+    return FN(vflush_fz)(c, r);
+}
+// With a NaN among the operands. The NM forms leave out a quiet one beside a number.
+COLD_ALL T FN(minmax_nan)(Cpu *c, int op, T a, T b) {
+    const T x[] = {FN(flush_fz)(c, a), FN(flush_fz)(c, b)};
+    if (x[0] == x[0] && x[1] == x[1]) return FN(minmax)(c, op, (VT){a}, (VT){b})[0];
+    if (op == FOP_MAXNM || op == FOP_MINNM)
+        for (int i = 0; i < 2; i++)
+            if (x[i] == x[i] && !FN(is_signalling)(x[1 - i])) return x[i];
+    return FN(nan_of)(c, x, 2);
 }
 
-SN VT FN(vslow)(Cpu *c, int op, VT a, VT b, VT d) {
+// Operation op, a constant, on one element
+CPU_INLINE T FN(op)(Cpu *c, int op, T a, T b, T d) {
+    if (op >= FOP_MAX) {
+        if (__builtin_expect(__builtin_isunordered(a, b), 0)) return FN(minmax_nan)(c, op, a, b);
+        return FN(minmax)(c, op, (VT){a}, (VT){b})[0];
+    }
+    T r = FP_COMPUTE(op, a, b, d, ONE_NUMBER, __builtin_elementwise_fma), size = __builtin_elementwise_abs(r);
+    T t = FN(c->fp_th)[0];
+    int good = !FP_CHECKED(op) ? 1
+             : FP_SUM_LIKE(op) ? !__builtin_isunordered(r, t)
+             : op == FOP_RSQRTS ? !__builtin_isunordered(r - r, t) : (size < t) | (size > t);
+    return __builtin_expect(good, 1) ? r : FN(exact)(c, op, a, b, op == FOP_MADD ? d : a);
+}
+
+// The same on every lane, after a vector operation of which a lane needs it. The operands wait in c->fp_arg: vectors as
+// arguments would cost the caller stack space for copies, on Windows.
+COLD_ALL VT FN(vexact)(Cpu *c, int op) {
+    const VT *x = (const VT *)c->fp_arg;
     VT r;
-    for (int i = 0; i < NL; i++) r[i] = FN(op)(c, op, a[i], b[i], d[i]);
-    return r;
-}
-// Slow path of FN(vop) for a vector with flagged lanes, entered through FN(vrd). The operands come in c->fp_arg, stored
-// by the caller just before the call: passing vectors by value costs every call site a stack copy of each (Win64 passes
-// them by reference), and the frames of the large lifted functions grow past a page (a ___chkstk_ms call at every
-// entry). The scratch is per thread and nothing runs between the store and the loads here. Only MADD stores its third
-// operand; the other ops do not read d. In round-to-nearest a lane that passed the check equals what the scalar op
-// returns for it (same host operation, same MXCSR), so only the flagged lanes go through FN(op); the vector result is
-// recomputed here rather than passed in, which keeps the call sites small. A directed RMode reruns every lane.
-SNA VT FN(vredo)(Cpu *c, int op) {
-    VT a, b, d = {};
-    memcpy(&a, &c->fp_arg[0], sizeof a);
-    memcpy(&b, &c->fp_arg[1], sizeof b);
-    if (op == FOP_MADD) memcpy(&d, &c->fp_arg[2], sizeof d);
-    if (c->fpcr & FPCR_RM) return FN(vslow)(c, op, a, b, d);
-    VT r = FCALC(op, a, b, d, VK, FMA_V);
-    for (int i = 0; i < NL; i++)
-        if (op == FOP_RSQRTS ? FREDO(op, r[i]) : !FOK(r[i])) r[i] = FN(op)(c, op, a[i], b[i], d[i]);
-    return r;
-}
-// One entry per op, as FN(rd): the call site passes only c, and vredo's register saves are emitted once per file.
-#define FVRD(nm, OP) SNA VT FN(vrd_##nm)(Cpu *c) { return FN(vredo)(c, OP); }
-FVRD(add, FOP_ADD) FVRD(sub, FOP_SUB) FVRD(mul, FOP_MUL) FVRD(mulx, FOP_MULX) FVRD(nmul, FOP_NMUL) FVRD(div, FOP_DIV)
-FVRD(abd, FOP_ABD) FVRD(sqrt, FOP_SQRT) FVRD(recps, FOP_RECPS) FVRD(rsqrts, FOP_RSQRTS) FVRD(madd, FOP_MADD)
-#undef FVRD
-SI VT FN(vrd)(Cpu *c, int op) {
-    switch (op) {
-    case FOP_ADD: return FN(vrd_add)(c);
-    case FOP_SUB: return FN(vrd_sub)(c);
-    case FOP_MUL: return FN(vrd_mul)(c);
-    case FOP_MULX: return FN(vrd_mulx)(c);
-    case FOP_NMUL: return FN(vrd_nmul)(c);
-    case FOP_DIV: return FN(vrd_div)(c);
-    case FOP_ABD: return FN(vrd_abd)(c);
-    case FOP_SQRT: return FN(vrd_sqrt)(c);
-    case FOP_RECPS: return FN(vrd_recps)(c);
-    case FOP_RSQRTS: return FN(vrd_rsqrts)(c);
-    default: return FN(vrd_madd)(c);
-    }
-}
-
-SI VTU FN(vsel)(VTS m, VTU x, VTU y) { return (x & (VTU)m) | (y & ~(VTU)m); }
-
-SI VT FN(vflush)(VT a) {
-    VTU u = (VTU)a;
-    __asm__("" : "+x"(u));
-    VTU mag = u & ~((VTU){} + SGN);
-    VTS den = (mag != 0) & ((u & EXPM) == 0);
-    return (VT)FN(vsel)(den, u & SGN, u);
-}
-
-// Vector FP op: native lanes; a lane FREDO flags, or a directed FPCR.RMode (the FOKT threshold, or the RSQRTS test),
-// takes FN(vredo). Min and max ignore RMode, as in FN(op).
-SI VT FN(vop)(Cpu *c, int op, VT a, VT b, VT d) {
-    VT r;
-    if (FMINMAX(op)) {
-#ifndef RT_FPFORM
-        if (c->fpcr & FPCR_FZ) a = FN(vflush)(a), b = FN(vflush)(b);
-#endif
-        if (__builtin_expect(__builtin_reduce_or((a != a) | (b != b)) != 0, 0)) return FN(vslow)(c, op, a, b, d);
-        VTU x = (VTU)a, y = (VTU)b;
-        if (op == FOP_MAX || op == FOP_MAXNM)
-            r = (VT)FN(vsel)(a > b, x, FN(vsel)(a == b, x & y, y));
-        else
-            r = (VT)FN(vsel)(a < b, x, FN(vsel)(a == b, x | y, y));
-#ifdef RT_FPFORM
-        if (c->fpcr & FPCR_FZ) r = FN(vflush)(r);   // the result flush of FN(op), lane by lane
-#endif
-        return r;
-    }
-    r = FCALC(op, a, b, d, VK, FMA_V);
-#ifdef RT_FPNATIVE
-    if (FPNATIVE_OP(op)) return r;
-#endif
-    if (__builtin_expect(op == FOP_RSQRTS ? (__builtin_reduce_or(FREDO(op, r)) != 0) | simd_directed(c)
-                                          : FBAD_THV(op, r, SIMD_CAT(simd_thv, F)(c)), 0)) {
-        memcpy(&c->fp_arg[0], &a, sizeof a);
-        memcpy(&c->fp_arg[1], &b, sizeof b);
-        if (op == FOP_MADD) memcpy(&c->fp_arg[2], &d, sizeof d);
-        return FN(vrd)(c, op);
-    }
+    for (int i = 0; i < LANES; i++)
+        r[i] = op >= FOP_MAX ? FN(minmax_nan)(c, op, x[0][i], x[1][i]) : FN(exact)(c, op, x[0][i], x[1][i], x[2][i]);
     return r;
 }
 
-SI VT FN(vfz)(Cpu *c, VT a) { return c->fpcr & FPCR_FZ ? FN(vflush)(a) : a; }
+CPU_INLINE VT FN(vop)(Cpu *c, int op, VT a, VT b, VT d) {
+    VT r = op >= FOP_MAX ? FN(minmax)(c, op, a, b) : FP_COMPUTE(op, a, b, d, VECTOR_NUMBER, VECTOR_FMA);
+    VT size = __builtin_elementwise_abs(r), t = *(const VT *)FN(c->fp_th);
+    VS good = op >= FOP_MAX ? (a == a) & (b == b)
+            : FP_SUM_LIKE(op) ? (r == r) & (t == t)
+            : op == FOP_RSQRTS ? (r - r == 0) & (t == t) : (size < t) | (size > t);
+    if (!FP_CHECKED(op)) return r;
+#if FP_BITS == 32
+    int all_good = _mm_movemask_ps((__m128)good) == 15;
+#else
+    int all_good = _mm_movemask_pd((__m128d)good) == 3;
+#endif
+    if (__builtin_expect(all_good, 1)) return r;
+    VT *operands = (VT *)c->fp_arg;
+    operands[0] = a, operands[1] = b;
+    if (op == FOP_MADD) operands[2] = d;
+    return FN(vexact)(c, op);
+}
 
-// ---- compares
-// FPCR.FZ needs no flush here: rt_fpcr_sync (runtime/cpu.h) keeps MXCSR.DAZ equal to FPCR.FZ, and x86 compares
-// under DAZ read a denormal operand as a zero of its sign, as ARM compares do under FZ.
-SI uint64_t FN(cmp)(Cpu *c, T a, T b) { // FCMP NZCV
+// ---------------------------------------------------------------- comparisons
+// The host reads denormal numbers as zero in these when FPCR.FZ is set, as Arm does.
+
+// FCMP: the flags for equal, less, greater, and unordered
+CPU_INLINE uint64_t FN(cmp)(Cpu *c, T a, T b) {
     (void)c;
-    return a == b ? 0x60000000ull : a < b ? 0x80000000ull : a > b ? 0x20000000ull : 0x30000000ull;
+    if (a == b) return 6u << 28;
+    if (a < b) return 8u << 28;
+    return a > b ? 2u << 28 : 3u << 28;
 }
-// FCMEQ/FCMGE/FCMGT/FACGE/FACGT (op 0..4)
-SI VTU FN(vcmp)(Cpu *c, int op, VT a, VT b) {
+
+// FCMEQ, FCMGE, FCMGT and, of the absolute values, FACGE and FACGT (op 0 to 4): all bits of a lane where it holds
+CPU_INLINE VU FN(vcmp)(Cpu *c, int op, VT a, VT b) {
     (void)c;
-    if (op >= 3) a = __builtin_elementwise_abs(a), b = __builtin_elementwise_abs(b);
-    switch (op) {
-    case 0: return (VTU)(a == b);
-    case 1: case 3: return (VTU)(a >= b);
-    default: return (VTU)(a > b);
-    }
+    if (op > 2) a = __builtin_elementwise_abs(a), b = __builtin_elementwise_abs(b);
+    return (VU)(op == 0 ? a == b : op & 1 ? a >= b : a > b);
 }
 
-// ---- rounding to integral (FRINT*): rm 0 N, 1 P, 2 M, 3 Z, 4 A; 5 X / 6 I = FPCR mode
-// (rint = ties-to-even: the host stays in round-to-nearest outside the slow paths; no roundeven in MinGW's CRT)
-SI T FN(rnd)(T x, int rm) {
-    switch (rm) {
-    case 0: return __builtin_elementwise_rint(x);
-    case 1: return __builtin_elementwise_ceil(x);
-    case 2: return __builtin_elementwise_floor(x);
-    case 3: return __builtin_elementwise_trunc(x);
-    default: return __builtin_elementwise_round(x);
+// ---------------------------------------------------------------- rounding, to and from integers
+
+// To an integral value. In the FPCR mode, the usual one comes first.
+#define FP_ROUND(x, rounding)                                                                                   \
+    ((rounding) == ROUND_N ? __builtin_elementwise_rint(x) : (rounding) == ROUND_P ? __builtin_elementwise_ceil(x) \
+     : (rounding) == ROUND_M ? __builtin_elementwise_floor(x) : (rounding) == ROUND_Z ? __builtin_elementwise_trunc(x) \
+     : __builtin_elementwise_round(x))
+CPU_INLINE VT FN(vintegral)(const Cpu *c, VT v, int rounding) {
+    if (rounding >= ROUND_FPCR) {   // FRINTX and FRINTI
+        rounding = fpcr_rounding(c);
+        if (__builtin_expect(rounding == ROUND_N, 1)) return FP_ROUND(v, ROUND_N);
     }
+    // A denormal number becomes zero by itself, except away from zero
+    if (rounding == ROUND_P || rounding == ROUND_M) v = FN(vflush_fz)(c, v);
+    return FP_ROUND(v, rounding);
 }
-// RT_FPFORM: the FZ input flush only where it can change the result, toward +inf (P) and -inf (M). A denormal rounds
-// to a zero of its own sign to nearest (N, A) and toward zero (Z), which is what ARM returns for the flushed operand.
-#ifdef RT_FPFORM
-#define FRINT_FZ(rm) ((rm) == 1 || (rm) == 2)
-#else
-#define FRINT_FZ(rm) 1
-#endif
-SI T FN(frint)(Cpu *c, T x, int rm) {
-#ifdef RT_FPFORM
-    if (rm >= 5) rm = (int)((c->fpcr >> 22) & 3);
-    if (FRINT_FZ(rm)) x = FN(fz)(c, x);
-#else
-    x = FN(fz)(c, x);
-    if (rm >= 5) rm = (int)((c->fpcr >> 22) & 3);
-#endif
-    T r = FN(rnd)(x, rm);
-    if (__builtin_expect(r != r, 0)) r = FN(nan1)(c, x);
-    return r;
+CPU_INLINE T FN(integral)(const Cpu *c, T x, int rounding) {
+    if (rounding >= ROUND_FPCR) return FN(vintegral)(c, (VT){x}, rounding)[0];
+    if (rounding == ROUND_P || rounding == ROUND_M) x = FN(flush_fz)(c, x);
+    return FP_ROUND(x, rounding);
 }
-SI VT FN(vfrint)(Cpu *c, VT x, int rm) {
-#ifdef RT_FPFORM
-    if (rm >= 5) rm = (int)((c->fpcr >> 22) & 3);
-    if (FRINT_FZ(rm)) x = FN(vfz)(c, x);
-#else
-    x = FN(vfz)(c, x);
-    if (rm >= 5) rm = (int)((c->fpcr >> 22) & 3);
-#endif
-    VT r;
-    switch (rm) {
-    case 0: r = __builtin_elementwise_rint(x); break;
-    case 1: r = __builtin_elementwise_ceil(x); break;
-    case 2: r = __builtin_elementwise_floor(x); break;
-    case 3: r = __builtin_elementwise_trunc(x); break;
-    default: r = __builtin_elementwise_round(x); break;
-    }
-    if (__builtin_expect(__builtin_reduce_or(r != r) != 0, 0))
-        for (int i = 0; i < NL; i++)
-            if (r[i] != r[i]) r[i] = FN(nan1)(c, x[i]);
+
+// The host makes a NaN quiet and keeps the rest of it, which is right without FPCR.DN
+CPU_INLINE T FN(frint)(Cpu *c, T x, int rounding) {
+    T r = FN(integral)(c, x, rounding);
+    return __builtin_expect(r != r, 0) ? FN(nan_of)(c, &x, 1) : r;
+}
+CPU_INLINE VT FN(vfrint)(Cpu *c, VT v, int rounding) {
+    VT r = FN(vintegral)(c, v, rounding);
+    if (__builtin_expect(c->fpcr & FPCR_DN, 0)) r = (VT)(((VU)r & (VU)(r == r)) | (DEFAULT_NAN & (VU)(r != r)));
     return r;
 }
 
-// ---- FP -> integer (FCVT[NPMZA][SU], fixed point): saturating, NaN -> 0. ib = 32/64.
-// FN(toint_x) is the exact form for every input. RT_FPFORM leaves out its FZ flush for N, Z and A (FRINT_FZ: a
-// denormal, also scaled by 2^fbits <= 2^64, stays below 1/2 and converts to 0 with or without the flush).
-SI uint64_t FN(toint_x)(Cpu *c, T x, int rm, int fbits, int ib, int uns) {
-    if (FRINT_FZ(rm)) x = FN(fz)(c, x);
-    if (fbits) x = x * (T)(1ull << (fbits - 1)) * K(2);
-    T r = FN(rnd)(x, rm);
-    if (r != r) return 0;
-    if (uns) {
-        if (r <= K(0)) return 0;
-        if (ib == 32) return r >= K(4294967296.0) ? 0xffffffffull : (uint32_t)r;
-        return r >= K(18446744073709551616.0) ? ~0ull : (uint64_t)r;
-    }
-    if (ib == 32) return r >= K(2147483648.0) ? 0x7fffffffull : r < K(-2147483648.0) ? 0x80000000ull : (uint32_t)(int32_t)r;
-    return r >= K(9223372036854775808.0) ? 0x7fffffffffffffffull : r < K(-9223372036854775808.0) ? 0x8000000000000000ull
-                                                                                              : (uint64_t)(int64_t)r;
-}
-#ifdef RT_FPFORM
-// RT_FPFORM, toward zero (FCVTZS/FCVTZU, the form of almost every conversion the game makes): the host's truncating
-// conversion. CVTTSS2SI/CVTTSD2SI return trunc(y) when it fits the destination and the "integer indefinite" value
-// (the most negative integer) for NaN and every value out of range, so a result other than that value is trunc(y) in
-// range, which is ARM's result as well (saturation and NaN -> 0 only matter outside the range). That value itself
-// goes to FN(toint_x), which also gives it for an in-range trunc(y) of exactly INT_MIN. The unsigned forms convert to
-// 64-bit signed: a 32-bit result in [0, 2^32), a 64-bit one >= 0, is trunc(y) (from (-1, 0) it is 0, as on ARM).
-// y = x * 2^fbits is computed as in FN(toint_x); a denormal x gives |y| < 1 and 0 with or without FZ (under FZ, DAZ
-// reads it as zero). No FPCR read.
-SN uint64_t FN(toint_slow)(Cpu *c, T x, int rm, int fbits, int ib, int uns) { return FN(toint_x)(c, x, rm, fbits, ib, uns); }
-#if NB == 32
-#define FCVTT32(y) _mm_cvttss_si32(_mm_set_ss(y))
-#define FCVTT64(y) _mm_cvttss_si64(_mm_set_ss(y))
-#else
-#define FCVTT32(y) _mm_cvttsd_si32(_mm_set_sd(y))
-#define FCVTT64(y) _mm_cvttsd_si64(_mm_set_sd(y))
-#endif
-#endif
-SI uint64_t FN(toint)(Cpu *c, T x, int rm, int fbits, int ib, int uns) {
-#ifdef RT_FPFORM
-    if (rm == 3) {
-        T y = fbits ? x * (T)(1ull << (fbits - 1)) * K(2) : x;
-        if (!uns && ib == 32) {
-            int32_t r = FCVTT32(y);
-            if (__builtin_expect(r != INT32_MIN, 1)) return (uint32_t)r;
-        } else {
-            int64_t r = FCVTT64(y);
-            int ok = !uns ? r != INT64_MIN : ib == 32 ? (uint64_t)r <= 0xffffffffull : r >= 0;
-            if (__builtin_expect(ok, 1)) return (uint64_t)r;
-        }
-        return FN(toint_slow)(c, x, rm, fbits, ib, uns);
-    }
-#endif
-    return FN(toint_x)(c, x, rm, fbits, ib, uns);
+#define TWO_TO(n) ((T)((u128)1 << (n)))   // n up to 64
+
+// What x, outside the integers of `bits` bits, becomes: the nearest one, and zero for a NaN
+COLD uint64_t FN(out_of_range)(T x, int bits, int is_unsigned) {
+    if (x != x) return 0;
+    if (!is_unsigned) return x < 0 ? 1ull << (bits - 1) : low_bits(bits - 1);
+    if (x <= 0) return 0;
+    return x < TWO_TO(bits) ? (uint64_t)x : low_bits(bits);
 }
 
-// ---- integer -> FP (SCVTF/UCVTF, fixed point), rounded in the FPCR mode
-SN T FN(fromint_slow)(Cpu *c, uint64_t v, int ib, int uns, int fbits) {
+// To an integer of `bits` bits, or to fixed point with `fraction` bits after the point. The host's conversion gives the
+// lowest integer for everything out of range. Unsigned numbers go through a signed one of 64 bits, where the lower
+// half of the unsigned 64-bit ones are.
+#if FP_BITS == 32
+#define HOST_TO_INT32(x) _mm_cvttss_si32(_mm_set_ss(x))
+#define HOST_TO_INT64(x) _mm_cvttss_si64(_mm_set_ss(x))
+#else
+#define HOST_TO_INT32(x) _mm_cvttsd_si32(_mm_set_sd(x))
+#define HOST_TO_INT64(x) _mm_cvttsd_si64(_mm_set_sd(x))
+#endif
+CPU_INLINE uint64_t FN(toint)(Cpu *c, T x, int rounding, int fraction, int bits, int is_unsigned) {
+    if (fraction) x *= TWO_TO(fraction);
+    if (rounding != ROUND_Z) x = FN(integral)(c, x, rounding);
+    if (bits == 32 && !is_unsigned) {
+        int32_t r = HOST_TO_INT32(x);
+        if (__builtin_expect(r != INT32_MIN, 1)) return (uint32_t)r;
+    } else {
+        int64_t r = HOST_TO_INT64(x);
+        if (__builtin_expect(bits == 32 ? !((uint64_t)r >> 32) : is_unsigned ? r >= 0 : r != INT64_MIN, 1)) return r;
+    }
+    return FN(out_of_range)(x, bits, is_unsigned);
+}
+CPU_INLINE VU FN(vtoint)(Cpu *c, VT v, int rounding, int fraction, int is_unsigned) {
+#if FP_BITS == 32
+    VT x = fraction ? v * TWO_TO(fraction) : v;
+    if (rounding != ROUND_Z) x = FN(vintegral)(c, x, rounding);
+    if (!is_unsigned) {   // the lowest integer becomes the highest where x is above all of them, and zero for a NaN
+        VS r = (VS)_mm_cvttps_epi32((__m128)x) ^ (VS)(x >= TWO_TO(31));
+        return (VU)(r & (VS)(x == x));
+    }
+    x = (VT)_mm_max_ps((__m128)x, _mm_setzero_ps());   // zero for a NaN as well
+    VU upper_half = (VU)(x >= TWO_TO(31)), too_large = (VU)(x >= TWO_TO(32));
+    VT rest = x - (VT)(upper_half & (VU)((VT){} + TWO_TO(31)));
+    return ((VU)_mm_cvttps_epi32((__m128)rest) ^ (upper_half & SIGN)) | too_large;
+#else
+    VU r;
+    EACH_LANE(i) r[i] = FN(toint)(c, v[i], rounding, fraction, FP_BITS, is_unsigned);
+    return r;
+#endif
+}
+
+// From an integer, rounded in the FPCR mode. The scaling of fixed point is exact.
+#define FP_FROM_INTEGER(v, bits, is_unsigned)                                                                   \
+    ((is_unsigned) ? (bits) == 32 ? (T)(uint32_t)(v) : (T)(uint64_t)(v) : (bits) == 32 ? (T)(int32_t)(v) : (T)(int64_t)(v))
+COLD T FN(fromint_directed)(const Cpu *c, uint64_t v, int bits, int is_unsigned) {
 #pragma STDC FENV_ACCESS ON
-    unsigned old = simd_rm_enter(c->fpcr);
-    volatile uint64_t vv = v;
-    volatile T r;
-    if (uns) r = ib == 32 ? (T)(uint32_t)vv : (T)vv;
-    else r = ib == 32 ? (T)(int32_t)vv : (T)(int64_t)vv;
-    simd_rm_leave(old);
-    T x = r;
-    if (fbits) x = x / (T)(1ull << (fbits - 1)) / K(2);
-    return x;
+    unsigned was = rounding_begin(c);
+    volatile uint64_t integer = v;
+    volatile T r = FP_FROM_INTEGER(integer, bits, is_unsigned);
+    rounding_end(was);
+    return r;
 }
-// RT_FPFORM: a 32-bit integer converts to double exactly, so the RMode test is left out there (the 2^-fbits scaling
-// of a nonzero integer stays at or above 2^-64: exact as well).
-#if defined(RT_FPFORM) && NB == 64
-#define FROMINT_RM(ib) ((ib) != 32)
+CPU_INLINE T FN(fromint)(Cpu *c, uint64_t v, int bits, int is_unsigned, int fraction) {
+    int exact = bits < FRACTION;
+    T r = exact || __builtin_expect(fpcr_rounding(c) == ROUND_N, 1) ? FP_FROM_INTEGER(v, bits, is_unsigned)
+                                                                    : FN(fromint_directed)(c, v, bits, is_unsigned);
+    return fraction ? r * (1 / TWO_TO(fraction)) : r;
+}
+CPU_INLINE VT FN(vfromint)(Cpu *c, VU v, int fraction, int is_unsigned) {
+    VT r = is_unsigned ? CVT(v, VT) : CVT((VS)v, VT);
+    if (__builtin_expect(fpcr_rounding(c) != ROUND_N, 0))
+        for (int i = 0; i < LANES; i++) r[i] = FN(fromint_directed)(c, v[i], FP_BITS, is_unsigned);
+    return fraction ? r * (1 / TWO_TO(fraction)) : r;
+}
+
+// ---------------------------------------------------------------- estimates
+
+// FRECPE and FRSQRTE have 8 fraction bits, and are the same for all operands of an interval: 1/x and 1/sqrt(x) of its middle,
+// rounded to nearest (the manual's tables; simd_int.h reciprocal_estimate). The intervals come from the upper 8 or 7
+// fraction bits. No middle has its result near enough to a rounding boundary for the host's own rounding to matter.
+#define KEEP_FRACTION(b, n) ((b) & ~(((U)1 << (FRACTION - (n))) - 1))
+#define MIDDLE(b, n) (KEEP_FRACTION(b, n) | (U)1 << (FRACTION - 1 - (n)))
+#define ROUND_FRACTION(b, n) KEEP_FRACTION((b) + ((U)1 << (FRACTION - 1 - (n))), n)
+CPU_INLINE T FN(reciprocal)(T x) { return FN(from)(ROUND_FRACTION(FN(bits)(1 / FN(from)(MIDDLE(FN(bits)(x), 8))), 8)); }
+CPU_INLINE T FN(root_reciprocal)(T x) {
+    return FN(from)(ROUND_FRACTION(FN(bits)(1 / __builtin_elementwise_sqrt(FN(from)(MIDDLE(FN(bits)(x), 7)))), 8));
+}
+
+// For any operand. Those too small or too large for the above are brought to the middle of the range by 2^64 (2^128 would do
+// as well), and the result, which has 9 bits, is put right exactly.
+#define TWO_64 ((T)0x1p64)
+COLD T FN(recpe_any)(const Cpu *c, T x) {
+#pragma STDC FENV_ACCESS ON
+    if (x != x) return FN(nan_of)(c, &x, 1);
+    T size = FN(flush_fz)(c, __builtin_elementwise_abs(x)), r;
+    int negative = FN(bits)(x) >> (FP_BITS - 1);
+    U limit = INF_BITS - 2 * SMALLEST_NORMAL;   // from this on the reciprocal is a denormal number
+    if (FN(bits)(size) == INF_BITS) {
+        r = 0;
+    } else if (size == 0) {
+        r = FN(from)(INF_BITS);
+    } else if (FN(bits)(size) < SMALLEST_NORMAL / 4) {   // more than the largest number: rounded in the FPCR mode
+        int mode = fpcr_rounding(c), away = mode == ROUND_N || mode == (negative ? ROUND_M : ROUND_P);
+        r = FN(from)(INF_BITS - !away);
+    } else if (FN(bits)(size) >= limit) {
+        r = c->fpcr & FPCR_FZ ? 0 : FN(reciprocal)(size / TWO_64) / TWO_64;
+    } else {
+        r = FN(reciprocal)(size * TWO_64) * TWO_64;
+    }
+    return negative ? FN(neg)(r) : r;
+}
+COLD T FN(rsqrte_any)(const Cpu *c, T x) {
+#pragma STDC FENV_ACCESS ON
+    if (x != x) return FN(nan_of)(c, &x, 1);
+    T flushed = FN(flush_fz)(c, x);
+    if (FN(bits)(flushed) << 1 == 0) return FN(from)((FN(bits)(x) & SIGN) | INF_BITS);
+    if (x < 0) return FN(from)(DEFAULT_NAN);
+    if (FN(bits)(x) == INF_BITS) return 0;
+    return FN(root_reciprocal)(x * TWO_64) * (T)0x1p32;   // a denormal number
+}
+
+CPU_INLINE T FN(recpe)(Cpu *c, T x) {
+    U size = FN(bits)(x) & ~SIGN;
+    int usual = size - SMALLEST_NORMAL < INF_BITS - 3 * SMALLEST_NORMAL;
+    return __builtin_expect(usual, 1) ? FN(reciprocal)(x) : FN(recpe_any)(c, x);
+}
+CPU_INLINE T FN(rsqrte)(Cpu *c, T x) {
+    int usual = FN(bits)(x) - SMALLEST_NORMAL < INF_BITS - SMALLEST_NORMAL;   // a normal number above zero
+    return __builtin_expect(usual, 1) ? FN(root_reciprocal)(x) : FN(rsqrte_any)(c, x);
+}
+
+CPU_INLINE int FN(all_below)(VU v, U limit) {   // unsigned
+    VU below = (VU)(v < limit);
+#if FP_BITS == 32
+    return _mm_movemask_ps((__m128)below) == 15;
 #else
-#define FROMINT_RM(ib) 1
+    return _mm_movemask_pd((__m128d)below) == 3;
 #endif
-SI T FN(fromint)(Cpu *c, uint64_t v, int ib, int uns, int fbits) {
-    if (FROMINT_RM(ib) && __builtin_expect(c->fpcr & FPCR_RM, 0)) return FN(fromint_slow)(c, v, ib, uns, fbits);
-    T r;
-    if (uns) r = ib == 32 ? (T)(uint32_t)v : (T)v;
-    else r = ib == 32 ? (T)(int32_t)v : (T)(int64_t)v;
-    if (fbits) r = r / (T)(1ull << (fbits - 1)) / K(2);
+}
+CPU_INLINE VT FN(vrecpe)(Cpu *c, VT v) {
+    VT r = (VT)ROUND_FRACTION((VU)(1 / (VT)MIDDLE((VU)v, 8)), 8);
+    if (__builtin_expect(!FN(all_below)(((VU)v & ~SIGN) - SMALLEST_NORMAL, INF_BITS - 3 * SMALLEST_NORMAL), 0))
+        for (int i = 0; i < LANES; i++) r[i] = FN(recpe)(c, v[i]);
+    return r;
+}
+CPU_INLINE VT FN(vrsqrte)(Cpu *c, VT v) {
+    VT r = (VT)ROUND_FRACTION((VU)(1 / __builtin_elementwise_sqrt((VT)MIDDLE((VU)v, 7))), 8);
+    if (__builtin_expect(!FN(all_below)((VU)v - SMALLEST_NORMAL, INF_BITS - SMALLEST_NORMAL), 0))
+        for (int i = 0; i < LANES; i++) r[i] = FN(rsqrte)(c, v[i]);
     return r;
 }
 
-// ---- reciprocal estimates (bit-exact ARMv8.0 pseudocode)
-SI T FN(recpe)(Cpu *c, T a) {
-    U x = FN(fb)(FN(fz)(c, a)), s = x & SGN;
-    if (FN(isnan)(x)) return FN(nan1)(c, a);
-    if (FN(isinf)(x)) return FN(fv)(s);
-    if (FN(iszero)(x)) return FN(fv)(s | EXPM);
-    U mag = x & ~SGN;
-    if (mag < ((U)1 << (MB - 2))) { // |x| < 2^(emin - 2): result overflows
-        int rm = (c->fpcr >> 22) & 3;
-        int inf = rm == 0 || (rm == 1 && !s) || (rm == 2 && s);
-        return FN(fv)(s | (inf ? EXPM : EXPM - 1));
-    }
-    int64_t e = (int64_t)(mag >> MB);
-    U frac = mag & (((U)1 << MB) - 1);
-    if ((c->fpcr & FPCR_FZ) && e >= (int64_t)((1 << EB) - 3)) return FN(fv)(s); // result would be tiny
-    if (e == 0) {
-        if (!(frac >> (MB - 1))) e = -1, frac = (frac << 2) & (((U)1 << MB) - 1);
-        else frac = (frac << 1) & (((U)1 << MB) - 1);
-    }
-    int scaled = 256 | (int)(frac >> (MB - 8));
-    int64_t re = (int64_t)((1 << EB) - 3) - e;
-    U est = (U)simd_recip_tab[scaled - 256]; // 8 fraction bits
-    U f = est << (MB - 8);
-    if (re == 0) f = (f >> 1) | ((U)1 << (MB - 1));
-    else if (re == -1) f = (f >> 2) | ((U)1 << (MB - 2)), re = 0;
-    return FN(fv)(s | ((U)re << MB) | f);
+// FRECPX: a power of two near 1/|x|, by inverting the exponent
+CPU_INLINE T FN(recpx)(Cpu *c, T x) {
+    if (x != x) return FN(nan_of)(c, &x, 1);
+    U b = FN(bits)(FN(flush_fz)(c, x)), exponent = b & INF_BITS;
+    return FN(from)((b & SIGN) | (exponent ? exponent ^ INF_BITS : INF_BITS - SMALLEST_NORMAL));
 }
-SI T FN(rsqrte)(Cpu *c, T a) {
-    U x = FN(fb)(FN(fz)(c, a)), s = x & SGN;
-    if (FN(isnan)(x)) return FN(nan1)(c, a);
-    if (FN(iszero)(x)) return FN(fv)(s | EXPM);
-    if (s) return FN(fv)(DNAN);
-    if (FN(isinf)(x)) return K(0);
-    int64_t e = (int64_t)(x >> MB);
-    U frac = x & (((U)1 << MB) - 1);
-    if (e == 0) {
-        while (!(frac >> (MB - 1))) frac <<= 1, e--;
-        frac = (frac << 1) & (((U)1 << MB) - 1);
-    }
-    int scaled = (e & 1) ? 128 | (int)(frac >> (MB - 7)) : 256 | (int)(frac >> (MB - 8));
-    int64_t re = ((int64_t)(3 * ((1 << (EB - 1)) - 1) - 1) - e) / 2; // (380 - e) / 2, (3068 - e) / 2
-    U est = (U)simd_rsqrt_tab[scaled - 128];
-    return FN(fv)(((U)re << MB) | (est << (MB - 8)));
+
+// ---------------------------------------------------------------- the forms the generator writes with registers
+#if FP_BITS == 32
+#define fp_op_s(c, op, d, n, m) FP_SETS(d, op_s(c, op, VSF32(n), VSF32(m), 0))
+#define fp_fma_s(c, minus_a, minus_n, d, n, m, a)                                                               \
+    FP_SETS(d, op_s(c, FOP_MADD, (minus_a) ? neg_s(VSF32(a)) : VSF32(a), (minus_n) ? neg_s(VSF32(n)) : VSF32(n), VSF32(m)))
+#define SV_FOP_S(op, Q, d, a, b, e) VW(vf32, Q, d, vop_s(c, op, a, b, e))
+// FMAXV and the like: of both halves, then of the two results
+CPU_INLINE float across_lanes_s(Cpu *c, int op, vf32 v) {
+    return op_s(c, op, op_s(c, op, v[0], v[1], 0), op_s(c, op, v[2], v[3], 0), 0);
 }
-SI T FN(recpx)(Cpu *c, T a) {
-    U x = FN(fb)(FN(fz)(c, a)), s = x & SGN;
-    if (FN(isnan)(x)) return FN(nan1)(c, a);
-    if (!(x & EXPM)) return FN(fv)(s | (EXPM - MINN));
-    return FN(fv)(s | (~x & EXPM));
-}
+#define sv_fred_s(c, op, d, n) FP_SETS(d, across_lanes_s(c, op, VREG(vf32, n)))
+#else
+#define fp_op_d(c, op, d, n, m) FP_SETD(d, op_d(c, op, VSF64(n), VSF64(m), 0))
+#define fp_fma_d(c, minus_a, minus_n, d, n, m, a)                                                               \
+    FP_SETD(d, op_d(c, FOP_MADD, (minus_a) ? neg_d(VSF64(a)) : VSF64(a), (minus_n) ? neg_d(VSF64(n)) : VSF64(n), VSF64(m)))
+#define SV_FOP_D(op, Q, d, a, b, e) VW(vf64, Q, d, vop_d(c, op, a, b, e))
+#endif
+CPU_INLINE T FN(pair)(Cpu *c, int op, T a, T b) { return FN(op)(c, op, a, b, 0); }
 
 #undef FN
-#undef SGN
-#undef EXPM
-#undef QB
-#undef DNAN
-#undef MINN
-#undef VK
-#undef K
-#undef FMA_S
-#undef FMA_V
-#undef FMA_X
-#undef FRINT_FZ
-#undef FROMINT_RM
-#ifdef RT_FPFORM
-#undef FUNORD_V
-#undef FCVTT32
-#undef FCVTT64
-#endif
-#undef FBAD_TH
-#undef FBAD_THV
+#undef T
+#undef U
+#undef VT
+#undef VU
+#undef VS
+#undef LANES
+#undef FRACTION
+#undef SIGN
+#undef SMALLEST_NORMAL
+#undef INF_BITS
+#undef QUIET
+#undef DEFAULT_NAN
+#undef EACH_LANE
+#undef FP_COMPUTE
+#undef ONE_NUMBER
+#undef VECTOR_NUMBER
+#undef VECTOR_FMA
+#undef FP_ROUND
+#undef TWO_TO
+#undef HOST_TO_INT32
+#undef HOST_TO_INT64
+#undef FP_FROM_INTEGER
+#undef KEEP_FRACTION
+#undef MIDDLE
+#undef ROUND_FRACTION
+#undef TWO_64

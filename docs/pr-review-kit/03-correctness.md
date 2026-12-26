@@ -25,12 +25,12 @@
 
 - From the build dir: `totk.exe --selftest`, `--probe-kernel`, `--probe-vkexec`, `--probe-nvn-tex`, `--probe-shader`
   pass.
-- Settings: `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`.
+- Settings: `python tests\settings_test.py --cc clang --mutants`, `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`.
 - Button prompts: `.venv-py314\Scripts\python tests\romfs_prompts_test.py`. Build dirs carry only `romfs-patches`; to
   test PC or Xbox prompts in game, generate the overlay first:
   `.venv-py314\Scripts\python tools\make_romfs_patches.py --version <ver> --prompts pc --out build\<dir>\romfs-patches-pc`,
   then restart the game.
-- Installer: `tests\installer_gui_test.py` (event model, form, catalogs, cancel, display scale).
+- Installer: `tests\setup_core_*_test.py` (reading the game's files, the parts of a build, the window, the command line).
 - Shaders: `tools\shader_census.py --version <ver> --translate`, `tools\xlate_smoke.py`. A change to the
   translator (`tools/xlate/`) needs `build/xlate` rebuilt and changes shader hashes: anything keyed to a shader hash
   breaks with it. One that gives the same bytes keeps its identity (`tools/build_xlate.py` `SAME_ANSWERS`).
@@ -38,7 +38,7 @@
 ## GPU portability
 
 - New Vulkan code queries the feature, extension, format or limit it uses and keeps a working path or a logged
-  fallback without it (provoking vertex and subgroup size pinning in `vk_pipeline.c` are examples).
+  fallback without it (provoking vertex in `vk_allow.c` and subgroup size pinning in `vk_caps.c` are examples).
 - Never hardcode what one GPU reports: alignments, subgroup size (RDNA4 may run wave64, old AMD Vega is wave64 only),
   depth formats, `maxPushDescriptors`.
 - One queue: every submit and present takes `vk_queue_lock`. Presenting from its own thread on a second queue gave

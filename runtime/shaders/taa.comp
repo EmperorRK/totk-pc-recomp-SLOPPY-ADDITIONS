@@ -1,6 +1,6 @@
 #version 450
 // The port's own temporal anti-aliasing (runtime/vk_taa.c, scene_upscaler = taa): each frame's scene is drawn a fraction
-// of a pixel off (vk_dlaa.c's jitter), and the output pixel gathers what the last frames saw of its place. A smaller
+// of a pixel off (cam_jitter.c), and the output pixel gathers what the last frames saw of its place. A smaller
 // scene comes out at the output's size the same way, softer than DLSS or FSR 4 make it.
 //
 // 1. This frame's colour at the output pixel: the 3x3 scene pixels around it, weighted by how near each one's sample

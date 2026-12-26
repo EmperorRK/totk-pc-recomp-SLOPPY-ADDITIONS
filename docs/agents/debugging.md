@@ -38,7 +38,7 @@ cheap steps decide as much as they can before the game starts. Each step ends on
 - **Compile errors in generated C** on a line the generator could not have written are a flipped bit. Regenerate and
   compare hashes; `recomp/` is fine.
 - **A crash that looks like a race.** Try the save first: some saves crash the same way on a real Switch.
-- **A change to the crash report** (`crash_handler` in `runtime/main.c`): `totk.exe --probe-crash-host`,
+- **A change to the crash report** (`runtime/crash.c`): `python tests\program_units_check.py --only crash`, then `totk.exe --probe-crash-host`,
   `--probe-crash-race`, `--probe-crash-call` and `--probe-crash-null` fault on purpose in our code, in two threads at
   once, in a DLL and at address 0.
 - **Theories about locks and threads.** Read the game's own protocol in Ghidra before running anything. Ten runs on

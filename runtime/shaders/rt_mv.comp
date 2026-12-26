@@ -1,7 +1,7 @@
 #version 450
 // Phase 10C — full-resolution camera motion vectors for the ray tracing path, independent of DLSS/FSR/DLAA.
 //
-// The upscalers' own motion-vector pass (shaders/dlaa_mv.comp) only runs when one is armed. RT denoising (SVGF) and RT
+// The upscalers' own motion-vector pass (shaders/scene_motion.comp) only runs when one is armed. RT denoising (SVGF) and RT
 // reflections need the same vectors whether or not one is, so this pass reconstructs each pixel's world position from the
 // G-buffer's linear depth (R32F, 0 at the near plane and 1 at the far plane, the value vk_scene stores) through this
 // frame's camera and projects it through last frame's, writing last frame's window position minus this frame's, in

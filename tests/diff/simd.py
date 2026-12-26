@@ -1,255 +1,152 @@
-"""Differential test of the portable FP/SIMD lowering (recomp/simd_c.py) against Unicorn as a Cortex-A57.
+"""The FP and SIMD part of the translator (recomp/simd_c.py, runtime/simd*.h) against Unicorn.
 
-Needs no game files. Enumerates every opcode bit pattern of the FP/SIMD data-processing space (bits 27..25 = 111),
-the FP/SIMD load/store space and CRC32 with random register fields, and compares which encodings the lifter and
-Unicorn accept. Then a stratified sample of encodings both accept is compiled and run with random interesting
-operands (NaNs, infinities, denormals, +-0, saturation edges, random FPCR.DN/FZ/RMode/AHP): X0-X30, SP, NZCV, V0-V31
-and, for stores, memory must match. FPSR is not compared; the lowering does not model the cumulative exception bits
-or QC.
+First every bit pattern of the opcode fields: the 2^19 of FP and SIMD data processing, the 2^19 of FP and SIMD loads and
+stores, and CRC32. recomp/lifter.py has to accept exactly the encodings that Unicorn's Cortex-A57 runs. Then one
+encoding of each kind, with different registers and once more with its result in one of its sources, and random others up
+to --encodings, are compiled and compared on random operands under every kind of FPCR (tests/diff/engine.py). FPSR is
+not compared, as the translator does not keep its exception and saturation bits.
 
-Adapted from LAS Recomp tools/test_simd.py @ da35b83 (MIT, Copyright (c) 2026 Peiikai).
+Needs no game files. --v-locals K compiles as gen.py --v-locals K does, with V registers in local variables.
 
---v-locals K compiles each test the way gen.py --v-locals K emits it (recomp/vlocals.py, RT_VLOCALS), so the
-register accessors of runtime/simd.h's locals path run too; the game and mod plugin builds use that path.
-
-Usage: simd.py [--encodings N] [--cases K] [--seed S] [--jobs J] [--no-validity] [--filter HEX/MASK] [--v-locals K]
+Usage: simd.py [--encodings N] [--cases K] [--seed S] [--jobs J] [--filter VALUE/MASK] [--no-validity] [--v-locals K]
 """
-import argparse
-import functools
-import os
-import platform
-import random
-import struct
+import multiprocessing as mp
 import sys
 import time
-import zlib
-from collections import Counter, defaultdict
+from collections import Counter
 
+import numpy as np
 import unicorn as uc
 from unicorn import arm64_const as A
 
-from common import BUF, BUF_SIZE, ROOT, Emu, build_harness, diff_state, dis, mnemonic, rand_fpcr, \
-    rand_v, rand_x, run_harness
+from common import scratch
+from a64 import SIGNATURE, dis, is_literal, is_memory, label, prepare_one, registers, single
 from arm64 import Unsupported
+from engine import BUF, BUF_MIDDLE, BUF_SIZE, Suite, arguments, compare
 from lifter import lift
 import vlocals
 
-UC_INVALID = (uc.UC_ERR_INSN_INVALID, uc.UC_ERR_EXCEPTION)
-
-print = functools.partial(print, flush=True)
-BASE_AREA = BUF + 0x8000
-CODE, CODE_SIZE = 0x7210000000, 0x400000
+CODE = 0x7210000000
+CRC32 = 0x1AC04000
 
 
-def is_ldst(w):
-    return (w >> 25) & 1 == 0 and (w >> 27) & 1 == 1
+def candidates(rng):
+    """All opcode patterns, each with random registers. Bits 25 to 27 name the group."""
+    opcode = np.arange(1 << 19, dtype=np.uint32)
+    patterns = (opcode >> 15) << 28 | (opcode & 0x7FFF) << 10
+    crc = np.array([CRC32 | wide << 31 | kind << 10 for wide in (0, 1) for kind in range(8)], dtype=np.uint32).repeat(4)
+    words = np.concatenate([patterns | 0b111 << 25, patterns | 0b110 << 25])
+    out = np.concatenate([words | rng.integers(0, 1 << 10, len(words), dtype=np.uint32),
+                          crc | rng.integers(0, 32, len(crc), dtype=np.uint32) << 16
+                          | rng.integers(0, 1 << 10, len(crc), dtype=np.uint32)])
+    return out[rng.permutation(len(out))]    # so that each worker gets a bit of everything
 
 
-def is_store(w):
-    if not is_ldst(w):
-        return False
-    if (w & 0x3B000000) == 0x18000000:  # literal
-        return False
-    return not (w >> 22) & 1  # L bit, same position for structures, pairs and single registers
+def lifts(w, pc=CODE):
+    try:
+        return lift(w, pc)
+    except Unsupported:
+        return None
 
 
-def is_literal(w):
-    return (w & 0x3F000000) == 0x1C000000
-
-
-def class_key(w):
-    """Opcode signature: register fields (Rd, Rn, Rm) cleared."""
-    if is_ldst(w):
-        return w & 0xFFE0FC00 if (w & 0xBE000000) == 0x0C000000 else w & 0xFFFFFC00
-    return w & 0xFFE0FC00
-
-
-def candidates(r):
-    """Every opcode bit pattern of the FP/SIMD data-processing and load/store spaces, random registers."""
-    out = []
-    for p in range(1 << 19):
-        hi, mid = p >> 15, p & 0x7FFF
-        rr = r.getrandbits(10)
-        out.append((hi << 28) | (0b111 << 25) | (mid << 10) | rr)  # data processing
-        out.append((hi << 28) | (1 << 27) | (1 << 26) | (mid << 10) | rr)  # loads/stores
-    for sf in (0, 1):
-        for C in (0, 1):
-            for sz in range(4):
-                for _ in range(4):
-                    out.append((sf << 31) | (0b0011010110 << 21) | (r.getrandbits(5) << 16) | (0b010 << 13) |
-                               (C << 12) | (sz << 10) | r.getrandbits(10))
+def accepted(words):
+    """For each word, whether the lifter and whether Unicorn takes it."""
+    mu = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
+    mu.ctl_set_cpu_model(A.UC_CPU_ARM64_A57)
+    mu.reg_write(A.UC_ARM64_REG_CPACR_EL1, 3 << 20)
+    mu.mem_map(BUF, BUF_SIZE)
+    mu.mem_map(CODE, (4 * len(words) + 0xFFFF) & ~0xFFFF)
+    mu.mem_write(CODE, words.astype('<u4').tobytes())
+    bases = [*range(A.UC_ARM64_REG_X0, A.UC_ARM64_REG_X0 + 29), A.UC_ARM64_REG_X29, A.UC_ARM64_REG_X30, A.UC_ARM64_REG_SP]
+    bases = [(r, BUF_MIDDLE) for r in bases]
+    out = np.zeros((len(words), 2), dtype=bool)
+    for i, w in enumerate(words.tolist()):
+        out[i, 0] = lifts(w, CODE + 4 * i) is not None
+        if i % 64 == 0:                 # accesses move the base registers
+            mu.reg_write_batch(bases)
+        try:
+            mu.emu_start(CODE + 4 * i, CODE + 4 * i + 4)
+            out[i, 1] = True
+        except uc.UcError as e:         # a bad address still means that the encoding exists
+            out[i, 1] = e.errno not in (uc.UC_ERR_INSN_INVALID, uc.UC_ERR_EXCEPTION)
     return out
 
 
-def validity(ws, emu):
-    """Map word -> (the lifter accepts, Unicorn accepts); words are placed at CODE + 4i."""
-    mu = emu.mu
-    res = {}
-    step = CODE_SIZE // 4
-    for base in range(0, len(ws), step):
-        chunk = ws[base:base + step]
-        mu.mem_write(CODE, struct.pack(f'<{len(chunk)}I', *chunk))
-        mu.ctl_remove_cache(CODE, CODE + CODE_SIZE)
-        state = list(zip(emu.xregs, [BASE_AREA] * 31)) + [(A.UC_ARM64_REG_SP, BASE_AREA)]
-        for i, w in enumerate(chunk):
-            pc = CODE + 4 * i
-            try:
-                lift(w, pc)
-                lok = True
-            except Unsupported:
-                lok = False
-            if i % 32 == 0:
-                mu.reg_write_batch(state)
-            try:
-                mu.emu_start(pc, pc + 4, count=1)
-                uok = True
-            except uc.UcError as e:
-                uok = e.errno not in UC_INVALID
-            res[w] = (lok, uok)
-    return res
+def with_overlap(w, rng):
+    """w with its destination register among its sources."""
+    _, n, _, m = registers(w)
+    return w & ~31 | (n if rng.random() < 0.5 else m)
 
 
-def make_case(r, w):
-    fpcr = rand_fpcr(r)
-    v = [rand_v(r) for _ in range(32)]
-    nzcv = r.getrandbits(4) << 28
-    sp = BASE_AREA + r.randrange(0, 0x100, 16)
-    if is_ldst(w):
-        x = [BASE_AREA + r.randrange(0, 0x100) for _ in range(31)]
-        rm = (w >> 16) & 31
-        if rm < 31 and rm != (w >> 5) & 31:
-            reg_off = (w & 0x3B200C00) == 0x38200800  # register offset
-            post_reg = (w & 0xBF800000) in (0x0C800000, 0x0D800000)
-            if reg_off or post_reg:
-                x[rm] = r.randrange(0, 0x100)
-    else:
-        x = [rand_x(r) for _ in range(31)]
-    return fpcr, x, sp, nzcv, v
+def choose(words, count, rng):
+    """One word per signature, the same with an overlap, then others."""
+    _, first = np.unique(words & np.uint32(SIGNATURE), return_index=True)
+    picks = dict.fromkeys(words[first].tolist())
+    for w in list(picks):
+        if not is_memory(w) and lifts(twin := with_overlap(w, rng)):
+            picks[twin] = None
+    kinds = len(first)
+    for w in words.tolist():
+        if len(picks) >= count:
+            break
+        picks[w] = None
+    if len(picks) > count:              # a small run: any of them
+        picks = [list(picks)[i] for i in rng.permutation(len(picks))[:count]]
+    return list(picks), kinds
+
+
+class Simd(Suite):
+    name = 'simd'
+
+    def prepare(self, program, state, pool):
+        prepare_one(program.words[0], state, pool)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = arguments(__doc__, cases=20)
     ap.add_argument('--encodings', type=int, default=20000)
-    ap.add_argument('--cases', type=int, default=8)
-    ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
-    ap.add_argument('--no-validity', action='store_true', help='skip the full validity enumeration')
-    ap.add_argument('--filter', help='only encodings with (w & MASK) == VAL, as VAL/MASK in hex')
-    ap.add_argument('--show', type=int, default=40)
-    ap.add_argument('--v-locals', type=int, default=0, help='gen.py --v-locals: V registers per test in locals')
-    ap.add_argument('--cflags', default='-march=x86-64-v3' if platform.machine().lower() in ('amd64', 'x86_64') else '')
+    ap.add_argument('--no-validity', action='store_true', help='test a sample without going through all encodings')
+    ap.add_argument('--filter', metavar='VALUE/MASK', help='only words with these bits, in hex')
+    ap.add_argument('--v-locals', type=int, default=0, metavar='K')
     args = ap.parse_args()
-    r = random.Random(args.seed)
-    t0 = time.time()
-    emu = Emu([(CODE, bytes(CODE_SIZE))])
-    cands = candidates(r)
+    rng, began = np.random.default_rng(args.seed), time.time()
+    words = candidates(rng)
     if args.filter:
-        val, mask = (int(x, 16) for x in args.filter.split('/'))
-        cands = [w for w in cands if (w & mask) == val]
+        value, mask = (np.uint32(int(t, 16)) for t in args.filter.split('/'))
+        words = words[words & mask == value]
     if args.no_validity:
-        val = validity(r.sample(cands, min(len(cands), args.encodings * 4)), emu)
-    else:
-        val = validity(cands, emu)
-    agree = Counter()
-    only = defaultdict(list)
-    for w, (lok, uok) in val.items():
-        agree[(lok, uok)] += 1
-        if lok != uok:
-            only['lifter' if lok else 'unicorn'].append(w)
-    print(f'validity: {len(val)} encodings, both valid {agree[(True, True)]}, both invalid {agree[(False, False)]}, '
-          f'lifter-only {agree[(True, False)]}, unicorn-only {agree[(False, True)]} ({time.time() - t0:.0f}s)')
-    for kind in ('lifter', 'unicorn'):
-        ws = only[kind]
-        if ws:
-            print(f'  {kind}-only by mnemonic: {dict(Counter(mnemonic(w) for w in ws).most_common(30))}')
-            for w in ws[:args.show // 2]:
-                print(f'    {w:08x} {dis(w)}')
+        words = words[:8 * args.encodings]
+    parts = np.array_split(words, max(1, min(args.jobs, len(words) // 1000)))
+    with mp.Pool(len(parts)) as pool:
+        taken = np.concatenate(pool.map(accepted, parts))
+    ours, theirs = taken.T
+    print(f'encodings: {len(words)}, valid {np.count_nonzero(ours & theirs)}, only for the lifter '
+          f'{np.count_nonzero(ours & ~theirs)}, only for Unicorn {np.count_nonzero(theirs & ~ours)} ({time.time() - began:.0f} s)')
+    wrong = words[ours != theirs].tolist()
+    if wrong:
+        print('  by instruction:', dict(Counter(dis(w).split()[0] for w in wrong).most_common(30)))
+        for w in wrong[:args.show]:
+            print(f'  {label(w)}: {"the lifter takes it, Unicorn does not" if lifts(w) else "the lifter does not know it"}')
 
-    # Stratified sample of valid encodings: one per opcode signature first.
-    valid = [w for w, (lok, uok) in val.items() if lok and uok]
-    r.shuffle(valid)
-    seen, pick = set(), []
-    for w in valid:
-        k = class_key(w)
-        if k not in seen:
-            seen.add(k)
-            pick.append(w)
-    picked = set(pick)
-    pick = (pick + [w for w in valid if w not in picked])[:args.encodings]
-    # Placed at CODE + 4i; literal loads get an offset into the code region.
-    for i, w in enumerate(pick):
-        pc = CODE + 4 * i
+    picks, kinds = choose(words[ours & theirs], args.encodings, rng)
+    print(f'{kinds} kinds of instructions')
+    for i, w in enumerate(picks):       # literals are read from the code itself
         if is_literal(w):
-            tgt = CODE + r.randrange(0, (len(pick) * 4 + 0x1000) & ~3, 4)
-            pick[i] = (w & ~(0x7FFFF << 5)) | ((((tgt - pc) >> 2) & 0x7FFFF) << 5)
-    code_bytes = struct.pack(f'<{len(pick)}I', *pick) + bytes(0x1000 + 64)
-    insns = [lift(w, CODE + 4 * i) for i, w in enumerate(pick)]
-    bodies = [insn.code for insn in insns]
-    prelude = ''
-    if args.v_locals:
-        stats = Counter()
-        bodies = [' '.join(vlocals.fill(insn.open_v, args.v_locals, False, stats)) for insn in insns]
-        prelude = '#define RT_VLOCALS 1\n'
-        print(f'v-locals {args.v_locals}: {dict(stats)}')
-    work = ROOT / 'build' / 'test' / ('simd-vloc' if args.v_locals else 'simd')
-    work.mkdir(parents=True, exist_ok=True)
-    t1 = time.time()
-    exe = build_harness(work, bodies, args.jobs, args.cflags, prelude)
-    print(f'compiled {len(bodies)} tests ({time.time() - t1:.0f}s)')
-
-    mu = emu.mu
-    mu.mem_write(CODE, code_bytes)
-    mu.ctl_remove_cache(CODE, CODE + CODE_SIZE)
-    buf0 = bytes(r.getrandbits(8) for _ in range(4096)) * (BUF_SIZE // 4096)
-    mu.mem_write(BUF, buf0)
-    code_path = work / 'code.bin'
-    code_path.write_bytes(code_bytes)
-    cases, expect = [], []
-    t2 = time.time()
-    for k, w in enumerate(pick):
-        pc = CODE + 4 * k
-        st = is_store(w)
-        for _ in range(args.cases):
-            fpcr, x, sp, nzcv, v = make_case(r, w)
-            try:
-                ox, osp, onz, opc, ov = emu.run(pc, fpcr, x, sp, nzcv, v)
-            except uc.UcError:
-                if st:
-                    mu.mem_write(BUF, buf0)
-                continue
-            mh = 0
-            if st:
-                mh = zlib.crc32(bytes(mu.mem_read(BUF, BUF_SIZE)))
-                mu.mem_write(BUF, buf0)
-            cases.append((k, fpcr, x, sp, nzcv, v, st))
-            expect.append((ox, osp, onz, opc, ov, mh))
-    print(f'unicorn: {len(cases)} cases ({time.time() - t2:.0f}s)')
-
-    t3 = time.time()
-    recs, err = run_harness(exe, work, buf0, cases, [(CODE, code_path)])
-    print(f'harness: {len(recs)} of {len(cases)} cases ({time.time() - t3:.0f}s)')
-    if err:
-        k = cases[len(recs)][0] if len(recs) < len(cases) else None
-        print(f'harness failed: {err}' + (f', stopped at {pick[k]:08x} {dis(pick[k])}' if k is not None else ''))
-
-    fails, nfail = {}, 0
-    for case, want, got in zip(cases, expect, recs):
-        k, v, st = case[0], case[5], case[6]
-        d = diff_state(got, want, check_pc=False, check_mem=st)
-        if d:
-            nfail += 1
-            w = pick[k]
-            if w not in fails:
-                ins = [f'v{j}={v[j]:032x}' for j in sorted({(w >> 5) & 31, (w >> 16) & 31, w & 31})]
-                fails[w] = (case[1], d[:3], ins)
-    print(f'{len(pick)} encodings, {len(cases)} cases: {nfail} failing cases, {len(fails)} failing encodings '
-          f'({time.time() - t0:.0f}s total)')
-    if fails:
-        print('  failing by mnemonic:', dict(Counter(mnemonic(w) for w in fails).most_common(40)))
-    for w, (fpcr, d, ins) in list(fails.items())[:args.show]:
-        print(f'  {w:08x} {dis(w):40} fpcr={fpcr:x} {"; ".join(d)}')
-        print(f'      {" ".join(ins)}')
-    return 1 if fails or err else 0
+            picks[i] = w & ~(0x7FFFF << 5) | (int(rng.integers(0, len(picks))) - i & 0x7FFFF) << 5
+    programs, stats = [], Counter()
+    for i, w in enumerate(picks):
+        ins = lift(w, CODE + 4 * i)
+        programs.append(single(w, CODE + 4 * i, ins))
+        if args.v_locals:
+            programs[-1].body = ' '.join(vlocals.fill(ins.open_v, args.v_locals, False, stats))
+    with scratch('simd-code') as folder:
+        code = f'{folder}/code.bin'
+        np.array(picks + [0] * 64, dtype='<u4').tofile(code)
+        suite = Simd([(CODE, code)])
+        if args.v_locals:
+            suite.prelude = '#define RT_VLOCALS 1\n'
+        failed = compare(suite, programs, args)
+    return 1 if failed or wrong else 0
 
 
 if __name__ == '__main__':

@@ -8,6 +8,6 @@
 // values changed, or -1 with nothing changed when p is not an event flow the port can read.
 int quick_travel_patch(uint8_t *p, size_t n, unsigned *was, unsigned *now);
 
-// Event/EventFlow/DmF_SY_WarpIn*.bfevfl.zs or DmF_SY_WarpOut.bfevfl.zs shortened, for romfs.c packed_overlay: 0 with
+// Event/EventFlow/DmF_SY_WarpIn*.bfevfl.zs or DmF_SY_WarpOut.bfevfl.zs shortened, for rom_made.c change: 0 with
 // the setting off; in NULL asks only whether the setting is on.
 int quick_travel_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);

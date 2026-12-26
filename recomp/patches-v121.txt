@@ -163,7 +163,7 @@ site fov main 1252194 bd413e60 f81f0fea @page:x10 bd413e60 bd403d48 1e280800 f84
 # (main+0x867ae4), the packaged texture loader's SetStorage offset and data source (main+0xad43f0, main+0xad440c) and
 # the two copy-and-flush helpers (main+0xad40f0, main+0x867974) all use 64-bit offsets, the delta of a pool inside its
 # parent pool included (+0x128 and the parent's +0x18, read as words before). The flush range masks keep all 64 bits
-# (the 32- and 34-bit masks dropped the high part). It lifts the 4 GiB pool limit (resolution.c tex_heap_extra_kib).
+# (the 32- and 34-bit masks dropped the high part). It lifts the 4 GiB pool limit (heap_growth.c reach_kib).
 # With it off, pooloff below keeps the unsigned 32-bit offsets. Every original word was checked against the 1.2.1 main
 # and every replacement disassembled.
 set pool64   TOTK_POOL64_PATCH   1
@@ -1323,7 +1323,7 @@ spin sdk 4576a8 4576cc   # 10 instructions; only reads
 
 # Size of the sun's shadow map. main+0xcebdf4 works it out every frame: 960 at most in the field, down to about 400
 # near the ground, which looks blocky, and every change makes leaf shadows jump. The size comes from page +92 instead,
-# just before it is rounded up to a multiple of 8 (runtime/resolution.c shadow_init).
+# just before it is rounded up to a multiple of 8 (runtime/resolution.c tell_shadow_size).
 site shadow main cec22c 11001d6b @load:w11+5c 11001d6b   # add w11, w11, #7 -> w11 = page+92; add w11, w11, #7
 
 # How far the sun's shadows reach (issue #606). The shadow parameters of the scene do not count on 1.2.1: the game's
@@ -1335,7 +1335,7 @@ site cascade main cec36c bc29d945 @page:x3 bd404070 1e269011 1e311a10 1e3008b0 b
 
 # How far grass grows. Blades stand on a square map around the camera. Its constructor (from main+0xfe58b4) and
 # main+0x1a30a28 load the map's extent in metres, its step and its two texture sizes as constants; they come from page
-# +128 to +144, scaled together (runtime/resolution.c res_grass_range).
+# +128 to +144, scaled together (runtime/resolution.c tell_grass).
 site grass main fe58b4 52a84f48 @load:w8+80   # mov w8, #0x427a0000 -> w8 = page+128
 site grass main fe58c0 52a80f48 @load:w8+84   # mov w8, #0x407a0000 -> w8 = page+132
 site grass main fe58ec 52802002 @load:w2+88   # mov w2, #0x100 -> w2 = page+136
@@ -1682,7 +1682,7 @@ site spurchime main 1af5240 f9400d00 f9400d00 bd405000 1e203920 1e260009 37f800c
 #   ldr x0, [x8, #0x18] (Recover); ldr s0, [x0, #0x50] (speed); fsub s0, s9, s0; fmov w9, s0;
 #   tbnz w9, #31, 0x1af5258 (frame < speed: skip Play)
 
-# The game's zstd decoder through the host's libzstd (runtime/ov_zstd.c), as in patches-v143.txt. In 1.2.1
+# The game's zstd decoder through the host's libzstd (runtime/guest_zstd.c), as in patches-v143.txt. In 1.2.1
 # ZSTD_decompressMultiFrame is main+0x7bd0b0 and its wrapper ZSTD_decompress_usingDDict main+0x7bd0a0 (the same
 # mov x7, x5; mov x5, xzr; mov x6, xzr; b as 1.4.3, so the arguments are unchanged). Each site below is the 1.2.1
 # counterpart of a 1.4.3 site: the caller has the same argument setup before the call. Not main+0x1386580: it is the
@@ -1799,7 +1799,7 @@ set heapwatch TOTK_HEAP_WATCH 1
 site heapwatch main b6e9bc aa1f03f3 @call:main+472bec0 aa1f03f3   # mov x19, xzr
 site heapwatch main 2a299c0 aa1f03f7 @call:main+472bed0 aa1f03f7   # mov x23, xzr
 
-# Hide lens flare (TOTK_HIDE_LENS_FLARE, Lighting tab; runtime/gfx_present.c lens_flare_live switches it live). The
+# Hide lens flare (TOTK_HIDE_LENS_FLARE, Lighting tab; runtime/gfx_present.c patches_follow switches it live). The
 # environment manager keeps two copies of its request block (main+0xb36bb8: the index at +0x2380, a copy every 0xd20
 # bytes from +0x940) and at each update copies the current one into the other and makes that one current. Bit 43 of
 # the block's first word asks for no lens flare: the event command ExecuteWmSetDisableLensFlare sets it
@@ -1870,13 +1870,13 @@ site ragdoll main 1d74a4c 910003e1 @host:eb0   # mov x1, sp -> bl page+0xeb0
 # explicitly to pool A + pool B + 24 MiB (leaving the rest of ゲームグラフィックス free) and negating the NVN pool's
 # alignment (sead::ExpHeap::tryAlloc reverse direction) places the NVN pool at the top of the sub-heap and keeps the
 # small CPU-side texture objects at the bottom, right next to the manager. The runtime switches the set off unless the
-# growth is past 6400 MiB (runtime/resolution.c texplace_on). Appended last so every set above keeps its
+# growth is past 6400 MiB (runtime/heap_growth.c heap_texture_far). Appended last so every set above keeps its
 # number.
 set texplace TOTK_TEXPLACE_PATCH 1
 site texplace main eb29d4 aa1f03e0 a941aeaa 8b0b0140 d2a0300a 8b0a0000   # mov x0, xzr -> ldp x10, x11, [x21, #0x18]; add x0, x10, x11; movz x10, #0x180, lsl #16; add x0, x0, x10 (+24 MiB)
 site texplace main eb2a54 b9405102 b9405102 4b0203e2                    # ldr w2, [x8, #0x50] -> + neg w2, w2 (allocate NVN pool from top of TextureHeap)
 
-# Rupee and Poe popups (TOTK_HIDE_RUPEE_POPUP, TOTK_HIDE_POE_POPUP, QOL tab; runtime/gfx_present.c popup_sets_live
+# Rupee and Poe popups (TOTK_HIDE_RUPEE_POPUP, TOTK_HIDE_POE_POPUP, QOL tab; runtime/gfx_present.c patches_follow
 # switches them live). The top-right counter (layout NumDisplay_00) opens by itself when a count changes: one function
 # per currency compares or takes the new count and asks for the counter with the currency's icon (main+0xb6778c; icon 1
 # Rupee in main+0xb61d6c, icon 8 MinusRupee, the Poes, in main+0x1a5fe64). Without that one call the count still

@@ -161,7 +161,7 @@ The upscalers' motion-vector pass only runs when DLSS, FSR or DLAA is armed. SVG
 vectors in every configuration, so k_rt_mv.c runs its own full-resolution RG16F camera pass whenever hardware RT
 does: shaders/rt_mv.comp reconstructs each pixel's world position from the G-buffer's linear depth through this
 frame's camera view-projection and projects it through last frame's (VkSceneCam.vp/prev_vp), writing last frame's
-window position minus this frame's in render pixels, with no jitter — the same convention as dlaa_mv.comp but with no
+window position minus this frame's in render pixels, with no jitter — the same convention as scene_motion.comp but with no
 upscaler dependency. 
 t_mv = 0 turns it off; hwrt_debug = 10 draws the vectors (red/green scaled, blue = length).
 
