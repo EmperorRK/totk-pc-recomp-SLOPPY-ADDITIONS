@@ -90,8 +90,8 @@ The latest setup includes the features below. Each dated entry records what chan
 ## Unreleased
 
 - **Ray tracing uses less graphics memory:** turning it off in the menu now gives its memory (about 480 MB) back a
-  moment later; before, that took a restart. On a card with little memory to spare it uses smaller buffers, about 290 MB, so there is
-  more left for textures. In the largest views, far ground may then cast no ray-traced shadow.
+  moment later; before, that took a restart. On a card with little memory to spare it uses smaller buffers, about
+  290 MB, so there is more left for textures. In the largest views, far ground may then cast no ray-traced shadow.
 - **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
   camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
 
