@@ -84,13 +84,15 @@ int vk_cfx_image(VkCfxImg *i, uint32_t w, uint32_t h, VkFormat fmt, int *fresh) 
     // waiting for the GPU there would be a hitch
     if (i->view) vk_defer_view(i->view);
     if (i->img) vk_defer_image(i->img, i->mem);
-    *i = (VkCfxImg){0};
+    const uint8_t attachment = i->attachment;
+    *i = (VkCfxImg){.attachment = attachment};
     VkCtx *c = vk_ctx();
     VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = fmt,
                             .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
                             .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                     (attachment ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0)};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
     VkImage img = VK_NULL_HANDLE;
     VmaAllocation mem = NULL;
@@ -111,7 +113,7 @@ int vk_cfx_image(VkCfxImg *i, uint32_t w, uint32_t h, VkFormat fmt, int *fresh) 
                            .pImageMemoryBarriers = &b};
     vkCmdPipelineBarrier2(vk_upload_begin(), &di);
     vk_upload_end();
-    *i = (VkCfxImg){img, mem, view, w, h, fmt};
+    *i = (VkCfxImg){img, mem, view, w, h, fmt, attachment};
     if (fresh) *fresh = 1;
     return 1;
 }

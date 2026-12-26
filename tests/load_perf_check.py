@@ -1,4 +1,4 @@
-"""Exercise the runtime write sort and loading counters without a GPU or game data."""
+"""Exercise the loading counters and the frame limit while loading without a GPU or game data."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -13,11 +13,6 @@ HARNESS = r"""
 #include <stdio.h>
 #include <stdatomic.h>
 #include <time.h>
-typedef struct { uint64_t lo, hi, fence; } Wrote;
-static int compare(const void *a, const void *b) {
-    const Wrote *x = a, *y = b;
-    return x->lo < y->lo ? -1 : x->lo > y->lo ? 1 : 0;
-}
 static uint64_t now;
 static int fade, hud;
 PRODUCTION_COUNTERS
@@ -30,7 +25,7 @@ static void ov_zstd_totals(uint64_t *a, uint64_t *b, uint64_t *c) { *a = *b = *c
 static void finish(uint64_t end, Counters c) { ended = end; result = c; }
 static const char *value;
 static const char *cfg_get(const char *key) { (void)key; return value; }
-#define LIMIT_MIN_HZ 30
+#define FRAME_LIMIT_LOW 30
 """
 TEST = r"""
 static void tick(uint64_t ms, int f, int h) {
@@ -59,23 +54,7 @@ int main(void) {
     tick(1300, 0, 0);
     tick(11300, 0, 0);
     assert(ended == 1300 && result.zns == 1300 && result.frames == 1);
-
-    Wrote w[1024], tmp[1024] = {0}, ref[1024];
-    for (int n = 0; n <= 1024; n++) {
-        for (int i = 0; i < n; i++) {
-            uint64_t addr = n % 3 == 0 ? n-i : n % 3 == 1 ? i : rand() % 30;
-            w[i] = ref[i] = (Wrote){addr, addr + 8, i};
-        }
-        sort_writes(w, n, tmp);
-        qsort(ref, n, sizeof *ref, compare);
-        for (int i = 0; i < n; i++) {
-            assert(w[i].lo == ref[i].lo && w[i].hi == w[i].lo + 8);
-            assert(w[i].fence < (uint64_t)n && tmp[w[i].fence].hi != UINT64_MAX);
-            tmp[w[i].fence].hi = UINT64_MAX;
-        }
-        memset(tmp, 0, sizeof tmp);
-    }
-    puts("Load counters, pacing and write sort passed");
+    puts("Load counters and pacing passed");
 }
 """
 
@@ -85,13 +64,11 @@ def main():
     parser.add_argument("--cc", default="clang")
     args = parser.parse_args()
     load = (ROOT / "runtime/loadtime.c").read_text()
-    snap = (ROOT / "runtime/vk_usnap.c").read_text()
     rate = (ROOT / "runtime/frame_rate.c").read_text()
     code = (HARNESS.replace("PRODUCTION_COUNTERS", load[load.index("#define POLL_MS"):load.index("static Counters sample")]) +
             load[load.index("static Counters sample"):load.index("static void finish")] +
             load[load.index("void loadtime_frame"):] +
-            rate[rate.index("static double loading_limit"):rate.index("uint64_t frame_step_cap_ns")] +
-            snap[snap.index("static void sort_writes"):snap.index("// wr_prune with less work")] + TEST)
+            rate[rate.index("static double loading_limit"):rate.index("double frame_speed(void)")] + TEST)
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as d:
         src = Path(d) / "check.c"

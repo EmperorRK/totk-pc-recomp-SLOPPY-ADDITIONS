@@ -6,7 +6,7 @@
 // hangs, or one left in the background. A PC that slept wakes up to a very long second, which counts as two.
 //
 // The total is kept beside the saves, so it moves with them: <profile>/playtime.txt holds "total_seconds <n>". It is
-// written every half minute while it grows, and when the game ends (boot.c, svc.c and gfx_present.c call playtime_save),
+// written every half minute while it grows, and when the game ends (boot.c, svc.c and window_state.c call playtime_save),
 // so a crash costs half a minute at most. Nothing may ever lose a player's number: a file that reads otherwise is copied to
 // playtime.txt.bad before a new count begins, and when that fails, or the file cannot be read, nothing is counted this
 // run. A scripted run (--seconds) shows the total and does not count.

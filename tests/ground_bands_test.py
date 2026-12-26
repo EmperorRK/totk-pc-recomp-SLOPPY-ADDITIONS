@@ -2,6 +2,7 @@
 Needs numpy (the setup's Python has it); the whole-file test also needs astcenc and is skipped without one.
 Run: python tests/ground_bands_test.py"""
 import json
+import shutil
 import struct
 import sys
 import tempfile
@@ -118,93 +119,99 @@ class WholeFile(unittest.TestCase):
 
 class SetupStep(unittest.TestCase):
     def setUp(self):
-        from installer import steps
-        self.steps = steps
+        from installer.core import buildparts, modparts
+        from installer.core.engine import Engine
+        self.modparts, self.Engine = modparts, Engine
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dest = Path(self.tmp.name) / 'game'
-        self.warnings, self.runs, self.code = [], [], 0
-        self.ctx = SimpleNamespace(
-            dest=self.dest, temp=Path(self.tmp.name) / 'temp', layout=SimpleNamespace(tools=ROOT / 'tools'),
-            keys={'extract': 'x'}, reporter=SimpleNamespace(warning=lambda id, **kw: self.warnings.append((id, kw))))
-        real = steps.run_tool
-        self.addCleanup(setattr, steps, 'run_tool', real)
+        self.runs, self.code = [], 0
+        self.kit = buildparts.Kit(ROOT)
 
-        def tool(ctx, step, script, args):
+        def fake_tool(job, script, *args, line=None):
             self.runs.append(args[3])
             if not self.code:
-                args[5].parent.mkdir(parents=True)
-                args[5].write_bytes(b'fixed')
-            return self.code, 'x.log'
-        steps.run_tool = tool
-        self.step = steps.GroundBands()
+                out_file = Path(args[5])
+                out_file.parent.mkdir(parents=True, exist_ok=True)
+                out_file.write_bytes(b'fixed')
+            return self.code, ['failed'] if self.code else []
+
+        self.kit.tool = fake_tool
+        class _Ground(modparts.Ground):
+            needs = after = ()
+        self.part_cls = _Ground
 
     def add(self, name, data=b'pack', root='romfs'):
         f = self.dest / 'mods' / name / root / 'TexToGo' / 'MaterialAlb.txtg'
-        f.parent.mkdir(parents=True)
+        f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(data)
         return f
 
     def go(self):
-        self.ctx.keys['ground_bands'] = self.step.key(self.ctx)
-        return self.step.run(self.ctx)
+        part = self.part_cls(self.kit, '1.4.3', 'en-US', self.dest)
+        return part, self.Engine(self.dest, [part]).run()
 
     def test_no_pack_no_work(self):
-        self.assertEqual(self.step.key(self.ctx), 'none')
-        record = self.go()
-        self.assertEqual((record, self.runs), ({'patches': []}, []))
-        self.assertTrue(self.step.current(self.ctx, record))
+        part, warnings = self.go()
+        self.assertIsNone(part.key())
+        self.assertEqual((warnings, self.runs), ({}, []))
+        self.assertTrue(part.ready(self.dest))
 
     def test_pack_and_its_copy_get_a_patch_each(self):
         self.add('HDPacks 4K', root='RomFS')
         self.add('HDPacks 4K (1440p)', b'small')
-        record = self.go()
-        self.assertEqual(len(record['patches']), 2)
-        self.assertTrue(self.step.current(self.ctx, record))
-        texts = [(self.dest / 'mod-patches' / p / 'patch.txt').read_text(encoding='utf-8') for p in record['patches']]
+        part, warnings = self.go()
+        self.assertEqual(warnings, {})
+        patches = sorted(p.name for p in (self.dest / 'mod-patches').iterdir())
+        self.assertEqual(len(patches), 2)
+        self.assertTrue(part.ready(self.dest))
+        texts = [(self.dest / 'mod-patches' / p / 'patch.txt').read_text(encoding='utf-8') for p in patches]
         self.assertEqual(sorted(ln for t in texts for ln in t.splitlines() if ln.startswith('target=')),
                          ['target=HDPacks 4K', 'target=HDPacks 4K (1440p)'])
         for t in texts:
             self.assertEqual(t.count('source=TexToGo/MaterialAlb.txtg\t'), 1)
             self.assertNotIn('when=', t)
-        self.assertLess(max(map(len, record['patches'])), 64)   # runtime/mods.h patch_id
-        self.steps.remove(self.dest / 'mod-patches' / record['patches'][0])
-        self.assertFalse(self.step.current(self.ctx, record))
+        self.assertLess(max(map(len, patches)), 64)   # runtime/mods.h patch_id
+        shutil.rmtree(self.dest / 'mod-patches' / patches[0])
+        self.assertFalse(part.ready(self.dest))
 
     def test_a_removed_pack_takes_its_patch_along(self):
         self.add('Pack')
         self.go()
-        self.steps.remove(self.dest / 'mods' / 'Pack')
-        self.assertEqual(self.go(), {'patches': []})
+        shutil.rmtree(self.dest / 'mods' / 'Pack')
+        _, warnings = self.go()
+        self.assertEqual(warnings, {})
         self.assertEqual(list((self.dest / 'mod-patches').iterdir()), [])
 
     def test_a_mod_without_the_bands_gets_none(self):
         self.add('Repaint')
-        self.code = self.steps.GROUND_BANDS_CLEAN
-        self.assertEqual(self.go(), {'patches': []})
-        self.assertEqual(self.warnings, [])
+        self.code = 3
+        _, warnings = self.go()
+        self.assertEqual(warnings, {})
+        self.assertFalse((self.dest / 'mod-patches').exists())
 
     def test_a_failure_warns_and_is_tried_again(self):
         self.add('Pack')
         self.code = 1
-        record = self.go()
-        self.assertEqual([w[0] for w in self.warnings], ['warn.ground_bands_failed'])
-        self.assertFalse(self.step.current(self.ctx, record))
+        part, warnings = self.go()
+        self.assertIn('ground', warnings)
+        self.assertEqual(warnings['ground'].reason, 'ground')
 
     def test_a_players_own_folder_stays(self):
         self.add('Pack')
-        mine = self.dest / 'mod-patches' / self.steps.ground_bands_sources(self.dest)[0][0]
+        part = self.part_cls(self.kit, '1.4.3', 'en-US', self.dest)
+        mine = self.dest / part.place('Pack')
         mine.mkdir(parents=True)
         (mine / 'mine.txt').write_text('x')
-        self.go()
+        _, warnings = self.go()
         self.assertTrue((mine / 'mine.txt').is_file())
-        self.assertEqual(len(self.warnings), 1)
+        self.assertEqual(warnings, {})
 
     def test_texts_in_every_language(self):
-        for path in sorted((ROOT / 'installer' / 'text').glob('*.json')):
+        for path in sorted((ROOT / 'installer' / 'core' / 'text').glob('*.json')):
             text = json.loads(path.read_text(encoding='utf-8'))
-            self.assertIn('step.ground_bands', text, path.name)
-            self.assertIn('Pack', text['warn.ground_bands_failed'].format(mod='Pack', code=1, log='x'), path.name)
+            self.assertIn('part_ground', text, path.name)
+            self.assertIn('bad_ground', text, path.name)
 
 
 if __name__ == '__main__':

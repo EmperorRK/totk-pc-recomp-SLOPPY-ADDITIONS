@@ -1,6 +1,6 @@
 #pragma once
 
-// Hide single HUD elements (romfs.c layout_edit_overlay): the game shows its HUD all or nothing, these edits take out
+// Hide single HUD elements (rom_made.c hidden_elements): the game shows its HUD all or nothing, these edits take out
 // one piece at a time by editing the UI layout archive as it is served. Each edit validates the whole little-endian
 // BFLYT or BFLAN before it writes, and an element whose panes are not where expected stays on screen.
 

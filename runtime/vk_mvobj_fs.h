@@ -1,5 +1,5 @@
 // The per-object motion fragment shader (runtime/shaders/mvobj_fs.frag) and where in it the input location stands,
-// which mo_fs() in vk_exec_draw.c sets to the location the vertex shader writes last frame's position to.
+// which object_motion.c sets to the location the vertex shader writes last frame's position to.
 #pragma once
 #include "mvobj_fs_spv.h"
 

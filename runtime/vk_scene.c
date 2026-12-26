@@ -29,6 +29,7 @@
 #include "vk_beams.h"
 #include "vk_exposure.h"
 #include "vk_mblur.h"
+#include "scene_motion.h"
 #include "vk_post.h"
 #include "vk_shafts.h"
 #include "vk_water.h"
@@ -370,8 +371,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             return 0;
         }
         if (is_gbuffer(ex, &g)) {
-            // The exec helper owns the scan-only alias flag and handles sequential/direct resets.
-            int due = ex->plan_pass_start ? vk_exec_color_alias_reset_plan(ex) : 0;
+            int due = vk_exec_alias_due(ex);   // a new scene: the colour grade's stand-in for the last one ends
             if (due) {
                 memset(j, 0, sizeof *j);
                 j->kind = VK_JOB_COLOR_ALIAS_RESET;
@@ -808,6 +808,7 @@ void vk_scene_release(void) {
     vk_mblur_release();
     vk_exposure_release();
     vk_post_release();
+    scene_motion_release();
     vk_taa_release();
     vk_cfx_release();
     vk_beams_release();

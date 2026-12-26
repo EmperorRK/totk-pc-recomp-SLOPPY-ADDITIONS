@@ -19,6 +19,7 @@ typedef struct {
     VkImageView view;
     uint32_t w, h;
     VkFormat fmt;
+    uint8_t attachment;   // set by the owner before the first vk_cfx_image: draws render into it too
 } VkCfxImg;
 
 typedef struct {

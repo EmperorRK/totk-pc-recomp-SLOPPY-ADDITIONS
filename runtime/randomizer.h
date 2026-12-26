@@ -1,5 +1,5 @@
 // The actor randomizer (randomizer.c): at start, the overworld's placement files get other enemies, bosses, items,
-// weapons and sizes, drawn from what the same files place. romfs.c randomizer_overlay serves the changed copies.
+// weapons and sizes, drawn from what the same files place. rom_made.c randomizer serves the changed copies.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

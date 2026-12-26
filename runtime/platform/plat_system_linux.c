@@ -107,7 +107,7 @@ int plat_os_version(char *out, size_t cap) {   // "SteamOS (Linux 6.16.12-valve)
     return (size_t)n < cap;
 }
 
-int plat_screen_size(int *w, int *h) {   // nobody knows before there is a window; the Steam Deck has its own settings (cfg.c)
+int plat_screen_size(int *w, int *h) {   // nobody knows before there is a window; the Steam Deck has its own settings (cfg_device.c)
     (void)w, (void)h;
     return 0;
 }

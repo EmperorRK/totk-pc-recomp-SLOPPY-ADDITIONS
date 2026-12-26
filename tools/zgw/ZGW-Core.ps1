@@ -1412,7 +1412,7 @@ function Get-ZgwPluginVerdict {
     $verdict.Exefs = Join-Path (Join-Path (Join-Path $Game 'mods') $Name) 'exefs'
 
     # tools/exefs_plugins.py writes one row per plugin across all mods.
-    # Match the FNV-1a path key used by installer/steps.py built_plugins.
+    # Match the FNV-1a path key used by runtime/mods_exefs.c.
     $keys = @{}
     if (Test-Path -LiteralPath $verdict.Exefs -PathType Container) {
         $plugins = New-Object System.Collections.Generic.List[string]

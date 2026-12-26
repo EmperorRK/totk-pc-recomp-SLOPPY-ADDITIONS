@@ -150,8 +150,7 @@ def emit_chunks(pending, jobs, lift):
     ends. Chunk writes are atomic and idempotent, so a lost chunk is simply written again:
     - a worker that died: its exit code is logged and the lift goes on with half the workers, CRASH_ROUNDS times;
     - out of memory: half the workers, down to one;
-    - an error in the lifter: once more in a new process. The same chunk failing again is a real error.
-    The lines that start with "emit:" are read by installer/steps.py (EMIT_RECOVERED, EMIT_GAVE_UP)."""
+    - an error in the lifter: once more in a new process. The same chunk failing again is a real error."""
     ctx = multiprocessing.get_context('spawn')
     todo, tries, failed = collections.deque(pending), collections.Counter(), set()
     active = {}   # connection: (process, its chunk, the worker count when it started)

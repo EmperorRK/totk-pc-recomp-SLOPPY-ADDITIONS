@@ -5,7 +5,7 @@
 
 On the Switch a thread that waits in a loop has a core to itself or gets pushed off it. Here it would sit on one of the
 few cores the game has while the thread it waits for may need that very core. The generated code therefore passes
-rt_spin_gate (runtime/kernel.c) each time such a loop starts over, and after a while the gate lets another thread in.
+rt_spin_gate (runtime/kern_core.c) each time such a loop starts over, and after a while the gate lets another thread in.
 
 What makes a loop a wait: going round once changes nothing, so the next round does exactly the same, until it reads
 something from memory that another thread changed. This script follows every way round a loop, up to WINDOW bytes long,

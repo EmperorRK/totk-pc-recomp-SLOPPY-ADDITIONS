@@ -1,71 +1,60 @@
-// Guest address -> host function lookup for indirect branches (rt_dispatch, declared in cpu.h).
-//
-// One flat table covers every module's code range: slot (pc - lo) >> 2 holds the host function for a guest
-// function start, as a 32-bit offset from an anchor address. Lookup is one range check and one load. The table is
-// built once by rt_dispatch_init and never written again, so threads read it without locks.
+// From an address of guest code to the C function that stands for it. rt_dispatch (cpu.h) does it for every jump and call
+// through a register; the rest here sets up what it reads, and asks.
 #pragma once
-#include <stdbool.h>
 #include <stdint.h>
 
 #include "cpu.h"
 
-// A lifted module: its place in the guest layout and the generator's sorted function table.
+// A module whose code is linked into this program: where the guest has it, and the generator's tables for it.
 typedef struct RtModule {
     const char *name;
-    uint64_t base, size;      // guest image (layout.h MOD_<NAME>_BASE / _SIZE)
-    const uint64_t *addrs;    // <mod>_fn_addrs: guest function starts, strictly ascending
-    const LiftedFn *fns;      // <mod>_fn_ptrs: the lifted function for each start
-    uint64_t count;           // <mod>_fn_count
-    // recomp/gen.py --plt-direct: (GOT slot, bound function) pairs of the module's bound PLT stubs, for the boot check
-    // of runtime/pltdirect.h (rt_plt_check); NULL and 0 for other lifts
-    const uint64_t *plt_bound;   // <mod>_plt_bound
-    uint64_t plt_bound_count;    // <mod>_plt_bound_count: pairs
+    uint64_t base, size;
+    const uint64_t *addrs;          // the guest addresses at which functions start, ascending
+    const LiftedFn *fns;            // the C function of each
+    uint64_t count;
+    const uint64_t *plt_bound;      // pairs of a GOT slot and the function its PLT stub calls directly (pltdirect.h), or NULL
+    uint64_t plt_bound_count;       // pairs
 } RtModule;
 
-// The module glue that tools/build_game.py writes for each build (build/<version>/modules.c), from layout.json and
-// layout.h: every module of the layout, and the modules linked into this executable. A mod's code module
-// (recomp/layout.py plugin<N>, after sdk) also names its NSO file and that file's SHA-256; a game module has NULL there
-// and is read from the ExeFS directory.
+// The place of a module in the guest's memory. Of a mod's module also the file and its hash; the game's are read from the
+// ExeFS folder and have NULL there.
 typedef struct RtLayoutEntry { const char *name; uint64_t base, size; const char *file, *sha256; } RtLayoutEntry;
+
+// tools/build_game.py writes these for every build, into modules.c
 extern const RtLayoutEntry rt_layout[];
 extern const int rt_layout_count;
 int rt_linked_modules(RtModule *out, int max);
 
-// The form of lifted functions this object was compiled for (cpu.h RT_LIFTED_ABI), in a symbol's name: modules.c, which is
-// compiled in the install, names it and dispatch.c, in the release's library, defines it, so two forms do not link.
+// The generated code comes in several calling conventions (cpu.h RT_LIFTED_ABI). modules.c refers to a symbol named after the
+// one it was compiled for and dispatch.c defines its own, so parts that do not fit together do not link.
 #define RT_ABI_NAME_(n) rt_lifted_abi_##n
 #define RT_ABI_NAME(n) RT_ABI_NAME_(n)
 extern const char RT_ABI_NAME(RT_LIFTED_ABI);
 
-// Register a host function at a guest address outside every module (HLE entry points). Allowed only before
-// rt_dispatch_init; the registry is fixed afterwards.
+// Makes fn the function at a guest address that belongs to no module: that is how the hooks of patches reach host code. They
+// all stand on the patch page (layout.h RT_PATCH_PAGE). Until rt_dispatch_init, also from constructors.
 void rt_register_host(uint64_t addr, GuestFn fn);
 
-// Build the table from the modules (kept by pointer; they must outlive the process). Call it once, before any guest
-// thread starts: thread creation publishes the table to the threads. Fatal on a malformed table:
-// unsorted or duplicate starts, a start outside its module, overlapping modules, host code spread over 4 GiB.
+// Takes the modules, which must stay where they are, and builds the table. Once, before guest threads run; it is not written
+// afterwards, so they need no lock. Tables that cannot be right are fatal.
 void rt_dispatch_init(const RtModule *mods, int count);
 
-// The host code for a guest address, NULL when nothing is there: a LiftedFn inside a module, a GuestFn elsewhere. Does not
-// run guest code.
+// What a jump to pc would run, NULL for nothing: a LiftedFn inside the modules, else a GuestFn
 const void *rt_dispatch_lookup(uint64_t pc);
-int rt_dispatch_reroute(uint64_t a, LiftedFn fn);   // plugin trace only (dispatch.c); 0 when it cannot
 
-// Log, per module lifted with recomp/gen.py --plt-direct, how many bound PLT stubs find their function in their GOT
-// slot, a host-function window slot, or another word (pltdirect.h). After ldr_load and rt_dispatch_init.
-void rt_plt_check(void);
+// From now on fn runs in place of the function that starts at a. For a trace of plugins, before the game's code runs: a PLT
+// stub that calls its function directly does not notice. 0 if no function starts there or fn is out of reach.
+int rt_dispatch_reroute(uint64_t a, LiftedFn fn);
 
-// "0x7000001234 (main+0x1234)" for a guest address inside a module, else the bare address. Returns buf.
-const char *rt_guest_name(uint64_t pc, char *buf, int size);
+void rt_plt_check(void);   // logs how many PLT stubs find in their GOT slot what the generator expected; after the load
+
+const char *rt_guest_name(uint64_t pc, char *buf, int size);   // "0x7000001234 (main+0x1234)", or the address alone; buf
 
 typedef struct RtDispatchStats {
-    uint64_t lo, hi;          // guest range the table covers
-    uint64_t slots;           // (hi - lo) / 4
-    uint64_t table_bytes;     // reserved for the table
-    uint64_t functions;       // filled slots
-    uint64_t host_fns;        // rt_register_host entries
+    uint64_t lo, hi;                      // the guest addresses the table covers
+    uint64_t slots, table_bytes;          // a slot for each instruction there
+    uint64_t functions;
 } RtDispatchStats;
 RtDispatchStats rt_dispatch_stats(void);
 
-// Runtime fatal error: message to stderr, then exit. Used by the dispatcher and the stubs.
-void rt_fatal(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
+void rt_fatal(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));   // to the log and the player, then exit

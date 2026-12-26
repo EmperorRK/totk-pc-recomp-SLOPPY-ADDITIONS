@@ -766,17 +766,10 @@ const char *const text_de[UI_TEXT_COUNT] = {
                                          "neblige Flächen nicht mehr für ein Bild dunkler oder heller, während sich "
                                          "die Kamera bewegt. Aus: DLSS schätzt die Belichtung selbst, wie bisher. "
                                          "Wirkt sofort.",
-    [UI_MENU_BIND_SKIP] = "Wiederholte Bindungen überspringen",
-    [UI_MENU_BIND_SKIP_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: unveränderte Ressourcenbindungen werden nicht neu "
-                               "gebaut. Nur ausschalten, um zu prüfen, ob es einen Grafikfehler verursacht.",
     [UI_MENU_SHADER_MEMO] = "Shader-Merker",
     [UI_MENU_SHADER_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: die Shader eines Aufrufs bleiben gemerkt, bis das "
                                  "Spiel sie wechselt. Nur ausschalten, um zu prüfen, ob es einen Grafikfehler "
                                  "verursacht.",
-    [UI_MENU_PIPE_MEMO] = "Pipeline-Merker",
-    [UI_MENU_PIPE_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: die Pipeline des vorigen Aufrufs wird "
-                               "weiterverwendet, solange ihr Zustand gleich bleibt. Nur ausschalten, um zu prüfen, ob "
-                               "es einen Grafikfehler verursacht.",
     [UI_MENU_TEX_MEMO] = "Texturbindungs-Merker",
     [UI_MENU_TEX_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: Texturbindungen bleiben zwischen Aufrufen gemerkt. "
                               "Nur ausschalten, um zu prüfen, ob es einen Grafikfehler verursacht.",
@@ -784,10 +777,6 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: Ressourcenbindungen gehen in einem "
                                    "vorbereiteten Aufbau an den Treiber (Vulkan-Deskriptorvorlagen). Nur ausschalten, "
                                    "um zu prüfen, ob es einen Grafikfehler verursacht.",
-    [UI_MENU_PUSH_SKIP] = "Wiederholte Push-Deskriptoren überspringen",
-    [UI_MENU_PUSH_SKIP_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: ein Aufruf schickt seine Ressourcenbindungen "
-                               "(Push-Deskriptoren) nicht erneut, wenn sie gleich geblieben sind. Nur ausschalten, um "
-                               "zu prüfen, ob es einen Grafikfehler verursacht.",
     [UI_MENU_SPLIT_DRAWS] = "Frühe GPU-Übergabe",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Übergibt GPU-Arbeit zwischen Durchgängen alle N Draws in Teilen, damit die GPU "
                                  "früher beginnt; 0 schaltet es aus.",
@@ -4233,18 +4222,10 @@ const char *const text_fr[UI_TEXT_COUNT] = {
                                          "les grandes zones de brouillard ne s'assombrissent ni ne s'éclaircissent "
                                          "plus pendant une image quand la caméra bouge. Désactivé : DLSS estime "
                                          "lui-même l'exposition, comme avant. S'applique immédiatement.",
-    [UI_MENU_BIND_SKIP] = "Ignorer les liaisons répétées",
-    [UI_MENU_BIND_SKIP_DESC] = "Économise du temps CPU à chaque dessin : les liaisons de ressources inchangées ne "
-                               "sont pas reconstruites. Ne le désactivez que pour vérifier s'il cause un problème "
-                               "graphique.",
     [UI_MENU_SHADER_MEMO] = "Mémo des shaders",
     [UI_MENU_SHADER_MEMO_DESC] = "Économise du temps CPU à chaque dessin : les shaders d'un dessin sont mémorisés "
                                  "jusqu'à ce que le jeu les change. Ne le désactivez que pour vérifier s'il cause un "
                                  "problème graphique.",
-    [UI_MENU_PIPE_MEMO] = "Mémo des pipelines",
-    [UI_MENU_PIPE_MEMO_DESC] = "Économise du temps CPU à chaque dessin : le pipeline du dessin précédent est "
-                               "réutilisé tant que son état se répète. Ne le désactivez que pour vérifier s'il cause "
-                               "un problème graphique.",
     [UI_MENU_TEX_MEMO] = "Mémo des liaisons de textures",
     [UI_MENU_TEX_MEMO_DESC] = "Économise du temps CPU à chaque dessin : les liaisons de textures sont mémorisées d'un "
                               "dessin à l'autre. Ne le désactivez que pour vérifier s'il cause un problème graphique.",
@@ -4252,10 +4233,6 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Économise du temps CPU à chaque dessin : les liaisons de ressources arrivent au "
                                    "pilote dans une forme préparée à l'avance (modèles de descripteurs Vulkan). Ne le "
                                    "désactivez que pour vérifier s'il cause un problème graphique.",
-    [UI_MENU_PUSH_SKIP] = "Ignorer les push descriptors répétés",
-    [UI_MENU_PUSH_SKIP_DESC] = "Économise du temps CPU à chaque dessin : un dessin ne renvoie pas ses liaisons de "
-                               "ressources (push descriptors) quand elles n'ont pas changé. Ne le désactivez que pour "
-                               "vérifier s'il cause un problème graphique.",
     [UI_MENU_SPLIT_DRAWS] = "Envoi anticipé au GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Envoie le travail GPU par parties tous les N draws entre les passes pour que le GPU "
                                  "commence plus tôt ; 0 le désactive.",

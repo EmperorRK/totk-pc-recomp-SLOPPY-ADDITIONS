@@ -1108,8 +1108,7 @@ static void cs_mem_barrier(VkCommandBuffer cb, VkAccessFlags2 src, VkAccessFlags
 // (the pass ends and begins again with the stand-in resolved in its place), and the grade runs when that pass ends.
 void vk_color_grade_scan_draw(VkExec *s, const GfxShader *fs) {
     if (!fs || !gfx_shader_is_tonemap(fs) || s->pass_ncolor < 1 || !s->color[0].img || vk_hdr_wanted()) return;
-    vk_exec_color_alias_live_set(s);
-    vk_exec_color_grade_scan(s);
+    vk_exec_alias_scanned(s);
 }
 
 int vk_color_grade_draw(VkExec *ex, VkFxDraw *d) {

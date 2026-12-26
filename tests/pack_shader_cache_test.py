@@ -28,7 +28,7 @@ def name(*seed):
 
 
 def game_reads(path):
-    """{(kind, name): contents}, refusing what runtime/gfx_shader.c pack_open refuses."""
+    """{(kind, name): contents}, refusing what runtime/gfx_store.c read_index refuses."""
     data = path.read_bytes()
     magic, count, _ = struct.unpack_from('<8sII', data)
     assert magic == b'TKSPACK1'

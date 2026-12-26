@@ -1,7 +1,7 @@
 // The speed of the camera under the right stick: TOTK_STICK_SENS (0.1 to 3, read at start) times the game's own.
 //
 // The game's Options menu chooses among five speeds, the array StickSensitivity {0.8, 1.2, 1.6, 2.0, 2.4} of a table in
-// Pack/Actor/PlayerCamera.pack.zs. romfs.c serves a copy of that pack with all five multiplied, so the setting holds at
+// Pack/Actor/PlayerCamera.pack.zs. rom_made.c serves a copy of that pack with all five multiplied, so the setting holds at
 // each of them, for a tilted stick and for one at its end. The mouse moves the camera through the same stick, so
 // mouse_stick.c and mouse_direct.c divide by the factor in effect: TOTK_MOUSE_SENS alone decides the mouse's speed.
 #include <stdio.h>
@@ -56,5 +56,7 @@ static int multiply(uint8_t *pack, size_t size, void *factor) {
 int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
     float k = cam_speed_wanted();
     *out = NULL;
-    return k != 1 && pack_zs_rewrite("camera speed: Pack/Actor/PlayerCamera.pack.zs", in, n, zsdic, zsdic_n, out, out_n, multiply, &k);
+    if (k == 1) return 0;
+    if (!in) return 1;   // rom_made.c asks whether the pack is needed before reading it
+    return pack_zs_rewrite("camera speed: Pack/Actor/PlayerCamera.pack.zs", in, n, zsdic, zsdic_n, out, out_n, multiply, &k);
 }

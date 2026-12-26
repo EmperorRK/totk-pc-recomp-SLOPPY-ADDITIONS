@@ -39,9 +39,8 @@ int main(int argc, char **argv) {
     fs_host_set_profile(argv[1]);
     storage_init(NULL);
     if (!strcmp(argv[2], "owner")) {
-        work_create();
         char mark[1200], ready_file[1200];
-        snprintf(mark, sizeof mark, "%s/pending.txt", work_root);
+        snprintf(mark, sizeof mark, "%s/pending.txt", save_live_mount());
         snprintf(ready_file, sizeof ready_file, "%s/owner-ready", argv[1]);
         assert(plat_file_write(mark, "uncommitted", 11));
         assert(plat_file_write(ready_file, "ready", 5));

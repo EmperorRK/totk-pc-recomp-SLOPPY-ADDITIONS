@@ -99,7 +99,7 @@ static const char *const merge_exts[] = {
     ".bslnk.zs", ".belnk.zs", ".bslnk", ".belnk",
 };
 
-// installer/merge.py is_mergeable_path: a file the setup's merge combines, except the resource size table (romfs.c
+// installer/merge.py is_mergeable_path: a file the setup's merge combines, except the resource size table (rom_sizes.c
 // merges the tables at every start) and textures.
 static int mergeable_path(const char *rel) {
     if (!strncasecmp(rel, "textogo/", 8) || !strncmp(rel, "System/Resource/ResourceSizeTable.", 34)) return 0;
@@ -336,7 +336,7 @@ void mods_merge_resolve(void) {
     int enabled_archives = 0;
     for (int i = 0; i < mod_list.n; i++)
         enabled_archives += mod_list.at[i].enabled && mod_list.at[i].problem != MOD_BAD_NAME && (mod_list.at[i].kind & MOD_ARCHIVE);
-    // A merge without folders while folder mods share files: the setup merges them (installer/steps.py MergeMods).
+    // A merge without folders while folder mods share files: the setup merges them (installer/core/modparts.py Merge).
     // Once it has, the stamp lists the folders and the key above holds their names, so a folder added or moved later
     // asks for the merge again.
     int new_folders = 0;

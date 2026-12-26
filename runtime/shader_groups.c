@@ -1,6 +1,6 @@
 // The game's own shaders by what they are. A draw only carries shader code; its name is in the game's archives, so those
 // are read in the background when the Shader manager page first opens (or TOTK_SHADER_CENSUS asks), every program's code
-// is hashed the way the shader cache hashes a bound one (gfx_shader.c build_code_hash), and a draw is looked up by that.
+// is hashed the way the shader cache hashes a bound one (gfx_program.c gfxpr_make), and a draw is looked up by that.
 // Nothing here depends on a game version or on shader numbers: 1.2.1, 1.4.3 and a mod's changed archive are all read as
 // they are served. Three formats:
 //   .bfsha   nn::g3d shading models: programs told apart by option values ("grass_render_type")
@@ -20,7 +20,7 @@
 #include "platform/platform.h"
 #include "sha256.h"
 
-#define CONTROL_SIZE 0x880          // of an NVN program's control section, as gfx_shader.c hashes it
+#define CONTROL_SIZE 0x880          // of an NVN program's control section, as gfx_program.c hashes it
 #define CONTROL_MAGIC 0x98761234u
 #define SLOTS (1u << 18)            // of the id table; about 50 000 are used
 #define WATCH_NS 2000000000ull      // the page counts as open this long after its last frame
@@ -131,8 +131,8 @@ static int added;
 static uint8_t *scratch;
 static size_t scratch_n;
 
-// One program stage: its control section at ctl and its code at code. The id is the first eight bytes of gfx_shader.c
-// build_code_hash over the same input.
+// One program stage: its control section at ctl and its code at code. The id is the first eight bytes of gfx_program.c
+// gfxpr_make's hash over the same input.
 static void add_stage(Bytes b, uint64_t ctl, uint64_t code, int name) {
     if (name < 0 || !has(b, ctl, CONTROL_SIZE) || u32(b, ctl) != CONTROL_MAGIC) return;
     uint32_t c1 = u32(b, ctl + 0x700), len = u32(b, ctl + 0x704), stage = u32(b, ctl + 0x714);

@@ -1,6 +1,6 @@
 """Play profiles: a save folder, a mod list and start settings each, and the start of the game with one of them.
 
-totk.ini alone says which profile is played. Its profile_dir key names the save folder (runtime/main.c portable_paths;
+totk.ini alone says which profile is played. Its profile_dir key names the save folder (runtime/cmdline.c cmdline_folders;
 absent or empty: <install>/profile) and its mods_* keys the mod list, so the Play button, the game's own shortcut, a
 restart from the F1 menu and a rebuild all start the same profile. The start settings (startset.py KEYS) are kept per
 profile in the same way; every other setting stays shared by all profiles.
@@ -111,7 +111,7 @@ def folders(install):
 
 
 def building(install):
-    """Whether the setup works on this install. It holds the lock of build-cache while its steps run (installer/cli.py);
+    """Whether the setup works on this install. It holds the lock of build-cache while its steps run (installer/core/window.py);
     its window needs a few seconds to get there after the game started it, and the game wrote rebuild.skip just before
     (runtime/mods_rebuild.c mods_rebuild_start)."""
     cache = Path(install) / 'build-cache'

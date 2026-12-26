@@ -11,6 +11,6 @@ int player_fade_patch_byml(uint8_t *p, size_t n, float was[2]);
 // TOTK_KEEP_PLAYER_VISIBLE is on.
 int player_fade_off_wanted(void);
 
-// Pack/Actor/Player.pack.zs with the fade capsule set to 0, for romfs.c packed_overlay: 0 with the setting off;
-// with in NULL, 1 when the setting is on (romfs.c asks before it reads the pack).
+// Pack/Actor/Player.pack.zs with the fade capsule set to 0, for rom_made.c change: 0 with the setting off;
+// with in NULL, 1 when the setting is on (rom_made.c asks before it reads the pack).
 int player_fade_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
