@@ -35,7 +35,7 @@ results without flooding its context. Setting names and file formats live in [se
 - To look at one exact place, put Link and the free camera there by coordinates with the script lines `TELEPORT` and
   `CAMERA` (controls.md, "Scripted input") instead of flying or walking there: the result is the same view in every
   run, also with other games running on the machine.
-- Stick lines take raw axis values from -32767 to 32767 (`runtime/input.c`, script parser): `LSTICK 0 1` is a
+- Stick lines take raw axis values from -32767 to 32767 (`runtime/input_script.c`): `LSTICK 0 1` is a
   deflection too small to move. Positive y on the left stick walks forward, away from the camera. To see the player
   character from the front, walk toward the camera for a moment: `@4500 LSTICK 0 -32767 200` turns the character to face the
   camera with one step, and 400 ms brings it close to the lens. Without input the camera shows its back.

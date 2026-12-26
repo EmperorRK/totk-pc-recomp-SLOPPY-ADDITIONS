@@ -367,7 +367,7 @@ release-files.json  every kit file's size and SHA-256 (tools/release_manifest.py
 
 Simplified Chinese, Traditional Chinese and Korean text needs the Switch system fonts (`0-standard.bfttf` and the other
 nn::pl shared fonts). The game does not ship them. Without them it exits before its first frame in those languages
-(`rt_fatal` in `runtime/ov_system.c`). Supply them from your own console, in either way:
+(`rt_fatal` in `runtime/sys_text.c`). Supply them from your own console, in either way:
 
 - Give the setup the firmware folder (`--firmware DIR`, or the window's firmware field); the Fonts step extracts them to
   `shared-fonts/` in the install folder.

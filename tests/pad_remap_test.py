@@ -78,7 +78,8 @@ int main(int argc, char **argv) {
             assert(held(&m, PAD_R, layout) == (1ull<<B_R));
         }
         assert(held(&m, PAD_SOUTH, PAD_LAYOUT_XBOX) == (1ull<<B_A));
-        assert(m.nkeys == before.nkeys && !memcmp(m.keys, before.keys, sizeof m.keys));
+        for (int a = 0; a < ACTION_COUNT; a++)
+            assert(m.of[a].nkeys == before.of[a].nkeys && !memcmp(m.of[a].keys, before.of[a].keys, m.of[a].nkeys));
         roundtrip(&m);
     } else if (!strcmp(argv[1], "empty")) {
         input_map_bind("L", "key:default,pad:south,pad:l");
@@ -133,11 +134,11 @@ int main(int argc, char **argv) {
         }
         input_map_bind("R", line);
         InputMap m = input_map;
-        assert(m.npads[0] == INPUT_PAD_BINDING_MAX && m.npads[1] == INPUT_PAD_BINDING_MAX);
+        assert(m.of[B_L].npads == PAD_COUNT - 1 && m.of[B_R].npads == PAD_DPAD_DOWN);
         input_map_set_pad(&m, B_A, PAD_LAYOUT_NINTENDO, PAD_SOUTH);
         for (int layout = 0; layout < PAD_LAYOUT_COUNT; layout++) {
             assert(held(&m, at(PAD_SOUTH, layout), layout) & (1ull<<B_A));
-            assert(m.npads[layout] == INPUT_PAD_BINDING_MAX - 2);
+            assert(m.of[B_L].npads == PAD_COUNT - 2 && m.of[B_R].npads == PAD_DPAD_DOWN - 1);
         }
         // Nintendo's south is A alone; Xbox puts A on east, where L and R keep their own physical east
         assert(held(&m, PAD_SOUTH, PAD_LAYOUT_NINTENDO) == (1ull<<B_A));
@@ -153,8 +154,8 @@ int main(int argc, char **argv) {
         assert(held(&m, PAD_NORTH, PAD_LAYOUT_NINTENDO) == (1ull<<B_A));
         roundtrip(&m);
         input_map_set_pad(&m, B_X, PAD_LAYOUT_XBOX, PAD_WEST);
-        assert(!memcmp(m.pads, defaults.pads, sizeof m.pads));
-        assert(!memcmp(m.npads, defaults.npads, sizeof m.npads));
+        for (int a = 0; a < ACTION_COUNT; a++)
+            assert(m.of[a].npads == defaults.of[a].npads && !memcmp(m.of[a].pads, defaults.of[a].pads, m.of[a].npads));
     } else assert(0);
     return 0;
 }

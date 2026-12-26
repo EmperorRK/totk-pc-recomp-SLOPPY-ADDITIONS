@@ -34,7 +34,7 @@ jobs:
         run: python tests/menu_reset_bindings_test.py --out build/menu-reset
       - name: Key bindings survive saving and loading
         if: ${{ !cancelled() }}
-        run: python tests/input_binding_roundtrip_test.py --cc clang --out build/input-bindings
+        run: python tests/input_map_check.py --cc clang
 
   setup:
     name: Setup and its steps
