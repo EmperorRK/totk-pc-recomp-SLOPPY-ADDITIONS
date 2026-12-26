@@ -634,22 +634,6 @@ void vk_texture_range_gone(uint64_t lo, uint64_t size, VmaAllocation alloc) {
     unlock();
 }
 
-// A target remembered over frames by its address and its place in the order of making and returning: neither a new texture at the
-// address nor a handle the driver gives out again can pass for it.
-VkTextureRef vk_texture_ref(const VkTexImage *img) {
-    lock();
-    VkTextureRef r = {.addr = img->addr, .use_seq = ((const Tex *)img)->age.placed};
-    unlock();
-    return r;
-}
-
-const VkTexImage *vk_texture_resolve_locked(VkTextureRef r) {
-    const Place *p = r.use_seq ? place_at(r.addr) : NULL;
-    for (const Tex *e = p ? p->tex : NULL; e; e = e->next)
-        if (e->age.placed == r.use_seq) return e->age.released ? NULL : &e->pub;
-    return NULL;
-}
-
 // ---------------------------------------------------------------- what a slot shows
 // Games finalize a texture and go on sampling its slot, which on the Switch shows whatever the storage holds by then. That is, of the
 // images there at op:
