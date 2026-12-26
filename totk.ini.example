@@ -1826,7 +1826,7 @@
 # Applies immediately. Default: empty.
 # ui_layout =
 
-# Bigger dream home: the house in Tarrey Town holds 128 rooms instead of 15, and the shop there stocks 99 of most rooms.
+# Bigger dream home: the house in Tarrey Town holds 32 rooms instead of 15, and the shop there stocks 99 of most rooms.
 # Restart required. Keep it on once the house has more than 15 rooms: with it off, the game drops the rest.
 # dream_home = 0
 
