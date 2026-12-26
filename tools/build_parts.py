@@ -116,17 +116,22 @@ def crash_names(map_file):
     since the crash report knows them from modules.c.
 
     A line has numbers (Windows: address, size, alignment; Linux: address, load address, size, alignment) and a name, which is
-    indented by 0 columns for a section of the program, 8 for a part of it from one object, 16 for a symbol in that."""
+    indented by 0 columns for a section of the program, 8 for a part of it from one object, 16 for a symbol in that. The places
+    count from the program's start. So do Windows' addresses; those of Linux do from 0, and the program starts with the page
+    its first section is on, which has the file's header."""
     places, found = {}, []
     with open(map_file, encoding='utf-8', errors='replace') as f:
         numbers = 4 if ' VMA' in f.readline() else 3
         line_of = re.compile(r'\s*([0-9a-f]+)' + r'\s+([0-9a-f]+)' * (numbers - 2) + r'\s+\d+ ( *)(\S.*)')
-        in_text, end, symbols, parts = False, 0, None, []
+        in_text, end, symbols, parts, base = False, 0, None, [], 0 if numbers == 3 else None
         for line in f:
             m = line_of.match(line)
             if not m:
                 continue
             start, size, indent, name = int(m[1], 16), int(m[numbers - 1], 16), len(m[numbers]), m[numbers + 1]
+            if base is None:
+                base = start & ~0xfff
+            start -= base
             if indent < 8:
                 in_text, symbols = name == '.text', None
             elif indent < 16:

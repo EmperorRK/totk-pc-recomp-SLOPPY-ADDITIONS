@@ -176,6 +176,7 @@ static void probe_table(void) {
         plat_setenv(name, "");
         const char *machine = cfg_get(name);   // a handheld or a wide screen has some defaults of its own
         expect(name, cfg_value(name), machine && *machine ? machine : m->def);
+        plat_setenv(name, NULL);   // Linux keeps an empty one, which would hide what the checks below set
     }
     CHECK(n > 500, "the table has %d rows", n);
 

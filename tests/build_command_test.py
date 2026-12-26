@@ -191,6 +191,7 @@ Address  Size     Align Out     In      Symbol
 '''
     LINUX_MAP = '''\
              VMA              LMA     Size Align Out     In      Symbol
+          4002e0           4002e0       1c     1 .interp
           401000           401000    10000    16 .text
           401000           401000      200    16         build/obj/sdk/sdk_0000.o:(.text)
           401000           401000       80     1                 f_7005000000
@@ -214,7 +215,7 @@ Address  Size     Align Out     In      Symbol
         self.assertEqual(self.names(self.WINDOWS_MAP), ['# totk.sym 1 2000 3000', '2000 2180 main', '2180 2300 crash_handler', '3000 3080 hostfn_name', '3080 3100 f_7000002000'])
 
     def test_linux(self):
-        self.assertEqual(self.names(self.LINUX_MAP), ['# totk.sym 1 402000 403000', '402000 402050 main', '402080 4020c0 crash_handler', '403000 403030 hostfn_name'])
+        self.assertEqual(self.names(self.LINUX_MAP), ['# totk.sym 1 2000 3000', '2000 2050 main', '2080 20c0 crash_handler', '3000 3030 hostfn_name'])
 
     def test_long_name(self):
         line = self.names(self.WINDOWS_MAP.replace('crash_handler', 'x' * 500))[2]
