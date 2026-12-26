@@ -56,7 +56,7 @@ static void vk_ahead_frame_lag(uint64_t asked, uint64_t lagged, int behind) {
     lag_calls++, lag_asked = asked, lag_value = lagged, lag_behind = behind;
 }
 static void vk_ahead_frame_done(int ok) { assert(lag_calls == 1); done_calls++, done_ok = ok; }
-// vk_exec_xfer.c vk_counter_frame: the frame wait with the switch on bounds the timestamps the game reads
+// vk_report.c vk_counter_frame: the frame wait with the switch on bounds the timestamps the game reads
 static int counter_frames;
 static void vk_counter_frame(void) { counter_frames++; }
 static int mirror;

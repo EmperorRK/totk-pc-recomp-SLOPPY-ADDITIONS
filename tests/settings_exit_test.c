@@ -80,7 +80,7 @@ int opt_save_tick(int force);
 #include "settings_rows_body.h"
 #define apply write_cfg_value
 
-static volatile int32_t g_restart;
+static volatile int32_t again;
 static int flushes, pipelines, playtimes, profiles, restarts, cleared_reexec;
 static int expect_pending, expect_writes, expect_failure;
 void fs_failed_summary(void) {}
@@ -110,7 +110,7 @@ int plat_restart(void) {
 }
 _Noreturn void plat_exit(int code) {
     check(flushes == 1 && pipelines == 1 && playtimes == 1 && profiles == 1, "other shutdown saves retained");
-    check(restarts == !!g_restart && cleared_reexec == !!g_restart, "restart branch retained");
+    check(restarts == !!again && cleared_reexec == !!again, "restart branch retained");
     check(writes == expect_writes, "only dirty configuration writes at shutdown");
     check(cfg_last_save_ok() == !expect_failure, "configuration write status retained");
     check((g_ui.save_deadline_ns != 0) == expect_pending, "shutdown leaves UI scheduler state owned by UI");
@@ -123,7 +123,7 @@ _Noreturn void plat_exit(int code) {
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
     const char *mode = argv[1];
-    g_restart = atoi(argv[2]);
+    again = atoi(argv[2]);
     if (!cfg_load("totk.ini")) return 2;
     check(cfg_int("TOTK_VOLUME") == 35, "loaded scalar before edit");
     if (!strcmp(mode, "clean")) {

@@ -450,11 +450,11 @@ class RuntimeAbiTest(unittest.TestCase):
         self.assertNotEqual(self.abi('plugin'), old)
 
     def test_plugin_digest_keeps_config_logic_and_non_display_settings(self):
-        cfg = self.rt / 'cfg.c'
-        original = 'static const CfgMeta metas[] = {\n    {"KSPIN_US", "1", "0..100", LIVE},\n};\n'
+        cfg = self.rt / 'cfg_table.c'
+        original = 'const CfgMeta cfg_rows[] = {\n    {"KSPIN_US", "1", "0..100", LIVE, "performance"},\n};\n'
         cfg.write_text(original)
         before, shader = self.abi('plugin'), self.abi('shader')
-        row = '    {"COLOR_BLOOM", "0", "0..100", LIVE},\n'
+        row = '    {"COLOR_BLOOM", "0", "0..100", LIVE, "display"},\n'
         cfg.write_text(original.replace('    {', row + '    {'))
         self.assertEqual(self.abi('plugin'), before)
         self.assertNotEqual(self.abi('shader'), shader)
@@ -2782,7 +2782,7 @@ class BaseGameCheckTest(unittest.TestCase):
 
 class ShapesTest(unittest.TestCase):
     """installer/screens.py and the shapes step: one folder per screen shape, only for the displays and the prompts
-    style this player has (runtime/cfg.c cfg_shape_size maps the game resolution the same way)."""
+    style this player has (runtime/cfg_device.c cfg_shape_size maps the game resolution the same way)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -2814,7 +2814,7 @@ class ShapesTest(unittest.TestCase):
                          ['2560x1080', '3440x1440', '3840x1600', '1280x800', None, '1440x1080', '2340x1080',
                           '2560x1200', None, None, None, '3840x1080'])
         self.assertIsNone(screens.shape_size(2560, 1200, listed=True))   # a display of an unlisted shape
-        self.assertEqual(screens.default_size(3440, 1440), '2560x1080')   # runtime/cfg.c screen_default
+        self.assertEqual(screens.default_size(3440, 1440), '2560x1080')   # runtime/cfg_device.c size_for
         self.assertEqual(screens.default_size(1280, 800), '1280x800')
 
     def test_prompts_style_as_the_game_picks_it(self):
@@ -2910,7 +2910,7 @@ class ShapesTest(unittest.TestCase):
         self.ctx.keys['pc_prompts'] = 'b'
         self.assertNotEqual(step.key(self.ctx), key)
         record = step.run(self.ctx)
-        # the display's own shape and that of the 2560x1080 the game defaults to on it (runtime/cfg.c screen_default)
+        # the display's own shape and that of the 2560x1080 the game defaults to on it (runtime/cfg_device.c size_for)
         self.assertEqual(record['folders'], ['romfs-patches-2560x1080', 'romfs-patches-pc-2560x1080',
                                              'romfs-patches-3440x1440', 'romfs-patches-pc-3440x1440'])
         self.assertEqual(self.calls[1][-4:], ['--reuse', str(self.dest / 'romfs-patches-pc'), '--binds',

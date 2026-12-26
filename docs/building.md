@@ -129,13 +129,12 @@ omfs`): no build step reads it, and
    ```
 
    A build into another `--out` (a task build, or a private lift of a patch change with `--gen generated\<ver>-<tag>`)
-   hardlinks the objects of the main build `build\<ver>` and compiles only `runtime/` and the generated files whose
-   compile differs. An object is reused when the main `build.ninja` has the same compiler, flags and rule, the main
-   build is up to date, and every file its compile read according to the main Ninja deps log (the `.c`, the `runtime/`
-   and generated headers, the system headers) has the same bytes in this build's trees and has not changed since the
-   object was written, and neither has the compiler. A lift that changes one patch site then compiles one or two chunks
-   instead of all of them. The build prints `reused N of M generated objects`; `--verbose` lists the others with the
-   reason, and `--full-build` compiles everything.
+   hardlinks the objects of the main build `build\<ver>` and compiles only `runtime/` and the generated files that differ.
+   The main build keeps a recipe of each object in `obj/recipes.json`: the compiler, the flags, and the contents of every
+   file the compile read, by their place in `runtime/` and the generated C. An object is taken when this build's recipe is
+   the same (`tools/build_objects.py`). A lift that changes one patch site then compiles one or two files instead of all of
+   them. The build prints `reused N of M generated objects`; `--verbose` lists the others with the reason, and
+   `--full-build` compiles everything.
    `--patches` builds in the frame-rate, resolution and other patch sets, switchable at run time. The link copies
    `SDL3.dll`, `libiconv-2.dll` and `libopus-0.dll` next to the exe.
    For Xbox and PlayStation button prompts, run `make_romfs_patches.py` twice more for each, with `--prompts xbox`,
@@ -233,7 +232,7 @@ WAYLAND_DISPLAY=wayland-1 SDL_VIDEODRIVER=wayland` (the socket name is in `$XDG_
 Memory: on Windows the GPU imports guest memory and `GetWriteWatch` tracks the CPU's writes to it. On Linux,
 re-protecting imported memory invalidates the driver's userptr buffer on every submit (about 1.3 ms per 16 MiB on
 amdgpu), and importing pins the pages, which drops their write protection. Each CPU-visible pool therefore gets a
-host-visible copy (shadow storage, `runtime/vk_memory.c`): the pages the CPU wrote go in before each submit, and the GPU's
+host-visible copy (shadow storage, `runtime/vk_shadow.c`): the pages the CPU wrote go in before each submit, and the GPU's
 writes come back at its fence. In play that costs about 0.2 ms a frame and doubles the memory of those pools (about
 1.1 GB). `shadow = 1` in `totk.ini` (or `TOTK_SHADOW=1`) turns it on under Windows too. The Steam Deck's RADV has `VK_EXT_external_memory_host` as
 well: the shadow copies are chosen for the measured cost above, not for a missing extension.
@@ -255,8 +254,12 @@ Before a commit:
 
 A change to the button prompts (`tools/make_romfs_patches.py --prompts`, `tools/button_icons.py`) passes
 `.venv-py314\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game
-files); a change to the settings passes `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
+files); a change to the settings passes `python tests\settings_test.py --cc clang --mutants`, `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
 when a setting is described neither in `totk.ini.example` nor in [settings.md](settings.md).
+A change to the settings menu (`runtime/ui/`) or the choice of its language (`runtime/ui_text.c`) passes
+`python tests\menu_parts_test.py --out build\menu-parts` (add `--cxx` and `--cc` when Clang is not on PATH): the
+input, the test script, the lists, the texts of the mods, the Amiibo folder and, on Windows, the window messages. It
+opens no window and needs no game.
 HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
 Set `HUD_TEST_ROMFS` to a verified extracted RomFS directory to include a real-archive comparison against the
 pre-port layout generator; all game-derived temporary data stays under `build/`.
@@ -313,7 +316,7 @@ change passes these, all run with `.venv`:
 A `--cpu v2` build passes the same differential tests with `--cflags=-march=x86-64-v2`; they compile `runtime/fma.c`
 too, so they check the software fma the v2 build links rather than the C runtime's.
 
-Runtime probes, each a mode of `totk.exe` (the list is at the top of `runtime/main.c`): `--probe-kernel`,
+Runtime probes, each a mode of `totk.exe` (`totk.exe --help` lists them): `--probe-kernel`,
 `--probe-vkexec`, `--probe-nvn-tex` and `--probe-shader` cover most runtime changes. `--probe-shader` and the draw
 part of `--probe-vkexec` translate shaders of the census below: they look for `build/<ver>/shaders/jobs.json` of the
 exe's own version first, then of the other one.

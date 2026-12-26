@@ -2418,11 +2418,13 @@ class Lift(Step):
                                         merge.game_locale(ctx.dest), merge.read_ini_mod_options(ctx.dest))
                      if archives else 'none')
         has_merged_code = merge_key != 'none'
-        extra = ([ctx.layout.tools / 'exefs_plugins.py', PLUGIN_STAGE_VERSION, PLUGIN_ENTRY_ROUNDS,
+        extra = ([*(ctx.layout.tools / f'{name}.py' for name in ('exefs_plugins', 'plugin_record', 'plugin_hooks', 'plugin_code')),
+                  PLUGIN_STAGE_VERSION, PLUGIN_ENTRY_ROUNDS,
                   abi_key(ctx, 'plugin')]
                  if plugin_files(ctx, False) or has_merged_code else [])
         return fingerprint('lift-5', ctx.keys['extract'], ctx.layout.recomp, ctx.layout.patches(game_version(ctx)),
-                           ctx.layout.tools / 'cheats.py', ctx.layout.tools / 'exefs_patches.py', *extra,
+                           ctx.layout.tools / 'modcode.py', ctx.layout.tools / 'cheats.py',
+                           ctx.layout.tools / 'exefs_patches.py', *extra,
                            *([merge_key] if has_merged_code else []), *files, *(f.relative_to(mods).as_posix() for f in files))
 
     def current(self, ctx, record):
@@ -2465,7 +2467,7 @@ class Lift(Step):
         # (tool, patch file it writes, its outputs for the runtime: the status first, then the data file, the files it
         # reads, the warning when it fails)
         # The ExeFS stage runs without mods too: it adds the built-in Descend (recomp/descend), whose patch set and data
-        # writes take the mods' path (tools/exefs_patches.py descend_lines).
+        # writes take the mods' path (tools/exefs_patches.py Output.descend).
         descend = sorted((layout.recomp / 'descend').glob('*.pchtxt'))
         stages = [('cheats.py', 'patches-cheats.txt', [cheats_status(ctx)], cheat_files(ctx), 'warn.cheats_skipped'),
                   ('exefs_patches.py', 'patches-exefs.txt', [exefs_status(ctx), exefs_data(ctx)],
@@ -2614,7 +2616,7 @@ def runtime_key(ctx):
     clang = '\n'.join(line for line in subprocess.run([str(layout.clang), '--version'], capture_output=True,
                                                        text=True).stdout.splitlines()
                       if not line.startswith(('InstalledDir:', 'Configuration file:')))
-    tools = [layout.tools / n for n in ('build_game.py', 'romfs_index.py', 'check_content.py', 'check_isa.py')]
+    tools = [layout.tools / n for n in ('build_game.py', 'build_file.py', 'build_kit.py', 'build_objects.py', 'build_parts.py', 'romfs_index.py', 'check_content.py', 'check_isa.py')]
     return fingerprint('runtime-1', cpu, layout.runtime_lib_for(cpu), layout.runtime, layout.deps or 'system',
                        layout.sysroot or 'host', *tools, clang, *[d.name for d in layout.dlls])
 
@@ -3050,7 +3052,7 @@ class ColorLooks(Step):
 
 # ---- 7. NVIDIA DLSS
 
-# NVIDIA's DLSS library, which NGX loads from the folder of totk.exe (runtime/vk_dlaa.c). The setup does not ship it:
+# NVIDIA's DLSS library, which NGX loads from the folder of totk.exe (runtime/ngx.c). The setup does not ship it:
 # with --dlss it downloads NVIDIA's own copy from the DLSS SDK repository (NVIDIA RTX SDK license) at a pinned tag and
 # checks its hash. The game runs without it; dlaa and the DLSS modes then do nothing.
 DLSS_DLL = 'nvngx_dlss.dll'

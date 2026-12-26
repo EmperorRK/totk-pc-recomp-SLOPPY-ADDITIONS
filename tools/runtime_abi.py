@@ -26,8 +26,8 @@ from pathlib import Path
 # such as vk_dof.c, vk_ssrt.c, vk_gtao.c, vk_color_grade.c, vk_matlayer.c, vk_exec_draw.c) are never built or warmed
 # by --prepare-shaders, so edits to them keep the prepared shaders.
 SHADER_ABI_PATTERNS = (
-    'main.c',
-    'cfg.c', 'cfg.h',
+    'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c',
+    'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'gfx.h', 'gfx_shader.c',
     'gfx_ahead.c', 'gfx_met.c', 'gfx_met.h', 'gfx_program.c', 'gfx_program.h', 'gfx_reflect.c', 'gfx_reflect.h',
     'gfx_store.c', 'gfx_store.h', 'gfx_translator.c', 'gfx_translator.h', 'sha256.c', 'sha256.h',
@@ -49,8 +49,8 @@ SHADER_ABI_PATTERNS = (
 # (mod_heaps.c mod_heaps_extra_bytes); it is left out on the same terms as resolution.c and mod_heaps.c, which size
 # guest pools and were never in this list. installer/steps.py Lift.key fingerprints the actual mod inputs separately.
 PLUGIN_ABI_PATTERNS = (
-    'main.c', 'boot.c',
-    'cfg.c', 'cfg.h',
+    'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c', 'boot.c',
+    'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'plugin_env.c', 'plugin_env.h', 'plugin_init.c', 'plugin_record.c', 'plugin_writes.h',
     'loader.c', 'loadwin.c', 'loadwin.h', 'loadwin_panel.h', 'start_clock.c', 'start_clock.h',
     'memory.c', 'memx.h',
@@ -83,12 +83,11 @@ _MENU_VALUE = re.compile(rb'(\[UI_MENU_[A-Z0-9_]+\]\s*=\s*)' + _STRING +
 # enum boundaries, explicit assignments and any lines mixed with non-menu entries.
 _MENU_ROWS = re.compile(rb'(?m)^[ \t]*(?:\[UI_MENU_[A-Z0-9_]+\][ \t]*=[ \t]*"",[ \t]*)+(?://[^\n]*)?\n')
 _MENU_IDS = re.compile(rb'(?m)^[ \t]*(?:UI_MENU_[A-Z0-9_]+,[ \t]*)+(?://[^\n]*)?\n')
-# Colour grading runs at presentation. Limit this exception to literal display metadata in
-# cfg.c. Settings consulted by patches.c rt_patches_init and the parser itself stay in the key.
+# Colour grading runs at presentation. Limit this exception to literal display rows of
+# cfg_table.c. Settings consulted by patches.c rt_patches_init and the parser itself stay in the key.
 _COLOR = rb'"COLOR_[A-Z0-9_]+"'
-_COLOR_ROWS = re.compile(rb'(?m)^[ \t]*(?:' + _COLOR + rb'|\{' + _COLOR +
-                         rb', "display"\}|\{' + _COLOR + rb', ' + _STRING + rb', ' + _STRING +
-                         rb', (?:LIVE|LOOK)\}),[ \t]*\n')
+_COLOR_ROWS = re.compile(rb'(?m)^[ \t]*\{' + _COLOR + rb', (?:"display"|' + _STRING + rb', ' + _STRING +
+                         rb', (?:LIVE|LOOK), "display")\},[ \t]*\n')
 
 
 def _without_rows(data, start, end, rows):
@@ -106,9 +105,8 @@ def abi_source(kind, rel, data):
         return _without_rows(data, b'static const char *const text_en[UI_TEXT_COUNT] = {\n', b'\n};', _MENU_ROWS)
     if kind == 'plugin' and rel == 'ui_text.h':
         return _without_rows(data, b'    UI_MENU_FIRST,\n', b'    UI_MENU_LAST_ID =', _MENU_IDS)
-    if kind == 'plugin' and rel == 'cfg.c':
-        for table in (b'static const char *const known[]', b'static const struct { const char *key, *section; } sections[]',
-                      b'static const CfgMeta metas[]'):
+    if kind == 'plugin' and rel == 'cfg_table.c':
+        for table in (b'const CfgMeta cfg_rows[]', b'const CfgName cfg_names[]'):
             data = _without_rows(data, table + b' = {\n', b'\n};', _COLOR_ROWS)
         return data
     return data

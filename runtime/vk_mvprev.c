@@ -1,32 +1,23 @@
-// Last frame's object and bone blocks, for per-object motion vectors (TOTK_DLAA_OBJMV, on with DLSS or FSR 3.1, and
-// with frame generation unless TOTK_FG_OBJECTS=0). The banks kept start as c5, c7 and c14 and grow with the banks the
-// per-object listing looks up (vk_exec_draw.c mvobj_draw_ calls vk_mvprev_want with them); c7 and c5 are described here,
-// the others follow the same two-copy rule.
-// Every scene draw notes its blocks of those banks: which of an object's two copies was last frame's is told apart from
-// a neighbour object's copy only by knowing every block bound (noting only the listing's candidates turned a sixth of
-// the c7 "nearer" picks into "side" ones and doubled the copies mo_similar refuses). The banks the listing never looks
-// up (c9 and c11, which it leaves at this frame's block, and the banks of shaders it does not draw again) are left out:
-// probing them for every scene draw bought nothing.
+// Where last frame's uniform blocks of an object are, for the motion of what moves by itself (vk_exec_draw.c, "mvobj"):
+// the upscalers, frame generation and the motion blur read it.
 //
-// The scene's vertex shaders read an object's place from bank c7 (gsys_shape: one 3x4 matrix at the start of a
-// 0x100 block) and a skinned object's bones from c5 (gsys_skeleton: a run of 3x4 matrices), of this frame only. The
-// game writes both into two copies that take turns, the second right after the first: an object's block is at addr in
-// one frame and at addr +- step in the next, step its size rounded up to 256 bytes (vk_mvsurvey.c measured it: every
-// c7 pair 0x100 apart, c5 pairs their rounded size apart, the pair's contents the same object moved a little).
-// vk_mvprev_find picks last frame's address, and the bytes come from last frame's uniform snapshot (vk_usnap_prev: the
-// scene submission's arena is kept one more frame), which holds what last frame's draws read there:
-//   self    the block was bound at the same address last frame too (an object the game did not write again): itself,
-//           from this frame's snapshot
-//   side    one neighbour was bound in that bank last frame: that one
-//   nearer  both were (the copies of adjacent objects interleave): the one with more of its first 16 words equal to
-//           this frame's
-//   none    neither: a new object, no motion of its own
-// Until 2026-11-20 the snapshot copied both neighbours of every such block instead, as the copy this frame does not
-// write still holds last frame's when the frame is submitted: a third of the snapshot's bytes. TOTK_MVPREV_CHECK=1
-// still copies them and checks that the neighbour picked holds what was snapshotted of that block last frame (intact:
-// the same first CHECK bytes), so the two sources agree; a summary goes to the log every SUMMARY frames:
-//   mv_prev: c<n>: <blocks> blocks: self a %, side b %, nearer c %, none d %; intact e %; moved: still f %, under
-//            one unit g %, more h %
+// A vertex shader of the scene reads an object's place from bank c7 (a 3x4 matrix at the start of a block of 256 bytes) and its bones
+// from c5 (3x4 matrices in a row), both of this frame only. The game writes each such block in turn into two copies, one
+// right after the other: at addr in one frame and in the next at addr + step or addr - step, step being the size rounded up
+// to 256. Measured on every kind of draw; a block nobody writes again stays where it is. So, from the blocks that last
+// frame's scene bound:
+//   the same address was bound     self: the block did not change, or its bytes would be elsewhere
+//   one neighbour was              side: that is it
+//   both were                      nearer: copies of two objects side by side; the one more like this frame's
+//   none                           a new object, without a motion of its own
+// The bytes come from last frame's copy of the uniform blocks (vk_usnap_prev).
+//
+// For this every block the scene binds has to be noted, not only those of the draws that are asked about: with those
+// alone, a neighbour object's copy passes for the object's own (a sixth of the "nearer" ones became "side"). Banks nobody
+// asks about are left out (vk_mvprev_want).
+//
+// Calls that note draws or ask come one at a time (vk_exec_draw.c locks when a replay has several threads); the frame's
+// end comes when no thread replays.
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -35,39 +26,28 @@
 #include "cfg.h"
 #include "host.h"
 #include "vk.h"
-#include "vk_exec.h"
 #include "vk_dlaa.h"
+#include "vk_exec.h"
 #include "vk_mblur.h"
 
-#define CHECK 128u
-#define TABLE (1u << 14)
-#define SUMMARY 600
+enum { BONES = 5 - 3, PLACE = 7 - 3, WORLD = 14 - 3, BANKS = 14 };   // as NVN numbers them: bank c3 is 0
+enum { PLACES = 1 << 15, FULL = PLACES / 4 * 3 };                    // a town binds some 10,000 blocks; those past FULL are not noted
+enum { HEAD = 128, SUMMARY_EVERY = 600 };
 
-enum { BONES = 2, PLACE = 4, CLOCK = 11, BANKS = 14 };   // NVN binding index: banks c5, c7 and c14; c3..c16
-
-// 16 bytes, so a table of TABLE entries stays in the cache: every scene draw probes it (the bytes of TOTK_MVPREV_CHECK
-// live in a table of their own, by entry index, allocated only for the check)
-typedef struct {
-    uint64_t addr;   // 0: empty
-    int index;
-    uint32_t have;
-} Seen;
-
-typedef struct { uint64_t blocks, self, side, nearer, none, checked, intact, still, small, big; } Stat;
+typedef struct { uint64_t addr; uint32_t frame; uint16_t bank, head; } Bound;   // free unless of its table's frame; head: bytes kept of its start
+typedef struct { Bound *at; uint8_t (*heads)[HEAD]; uint32_t frame, n; } Table;
 
 static struct {
-    int on;          // 1 knob on and DLAA on this frame
-    int knob;        // -1 not read
-    Seen *t[2];      // this frame's bound blocks, last frame's
-    int addr_slot;   // TOTK_MVOBJ_ADDR_SLOT, read when the tables are made
-    uint8_t (*bytes[2])[CHECK];   // TOTK_MVPREV_CHECK: the first CHECK bytes of each entry of t[k], NULL without the check
-    int timed;       // TOTK_MVOBJ_TIMES: the summary's times
-    uint32_t frames;
-    Stat st[BANKS];  // per binding index
-    uint64_t last[BANKS];   // the block the last scene draw bound per binding index
-    uint32_t mask;          // binding indices kept (vk_mvprev_want): bones, place and clock from the start
-    uint64_t ns_draw, ns_frame;   // time in vk_mvprev_draw and vk_mvprev_frame since the last summary
-} P = {.knob = -1, .mask = 1u << BONES | 1u << PLACE | 1u << CLOCK};
+    int asked, able, on;
+    Table now, before;
+    uint32_t frame, banks;          // banks: which are noted, a bit each
+    uint64_t latest[BANKS];         // the block the last draw bound: the next draws often keep it
+    int by_address, timed;          // TOTK_MVOBJ_ADDR_SLOT, TOTK_MVOBJ_TIMES
+    uint64_t ns_draws, ns_presents;
+} P = {.banks = 1 << BONES | 1 << PLACE | 1 << WORLD};
+
+static struct Seen { uint64_t blocks, how[MVPREV_NEARER + 1], compared, intact, still, little, far; } seen[BANKS];   // TOTK_MVPREV_CHECK
+static uint32_t summary_in = SUMMARY_EVERY;
 
 int vk_mv_addr_slot(void) {
     static int on = -1;
@@ -75,172 +55,146 @@ int vk_mv_addr_slot(void) {
     return on;
 }
 
-static uint32_t slot_of(uint64_t addr, int index) {
-    if (P.addr_slot) return vk_mv_slot(addr) & (TABLE - 1);   // index stays out: find compares it
-    uint64_t h = (addr ^ (uint64_t)index * 0x9E3779B97F4A7C15ull) * 0xff51afd7ed558ccdull;
-    return (uint32_t)(h >> 40) & (TABLE - 1);
+int vk_mvprev_on(void) { return P.on; }
+int vk_mvprev_checking(void) { return P.on && P.now.heads; }
+int vk_mvprev_kept(int bank) { return P.on && bank >= 0 && bank < BANKS && P.banks >> bank & 1; }
+void vk_mvprev_want(uint32_t banks) { P.banks |= banks & ((1u << BANKS) - 1); }
+
+static uint64_t step_of(uint64_t size) { return (size + 255) & ~255ull; }
+uint64_t vk_mvprev_step(int stage, int bank, uint64_t size) {
+    return stage == 0 && vk_mvprev_checking() && vk_mvprev_kept(bank) ? step_of(size) : 0;
 }
 
-static Seen *find(Seen *t, uint64_t addr, int index, int add) {
-    for (uint32_t i = slot_of(addr, index), k = 0; k < TABLE; i = (i + 1) & (TABLE - 1), k++) {
-        if (t[i].addr == addr && t[i].index == index) return &t[i];
-        if (!t[i].addr) {
-            if (!add) return NULL;
-            t[i].addr = addr, t[i].index = index;
-            return &t[i];
-        }
+// The block's place in the table, or the free one where it belongs. There always is one: FULL.
+static Bound *place_of(const Table *t, uint64_t addr, int bank) {
+    uint32_t i = P.by_address ? vk_mv_slot(addr) : (uint32_t)((addr ^ (uint64_t)bank << 56) * 0x9E3779B97F4A7C15ull >> 40);
+    for (;; i++) {
+        Bound *b = &t->at[i & (PLACES - 1)];
+        if (b->frame != t->frame || (b->addr == addr && b->bank == bank)) return b;
     }
-    return NULL;
 }
+static int bound(const Table *t, uint64_t addr, int bank) { return place_of(t, addr, bank)->frame == t->frame; }
 
-int vk_mvprev_on(void) { return P.on > 0; }
-int vk_mvprev_checking(void) { return P.on > 0 && P.bytes[0]; }
-int vk_mvprev_kept(int index) { return P.on > 0 && index >= 0 && index < BANKS && P.mask >> index & 1; }
-
-void vk_mvprev_want(uint32_t index_mask) {
-    static int fixed = -1;
-    if (fixed < 0) fixed = !rt_knob("MVPREV_GROW", "1");   // TOTK_MVPREV_GROW=0: c5, c7 and c14 only (test)
-    if (!fixed) P.mask |= index_mask & ((1u << BANKS) - 1);
-}
-
-uint64_t vk_mvprev_step(int stage, int index, uint64_t size) {
-    if (P.on <= 0 || !P.bytes[0] || stage != 0 || index < 0 || index >= BANKS || !(P.mask >> index & 1)) return 0;
-    return (size + 255) & ~(uint64_t)255;
-}
-
-// Translation distance between the first matrices of two blocks (rows' fourth floats).
-static float moved(const uint8_t *a, const uint8_t *b) {
-    const float *x = (const float *)a, *y = (const float *)b;
-    float dx = x[3] - y[3], dy = x[7] - y[7], dz = x[11] - y[11];
-    return sqrtf(dx * dx + dy * dy + dz * dz);
-}
-
-int vk_mvprev_find(int index, uint64_t addr, uint64_t size, uint64_t *prev, int *how) {
-    *how = MVPREV_NONE;
-    if (P.on <= 0 || !P.t[1]) return 0;
-    if (find(P.t[1], addr, index, 0)) {
-        *prev = addr, *how = MVPREV_SELF;
-        return 1;
-    }
-    uint64_t step = (size + 255) & ~(uint64_t)255, cand[2];
+static int alike(const uint32_t *a, const uint32_t *b) {
     int n = 0;
-    if (find(P.t[1], addr + step, index, 0)) cand[n++] = addr + step;
-    if (addr >= step && find(P.t[1], addr - step, index, 0)) cand[n++] = addr - step;
-    if (!n) return 0;
-    if (n == 2) {   // the copies of adjacent objects interleave: the one with more words equal to this frame's
-        VkDescriptorBufferInfo bi;
-        const uint8_t *pa, *pb;
-        const uint32_t *c = (const uint32_t *)vk_usnap_bytes(addr, 64);
-        if (!c || !vk_usnap_prev(cand[0], 64, 1, &bi, &pa) || !vk_usnap_prev(cand[1], 64, 1, &bi, &pb)) return 0;
-        const uint32_t *a = (const uint32_t *)pa, *b = (const uint32_t *)pb;
-        int na = 0, nb = 0;
-        for (int w = 0; w < 16; w++) na += c[w] == a[w], nb += c[w] == b[w];
-        if (nb > na) cand[0] = cand[1];
-        *how = MVPREV_NEARER;
-    } else {
-        *how = MVPREV_SIDE;
-    }
-    *prev = cand[0];
-    return 1;
+    for (int i = 0; i < 16; i++) n += a[i] == b[i];
+    return n;
 }
 
-static void mvprev_draw_(VkExec *ex);
-void vk_mvprev_draw(VkExec *ex) {
-    if (P.on <= 0) return;
-    if (!P.timed) return mvprev_draw_(ex);   // the clock reads were 1 % of the render thread
-    uint64_t t0 = kern_now_ns();
-    mvprev_draw_(ex);
-    P.ns_draw += kern_now_ns() - t0;
+int vk_mvprev_find(int bank, uint64_t addr, uint64_t size, uint64_t *prev, int *how) {
+    *how = MVPREV_NONE;
+    if (!P.on) return 0;
+    if (bound(&P.before, addr, bank)) return *prev = addr, *how = MVPREV_SELF, 1;
+    const uint64_t step = step_of(size);
+    const int above = bound(&P.before, addr + step, bank), below = addr > step && bound(&P.before, addr - step, bank);
+    if (!above && !below) return 0;
+    uint64_t it = above ? addr + step : addr - step;
+    if (above && below) {
+        VkDescriptorBufferInfo unused;
+        const uint8_t *a, *b, *mine = vk_usnap_bytes(addr, 64);
+        if (!mine || !vk_usnap_prev(addr + step, 64, 1, &unused, &a) || !vk_usnap_prev(addr - step, 64, 1, &unused, &b)) return 0;
+        if (alike((const uint32_t *)mine, (const uint32_t *)b) > alike((const uint32_t *)mine, (const uint32_t *)a)) it = addr - step;
+    }
+    return *prev = it, *how = above && below ? MVPREV_NEARER : MVPREV_SIDE, 1;
 }
 
-static void mvprev_draw_(VkExec *ex) {
-    const VkExecTarget *z = &ex->depth;
-    if (!z->image || z->width < DLAA_SCENE_MIN_W || z->format != VK_FORMAT_D32_SFLOAT) return;
-    vk_usnap_scene();   // this submission's snapshot is next frame's last-frame copy
-    int check = P.bytes[0] != NULL;   // TOTK_MVPREV_CHECK=1: the summary's checks (3.6 ms a frame)
-    for (uint32_t m = P.mask & ((1u << BANKS) - 1); m; m &= m - 1) {
-        int index = __builtin_ctz(m);
-        const p_bind_buf *u = &ex->ubo[0][index];
-        if (!u->addr || !u->size || u->addr == P.last[index]) continue;   // the next draws keep the block: noted already
-        P.last[index] = u->addr;
-        Seen *k = find(P.t[0], u->addr, index, 1);
-        if (!k || k->have || !check) continue;   // else only the address is noted
-        int w = index;
-        uint32_t want = u->size < CHECK ? (uint32_t)u->size : CHECK;
-        const uint8_t *cur = vk_usnap_bytes(u->addr, want);
-        if (!cur) continue;
-        memcpy(P.bytes[0][k - P.t[0]], cur, want), k->have = want;
-        Stat *s = &P.st[w];
-        s->blocks++;
-        uint64_t prev;
-        int how;
-        if (!vk_mvprev_find(index, u->addr, u->size, &prev, &how)) {
-            s->none++;
-            continue;
-        }
-        if (how == MVPREV_SELF) s->self++;
-        else if (how == MVPREV_SIDE) s->side++;
-        else s->nearer++;
-        const Seen *last = find(P.t[1], prev, index, 0);
-        const uint8_t *now = vk_usnap_bytes(prev, want);
-        if (last && now && last->have >= want && want >= 48) {
-            s->checked++;
-            if (!memcmp(now, P.bytes[1][last - P.t[1]], want)) s->intact++;
-            float d = moved(cur, now);
-            if (d < 0.01f) s->still++;
-            else if (d < 1.0f) s->small++;
-            else s->big++;
-        }
-    }
+// ---- TOTK_MVPREV_CHECK=1: the game writes one copy a frame, so the other in its memory still is last frame's. The snapshot
+// then takes a block's neighbours along (vk_mvprev_step), and the copy found has to begin as last frame's block did.
+static float distance(const float *a, const float *b) {   // between the places in two matrices
+    return sqrtf((a[3] - b[3]) * (a[3] - b[3]) + (a[7] - b[7]) * (a[7] - b[7]) + (a[11] - b[11]) * (a[11] - b[11]));
 }
 
-void vk_mvprev_frame(void) {
-    // without an upscaler that reads the motion (DLSS with NGX up, or FSR 3.1) and without frame generation's object
-    // motion nothing reads last frame's blocks: P.on stays 0, no tables
-    if (!vk_objmv_wanted()) return;
-    if (P.knob < 0) {
-        P.knob = rt_knob("DLAA_OBJMV", "1");
-        if (P.knob) {
-            P.t[0] = calloc(TABLE, sizeof(Seen)), P.t[1] = calloc(TABLE, sizeof(Seen));
-            P.addr_slot = vk_mv_addr_slot();
-            if (!P.t[0] || !P.t[1]) P.knob = 0;
-            if (P.knob && rt_knob("MVPREV_CHECK", "0")) {
-                P.bytes[0] = calloc(TABLE, CHECK), P.bytes[1] = calloc(TABLE, CHECK);
-                if (!P.bytes[0] || !P.bytes[1]) free(P.bytes[0]), free(P.bytes[1]), P.bytes[0] = P.bytes[1] = NULL;
-            }
-            P.timed = rt_knob("MVOBJ_TIMES", "0");
-        }
-    }
-    // the upscaler while it runs, the motion blur with moving objects, or frame generation while it follows the scene with its objects (it is off with
-    // either upscaler)
-    int on = P.knob && (vk_upscaler_on() || vk_fg_objects_on() || vk_mblur_objects_wanted());
-    if (on != (P.on > 0)) {
-        P.on = on ? 1 : -1;
-        if (P.t[0]) memset(P.t[0], 0, TABLE * sizeof(Seen)), memset(P.t[1], 0, TABLE * sizeof(Seen));
-        return;
-    }
-    if (P.on <= 0) return;
-    uint64_t t0 = P.timed ? kern_now_ns() : 0;
-    Seen *t = P.t[1];
-    P.t[1] = P.t[0], P.t[0] = t;
-    uint8_t (*b)[CHECK] = P.bytes[1];
-    P.bytes[1] = P.bytes[0], P.bytes[0] = b;
-    memset(P.t[0], 0, TABLE * sizeof(Seen));
-    memset(P.last, 0, sizeof P.last);
-    if (P.timed) P.ns_frame += kern_now_ns() - t0;
-    if (++P.frames % SUMMARY) return;
-    if (P.timed) rt_log("mv_prev: %.3f ms a frame in the draws, %.3f ms at the present", P.ns_draw / 1e6 / SUMMARY,
-           P.ns_frame / 1e6 / SUMMARY);
-    P.ns_draw = P.ns_frame = 0;
-    for (int w = 0; w < BANKS; w++) {
-        Stat *s = &P.st[w];
+static void check(Bound *b, uint64_t size) {
+    if (b->head) return;
+    const uint32_t n = size < HEAD ? (uint32_t)size : HEAD;
+    const uint8_t *mine = vk_usnap_bytes(b->addr, n);
+    if (!mine) return;
+    memcpy(P.now.heads[b - P.now.at], mine, n), b->head = (uint16_t)n;
+    struct Seen *s = &seen[b->bank];
+    uint64_t prev;
+    int how;
+    const int found = vk_mvprev_find(b->bank, b->addr, size, &prev, &how);
+    s->blocks++, s->how[how]++;
+    if (!found) return;
+    const Bound *was = place_of(&P.before, prev, b->bank);
+    const uint8_t *copy = vk_usnap_bytes(prev, n);
+    if (!copy || was->head < n || n < 48) return;
+    const float d = distance((const float *)mine, (const float *)copy);
+    s->compared++, s->intact += !memcmp(copy, P.before.heads[was - P.before.at], n);
+    s->still += d < 0.01f, s->little += d >= 0.01f && d < 1, s->far += !(d < 1);
+}
+
+static void summary(void) {
+    if (P.timed) rt_log("mv_prev: %.3f ms a frame in the draws, %.3f ms at the present", (double)P.ns_draws / 1e6 / SUMMARY_EVERY, (double)P.ns_presents / 1e6 / SUMMARY_EVERY);
+    P.ns_draws = P.ns_presents = 0;
+    for (int i = 0; i < BANKS; i++) {
+        const struct Seen *s = &seen[i];
         if (!s->blocks) continue;
-        double b = (double)s->blocks, c = s->checked ? (double)s->checked : 1;
+        const double all = 100.0 / (double)s->blocks, some = 100.0 / (double)(s->compared ? s->compared : 1);
         rt_log("mv_prev: c%d: %llu blocks: self %.1f %%, side %.1f %%, nearer %.1f %%, none %.1f %%; intact %.1f %% of "
                "%llu; moved: still %.1f %%, under one unit %.1f %%, more %.1f %%",
-               w + 3, (unsigned long long)s->blocks, 100 * s->self / b, 100 * s->side / b, 100 * s->nearer / b,
-               100 * s->none / b, 100 * s->intact / c, (unsigned long long)s->checked, 100 * s->still / c,
-               100 * s->small / c, 100 * s->big / c);
+               i + 3, (unsigned long long)s->blocks, (double)s->how[MVPREV_SELF] * all, (double)s->how[MVPREV_SIDE] * all,
+               (double)s->how[MVPREV_NEARER] * all, (double)s->how[MVPREV_NONE] * all, (double)s->intact * some,
+               (unsigned long long)s->compared, (double)s->still * some, (double)s->little * some, (double)s->far * some);
     }
-    memset(P.st, 0, sizeof P.st);
+    memset(seen, 0, sizeof seen);
+}
+
+// ---- what the scene binds
+static void note(const VkExec *ex) {
+    for (uint32_t left = P.banks; left; left &= left - 1) {
+        const int bank = __builtin_ctz(left);
+        const p_bind_buf *u = &ex->ubo[0][bank];
+        if (!u->addr || !u->size || u->addr == P.latest[bank]) continue;
+        P.latest[bank] = u->addr;
+        Bound *b = place_of(&P.now, u->addr, bank);
+        if (b->frame != P.now.frame) {
+            if (P.now.n >= FULL) continue;
+            *b = (Bound){u->addr, P.now.frame, (uint16_t)bank, 0}, P.now.n++;
+        }
+        if (P.now.heads) check(b, u->size);
+    }
+}
+
+void vk_mvprev_draw(VkExec *ex) {
+    if (!P.on || !ex->depth.image || ex->depth.width < DLAA_SCENE_MIN_W || ex->depth.format != VK_FORMAT_D32_SFLOAT) return;
+    vk_usnap_scene();   // keeps this submission's copy of the blocks for the next frame
+    const uint64_t t0 = P.timed ? kern_now_ns() : 0;   // the clock itself is 1 % of the render thread
+    note(ex);
+    if (P.timed) P.ns_draws += kern_now_ns() - t0;
+}
+
+// ---- the frame's end
+static int able(void) {   // the settings, and memory for the tables, once somebody wants the motion
+    if (P.asked) return P.able;
+    P.asked = 1;
+    if (!rt_knob("DLAA_OBJMV", "1")) return 0;
+    P.by_address = vk_mv_addr_slot(), P.timed = rt_knob("MVOBJ_TIMES", "0");
+    P.now.at = calloc(PLACES, sizeof(Bound)), P.before.at = calloc(PLACES, sizeof(Bound));
+    if (rt_knob("MVPREV_CHECK", "0")) {
+        P.now.heads = calloc(PLACES, HEAD), P.before.heads = calloc(PLACES, HEAD);
+        if (!P.now.heads || !P.before.heads) free(P.now.heads), free(P.before.heads), P.now.heads = P.before.heads = NULL;
+    }
+    return P.able = P.now.at && P.before.at;
+}
+
+static void empty(Table *t) { t->frame = ++P.frame, t->n = 0; }   // what it holds is of another frame now
+
+void vk_mvprev_frame(void) {
+    // Asked at every present: without an upscaler, what wants the motion can be switched off while the game runs.
+    const int on = vk_objmv_wanted() && able() && (vk_upscaler_on() || vk_fg_objects_on() || vk_mblur_objects_wanted());
+    const uint64_t t0 = on && P.timed ? kern_now_ns() : 0;
+    if (on) {
+        const Table t = P.before;
+        P.before = P.now, P.now = t;
+        empty(&P.now), memset(P.latest, 0, sizeof P.latest);
+    }
+    if (on != P.on) {
+        P.on = on;
+        if (on) empty(&P.before);
+        return;
+    }
+    if (!on) return;
+    if (P.timed) P.ns_presents += kern_now_ns() - t0;
+    if (!--summary_in) summary(), summary_in = SUMMARY_EVERY;
 }

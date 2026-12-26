@@ -293,7 +293,7 @@ void mods_patches_find(void) {
 // texture pack growing it the game ran out of texture memory: armour in the inventory never finished loading and the
 // panic Blood Moon came back again and again (issue #318). So the texture heap grows by what the patch's textures
 // unpack to beyond the files they replace, every variant counted. mem_init sizes the pool before mods_scan runs
-// (resolution.c tex_heap_extra_kib), so this reads the patches the way mods_peek_romfs reads the mods: without the
+// (heap_growth.c settle_textures), so this reads the patches the way mods_peek_romfs reads the mods: without the
 // source check, which only costs a stale patch some unused room.
 
 // The bytes a .txtg file's surfaces unpack to (one zstd frame each, txtg.py has the layout); 0 when the file is

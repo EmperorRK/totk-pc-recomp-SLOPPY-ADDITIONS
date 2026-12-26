@@ -219,12 +219,12 @@ void vk_exec_drawcut_begin(void) {
     drawcut_perf_lines();
     int on = side(&cut, "DRAWCUT", "1", "per-draw cuts");
     __atomic_store_n(&vk_drawcut, on, __ATOMIC_RELAXED), __atomic_store_n(&vk_mem_counting, !on, __ATOMIC_RELAXED);
-    __atomic_store_n(&vk_drawrest, side(&rest, "DRAWREST", "0", "addresses by pool range, memos fetched ahead"), __ATOMIC_RELAXED);
+    __atomic_store_n(&vk_drawrest, side(&rest, "DRAWREST", "0", "memos fetched ahead"), __ATOMIC_RELAXED);
 }
 
 // Chunks of one submission note their scene draws for DLSS's motion one at a time: the list, its memos and the
-// last-frame block tables (vk_mvprev.c, vk_mvsurvey.c) are shared; vk_mvobj_execute reads the list once the chunks
-// before DLSS's evaluation are recorded (vk_exec.c run_job).
+// last-frame block tables (vk_mvprev.c) are shared; vk_mvobj_execute reads the list once the chunks
+// before DLSS's evaluation are recorded (vk_chunks.c chunks_run_planned).
 static PlatMutex mo_lock = PLAT_MUTEX_INIT;
 
 // ---- descriptors
@@ -431,7 +431,7 @@ static void feedback_snap_written(void) {
     if (feedback_debug()) fb_stat.stale++;
 }
 
-// A clear of colour attachment slot of the open pass (vk_exec.c clear_attachment) changes what a snapshot of it holds.
+// A clear of colour attachment slot of the open pass (vk_passes.c clear) changes what a snapshot of it holds.
 void vk_exec_feedback_cleared(const VkExec *ex, uint32_t slot) {
     if (!ex->chunked && feedback_pass_snap.copy && slot < 8 && ex->color[slot].image == feedback_pass_snap.image &&
         feedback_snap_writes())
@@ -1120,21 +1120,6 @@ static void bind_ahead(VkExec *ex, const VkbItem *it) {
 
 static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, cb_res};
 
-// TOTK_DRAWPLAN_CHECK=1: vk_usnap_find and the resolve cache compare their quick answers with the slow ones; the counts at
-// exit.
-void vk_drawplan_check_log(void) {
-    static int32_t done;
-    if (!rt_knob("DRAWPLAN_CHECK", "0") || plat_xchg32(&done, 1)) return;
-    uint64_t found, wrong, looked, hits, bad, moved[5];
-    vk_usnap_check_counts(&found, &wrong);
-    vk_mem_resolve_check_counts(&looked, &hits, &bad, moved);
-    rt_log("drawplan check: uniform snapshot: %llu lookups compared, %llu wrong; resolve cache: %llu lookups, %llu hits, %llu "
-           "wrong; pool changes: add %llu, finalize %llu, dying %llu, map %llu, shutdown %llu", (unsigned long long)found,
-           (unsigned long long)wrong, (unsigned long long)looked, (unsigned long long)hits, (unsigned long long)bad,
-           (unsigned long long)moved[0], (unsigned long long)moved[1], (unsigned long long)moved[2],
-           (unsigned long long)moved[3], (unsigned long long)moved[4]);
-}
-
 // ---- draws
 
 // A private, submission-lived stream. The skinning shader still consumes
@@ -1389,7 +1374,6 @@ static void record_resources(VkExec *ex, const VkPipeState *s, const VkPipeInfo 
     vk_dlaa_draw(ex);
     int shared = ex->chunked && vk_objmv_wanted();
     if (shared) plat_mutex_lock(&mo_lock);
-    vk_mvsurvey_draw(ex);
     vk_mvprev_draw(ex);
     if (shared) plat_mutex_unlock(&mo_lock);
     vkd_record_rest(D->state, ex);
@@ -1484,10 +1468,10 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
 }
 
 // ---- per-object motion
-// The camera pass (vk_dlaa.c mv_pass) gives everything the camera's motion, so a character that moves with the camera,
+// The camera pass (scene_motion.c) gives everything the camera's motion, so a character that moves with the camera,
 // or on its own, gets the wrong one and DLSS throws its history away there. Each solid scene draw whose position reads
 // an object's own uniform blocks (bones c5, place c7, c6; mvobj_draw_ says which are left out and why) is therefore
-// drawn a second time (listed during the replay, MQ, and recorded by mv_pass) with its vertex shader's last-frame
+// drawn a second time (listed during the replay, MQ, and recorded by scene_motion.c) with its vertex shader's last-frame
 // variant (totk/PreviousPosition.cs: the position again from last frame's blocks, bound at slot bank + 15, and last
 // frame's camera, written to a spare output) and the fragment shader of vk_mvobj_fs.h, which writes last frame's window
 // position minus this frame's. The draw keeps everything else of the original: vertex and index buffers, the other
@@ -2272,7 +2256,7 @@ int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth
     for (int i = 0; i < 16 && MF[i].n && fo < (int)sizeof fm_last - 40; i++)
         fo += snprintf(fm_last + fo, sizeof fm_last - fo, " %#x/%#x:%u", MF[i].mask, MF[i].chg, MF[i].n);
     if (!fo) fm_last[0] = 0;
-    // only draws with the scene camera block (vk_dlaa.c mv_pass's): last frame's camera they get is that block's, and
+    // only draws with the scene camera block (scene_motion.c's): last frame's camera they get is that block's, and
     // a draw of another view would move by the difference between the two views
     int kept = 0;
     for (int i = 0; i < MQ.n; i++)
@@ -2381,7 +2365,7 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
 // the middle of its view, inside an occlusion query. pick_open: 1 when the caller is to record that draw now and
 // call pick_close.
 static int pick_open(VkExec *ex) {
-    if (!ex->pick_note || ex->oq_open >= 0) {   // a query of the game's is open: Vulkan allows one of a type at a time
+    if (!ex->pick_note || ex->counted.running) {   // a query of the game's is open: Vulkan allows one of a type at a time
         ex->pick_note = 0;
         return 0;
     }
@@ -2495,7 +2479,6 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         VK_AHEAD_READ(sp, d->ibuf, size, VK_MUSE_IB);
         bind_index(ex, sp.buffer, sp.offset, bytes);
         vk_mem_count(sp.cls, VK_MUSE_IB, size);
-        VK_MEM_BOUND(sp);
     }
     if (pick_open(ex)) {
         vkCmdDrawIndexed(ex->cb, n, inst, 0, d->base_vertex, base);
@@ -2541,8 +2524,6 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     vk_hwrt_draw_end(ex);
     ex->recorded++;
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
-    VK_MEM_BOUND(ip);
-    VK_MEM_BOUND(ib);
 }
 
 // ---- dispatch and uniform buffer updates
@@ -2615,7 +2596,6 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     vk_pass_mark_end(ex->cb, m);
     ex->recorded++;
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
-    VK_MEM_BOUND(ip);
     if (vk_dump_armed) vk_dump_dispatch(ex, cs, p, info, &(p_dispatch){0, 0, 0, d->caller});
 }
 
@@ -2624,7 +2604,6 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     switch (op) {
     case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR: case OP_BIND_VSTREAM: case OP_BIND_VBUF:
     case OP_BIND_UBO: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_SAMP: case OP_BIND_IMG:
-        if (op == OP_BIND_UBO && !ex->chunked) vkbf_bound(ex->draw->buffers, ex, payload);   // TOTK_USNAP_BINDS
         vk_exec_bind(ex, op, payload);
         break;
     case OP_UPDATE_UB: vkub_update(ex, payload); break;

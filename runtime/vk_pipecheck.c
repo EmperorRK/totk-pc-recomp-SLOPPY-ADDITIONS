@@ -10,6 +10,17 @@
 #include "probe_census.h"
 #include "vk.h"
 
+static const GfxShader *census_shader(const Census *c, const CensusShader *j) {
+    const prog_t *p = census_program(c, &j, 1);
+    GfxShaderAnswers a = {0};
+    uint32_t place[2];                  // of its constants, and its end
+    if (!p) return NULL;
+    const uint8_t *control = (const uint8_t *)(uintptr_t)p->sd[0].control, *code = (const uint8_t *)(uintptr_t)p->sd[0].data;
+    memcpy(place, control + 0x700, sizeof place);
+    for (int i = 0; j->stage == GFX_STAGE_CS && i < 3; i++) a.local[i] = (uint16_t)j->group[i];
+    return gfx_shader_get(j->stage, control, code, place[1], NULL, &a);
+}
+
 static int format_for(int type, int is_signed, int is_unsigned, int is_float) {
     return type == GFX_TYPE_SINT ? is_signed : type == GFX_TYPE_UINT ? is_unsigned : is_float;
 }
@@ -57,7 +68,7 @@ static int commands(const VkPipeState *s, VkPipeline pipeline) {
 
 typedef struct { int asked, built, untranslated, lost, unwritten, recorded; } Tally;
 
-static void try_draw(const Census *c, const CensusJob *v, const CensusJob *f, Tally *t) {
+static void try_draw(const Census *c, const CensusShader *v, const CensusShader *f, Tally *t) {
     const GfxShader *vs = census_shader(c, v), *fs = census_shader(c, f);
     t->asked++;
     if (!vs || !fs) { t->untranslated++; return; }
@@ -72,7 +83,7 @@ static void try_draw(const Census *c, const CensusJob *v, const CensusJob *f, Ta
     if (!t->recorded) t->recorded = commands(&s, p);
 }
 
-static void try_compute(const Census *c, const CensusJob *j, Tally *t) {
+static void try_compute(const Census *c, const CensusShader *j, Tally *t) {
     const GfxShader *cs = census_shader(c, j);
     const VkPipeInfo *info, *again;
     t->asked++;
@@ -83,25 +94,25 @@ static void try_compute(const Census *c, const CensusJob *j, Tally *t) {
     t->lost += vk_pipeline_compute(cs, &again) != p || again != info;
 }
 
-static int pair(const CensusJob *v, const CensusJob *f) { return census_is(v->stage, "vs") && v->source.n == f->source.n && !memcmp(v->source.at, f->source.at, f->source.n); }
+static int pair(const CensusShader *v, const CensusShader *f) { return v->stage == GFX_STAGE_VS && v->source_len == f->source_len && !memcmp(v->source, f->source, (size_t)f->source_len); }
 
 // A vertex shader of the file that f is from: the nth, counted round.
-static const CensusJob *partner(const Census *c, const CensusJob *f, size_t nth) {
+static const CensusShader *partner(const Census *c, const CensusShader *f, size_t nth) {
     size_t all = 0;
-    for (size_t i = 0; i < c->jobs; i++) all += (size_t)pair(&c->job[i], f);
+    for (size_t i = 0; i < (size_t)c->n; i++) all += (size_t)pair(&c->shader[i], f);
     for (size_t i = 0, left = all ? nth % all : 0; all; i++)
-        if (pair(&c->job[i], f) && !left--) return &c->job[i];
+        if (pair(&c->shader[i], f) && !left--) return &c->shader[i];
     return NULL;
 }
 
 // Takes want jobs of a stage from all over the census.
-static void sample(const Census *c, const char *stage, int want, Tally *t) {
+static void sample(const Census *c, int stage, int want, Tally *t) {
     size_t of_stage = 0, seen = 0;
-    for (size_t i = 0; i < c->jobs; i++) of_stage += census_is(c->job[i].stage, stage);
-    for (size_t i = 0; i < c->jobs && t->asked < want; i++) {
-        const CensusJob *j = &c->job[i], *v;
-        if (!census_is(j->stage, stage) || seen++ < (size_t)t->asked * of_stage / (size_t)want) continue;
-        if (stage[0] == 'c') try_compute(c, j, t);
+    for (size_t i = 0; i < (size_t)c->n; i++) of_stage += c->shader[i].stage == stage;
+    for (size_t i = 0; i < (size_t)c->n && t->asked < want; i++) {
+        const CensusShader *j = &c->shader[i], *v;
+        if (j->stage != stage || seen++ < (size_t)t->asked * of_stage / (size_t)want) continue;
+        if (stage == GFX_STAGE_CS) try_compute(c, j, t);
         else if ((v = partner(c, j, i))) try_draw(c, v, j, t);
     }
 }
@@ -111,8 +122,8 @@ int vk_pipeline_selftest(void) {
     Tally draws = {0}, dispatches = {0};
     long errors = vk_validation_errors_total();
     int ready = vk_pipeline_ready(), found = ready && census_open(&c);
-    if (found) sample(&c, "ps", 64, &draws), sample(&c, "cs", 16, &dispatches), vk_pipeline_save();
-    free(c.job), free(c.text);
+    if (found) sample(&c, GFX_STAGE_FS, 64, &draws), sample(&c, GFX_STAGE_CS, 16, &dispatches), vk_pipeline_save();
+    if (found) census_close(&c);
     if (!found) {
         printf("vk_pipeline selftest: FAILED: %s\n", ready ? "no shaders in build/<version>/shaders above the exe (tools/shader_census.py)" : "no Vulkan device");
         return 1;

@@ -1,6 +1,6 @@
 /* The VERSIONINFO resource of totk.exe (runtime/totk.rc) and TotK-Setup.exe (installer/launcher/launcher.rc). The
    including file defines TOTK_FILE_DESCRIPTION, TOTK_INTERNAL_NAME and TOTK_ORIGINAL_FILENAME first.
-   totk_version.h comes from the build folder: tools/build_game.py version_header writes it for totk.rc and
+   totk_version.h comes from the build folder: tools/build_parts.py version_header writes it for totk.rc and
    tools/make_release.py build_launcher for launcher.rc. Explorer shows these fields under Properties > Details, and
    antivirus heuristics count an exe without them against it. */
 #include "totk_version.h"

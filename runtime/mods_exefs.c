@@ -242,7 +242,7 @@ int mods_exefs_pending(uint32_t *key) {
 
 // ---- main's data
 // A run of bytes. ADD_BASE is a word that the console's dynamic linker would have added main's address to. IN_GAP may lie
-// between the game's functions, where only zeros are: new code reads its constants there (exefs_patches.py far_convert).
+// between the game's functions, where only zeros are: new code reads its constants there (exefs_patches.py new_code).
 typedef enum { BYTES, ADD_BASE, IN_GAP, UNREADABLE } RunKind;
 typedef struct { FileId id; uint64_t at; const uint8_t *bytes; int n; RunKind kind; const char *line; int len; } Run;
 static struct { Run *at; uint8_t *bytes; int n, read; } runs;   // all of exefs.data, in its order
@@ -461,7 +461,7 @@ static void code_conflicts(void) {
     if (found) mods_conflicts_log(MOD_PART_CODE);
 }
 
-// ---- The built-in Descend (recomp/descend; tools/exefs_patches.py descend_lines): the patch set `descend`, which the
+// ---- The built-in Descend (recomp/descend; tools/exefs_patches.py Output.descend): the patch set `descend`, which the
 // QOL tab switches (runtime/ui/menu.cpp qol_apply), and data lines under the file hash DESCEND_KEY: Ultimate Ascend's
 // words in main's zero gaps, its new code and the constants that code reads. They are stored whether the setting is on
 // or not: only the set's own code reads those gaps, so the game runs as before with the set off, and switching it on in

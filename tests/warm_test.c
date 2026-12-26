@@ -1,5 +1,6 @@
 // Building ahead (runtime/vk_warm.c) with pretend shaders and pipelines: what is asked to be built for the recorded
 // pipelines, beside the game and at a preparation, from which shaders, on what threads, and what of them is left out.
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,10 +17,24 @@
 #include "vk_varying.h"
 #include "vk_warm.h"
 
+// Told, not given: on a busy machine an idle thread may not run for minutes.
+static _Thread_local int priority = PLAT_PRIO_NORMAL;
+static void set_priority(int p) { priority = p; }
+#define plat_thread_priority set_priority
+#include "vk_warm.c"
+#undef plat_thread_priority
+#undef N
+
 #define CHECK(x) ((x) ? (void)0 : (printf("line %d (from %d): %s\n", __LINE__, from, #x), fflush(stdout), exit(1)))
 #define ADD(x) __atomic_add_fetch(&(x), 1, __ATOMIC_SEQ_CST)
 static int from;
-void rt_log(const char *f, ...) { (void)f; }
+static int over;                        // the builders beside the game have said that they are done
+void rt_log(const char *f, ...) {
+    va_list a;
+    char text[900];
+    va_start(a, f), vsnprintf(text, sizeof text, f, a), va_end(a);
+    if (strstr(text, " is done")) __atomic_store_n(&over, 1, __ATOMIC_SEQ_CST);
+}
 
 // ---- settings
 static const char *most = "1", *keep, *own_threads, *own_xlate;
@@ -39,7 +54,7 @@ static void id_of(int no, uint8_t id[32]) { memset(id, 0, 32), id[0] = (uint8_t)
 static int no_of(const GfxShader *s) { return s ? ((const Sh *)s)->no : -1; }
 int gfx_shader_stage(const GfxShader *s) { static const int S[] = {GFX_STAGE_VS, GFX_STAGE_FS, GFX_STAGE_CS}; return S[no_of(s) % 100 % 3]; }
 const GfxShader *gfx_shader_load_input(const uint8_t id[32], int xlate) {
-    CHECK(!xlate && plat_thread_priority_get() == PLAT_PRIO_NORMAL);
+    CHECK(!xlate && priority == PLAT_PRIO_NORMAL);
     ADD(loaded[id[31]]);
     return absent[id[31]] ? NULL : (const GfxShader *)&sh[id[31]];
 }
@@ -99,7 +114,7 @@ static int n_make, at_once, most_at_once;
 int vkps_make(const VkpbKey *k, int keep_it, int idle, double *ms) {
     int n = ADD(n_make) - 1, now = ADD(at_once);
     if (now > most_at_once) most_at_once = now;
-    make[n].k = *k, make[n].keep = keep_it, make[n].idle = idle, make[n].prio = plat_thread_priority_get();
+    make[n].k = *k, make[n].keep = keep_it, make[n].idle = idle, make[n].prio = priority;
     if (slow_begin) plat_sleep_ms(2);
     __atomic_sub_fetch(&at_once, 1, __ATOMIC_SEQ_CST);
     return *ms = 1, !keep_it ? VKPS_CACHED : n % 4 == 3 ? VKPS_FAILED : n % 4 == 2 ? VKPS_THERE : VKPS_KEPT;
@@ -142,7 +157,7 @@ static int has(int v, int f, int samples) {
     return n;
 }
 static int made(int no) { int n = 0; for (int i = 0; i < n_make; i++) n += no_of(make[i].k.vs ? make[i].k.vs : make[i].k.fs) == no; return n; }
-static void finish(void) { while (n_make < 1 || __atomic_load_n(&at_once, __ATOMIC_SEQ_CST)) plat_sleep_ms(1); plat_sleep_ms(60); }
+static void finish(void) { while (!__atomic_exchange_n(&over, 0, __ATOMIC_SEQ_CST)) plat_sleep_ms(1); }
 
 int main(void) {
     dir = getenv("TEMP") ? getenv("TEMP") : "/tmp";

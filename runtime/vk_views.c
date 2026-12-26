@@ -283,7 +283,6 @@ void vkv_shutdown(void) {
     }
     memset(blank, 0, sizeof blank);
     if (!opened) return;
-    rec_check_handle(REC_BUFFER_VIEW, (uint64_t)(uintptr_t)vkv_nothing.view, 1, 0, vk_sync_fence_done());
     vkDestroyBufferView(c->device, vkv_nothing.view, NULL);
     vmaDestroyBuffer(c->vma, vkv_nothing.buf, zeros_mem);
     memset(&vkv_nothing, 0, sizeof vkv_nothing);

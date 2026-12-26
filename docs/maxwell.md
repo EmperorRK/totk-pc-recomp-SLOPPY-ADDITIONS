@@ -46,7 +46,7 @@ Source shorthands:
 | 1.11 | **Per-target write masks**: `RtColorMask[i]`, or entry 0 for all when `RtColorMaskShared`. `SET_SINGLE_CT_WRITE_CONTROL` (0x0f90). A colour target with format 0 is disabled. | Per-attachment `colorWriteMask`. | RYU-SU `UpdateRtColorMask`, `IsRtEnabled` ("Colors are disabled by writing 0 to the format"). | OGD 0x0f90 |
 | 1.12 | **sRGB render target views**: NVN encodes on write when the view format is sRGB over a linear texture. Maxwell also has a global `SET_SRGB_WRITE` (0x15b8). | Format of the attachment view decides; needs `MUTABLE_FORMAT`. | NXN Mario: attaching the base texture stored linear values, picture darker. Ours: RT views take the view format (`view_format`). | OGD 0x15b8; NXN |
 | 1.13 | **Compressed and 3D targets**: agl's GPU BC4 encoder renders blocks through an `RGBA16UI` view, one plane of a 32×32×32 BC4 3D texture per pass. [More](#m-1-13) | Needs `BLOCK_TEXEL_VIEW_COMPATIBLE` + `EXTENDED_USAGE`, `2D_ARRAY_COMPATIBLE`. | NXN shadow textures (`bcrt_attach`). yuzu: wrong block depth on 3D slices gave Gloom textures on terrain (YZ-2305, PR 10433). | NXN |
-| 1.14 | **Draw with no render target** (fragment shader only writes an SSBO, 1×1 viewport) runs normally. | Needs an attachment-less pass with explicit render area. | NXN `bare_dims`: cave ambient light came back. Ours: area of viewport 0 (`vk_exec.c` `resolve_rt`). | NXN |
+| 1.14 | **Draw with no render target** (fragment shader only writes an SSBO, 1×1 viewport) runs normally. | Needs an attachment-less pass with explicit render area. | NXN `bare_dims`: cave ambient light came back. Ours: area of viewport 0 (`vk_passes.c` `vk_exec_noatt_dims`). | NXN |
 | 1.15 | **Window origin**: NVN default lower-left (GL); TotK switches to upper-left. Y flip and scissor flip follow. | Vulkan upper-left; negative viewport height to flip. | Ryujinx flips scissor against screen height when Y-negate is on (RYU-SU `UpdateScissorState`). | NXN |
 | 1.16 | **Multiple viewports / scissors** (16), selected by `ViewportIndex` output. | Needs `multiViewport` and `shaderOutputViewportIndex`. | Ours: one viewport, one scissor; differing scissors logged (`nvn_cmd.c`). | OGD 0x192c |
 | 1.17 | **Fragment output saturation** per target: `SET_PS_SATURATE` (0x13a8) clamps output n to 0..1 or -1..1 in fixed function. NVN does not expose it (GLSLC emits `.SAT` in code). | None. | Not emulated by Ryujinx; listed so a clamp difference is not chased in the wrong place. | OGD 0x13a8 |
@@ -141,7 +141,7 @@ Source shorthands:
 | 2.10 | **Texture gather rounding**: Maxwell sub-texel precision differs from AMD/Intel; [More](#m-2-10) | Implementation-defined `subTexelPrecisionBits`. | See [2.10](#m-2-10). | — |
 | 2.11 | **Gather offsets**: `TLD4.PTP` takes four per-texel offsets, possibly from registers. | `ConstOffsets` must be constant. | Ours: `QueryHostSupportsNonConstantTextureOffset() => false` makes Ryujinx emulate register offsets (`tools/xlate/Program.cs`). | RYU-SH `Translation/Optimizations` (TexturePass) |
 | 2.13 | **TXD gradient register order**: TotK's terrain shaders fill the gradient registers of a `TXD` per coordinate (du/dx, du/dy, dv/dx, dv/dy). [More](#m-2-13) | Vulkan's `Grad` takes dPdx (du/dx, dv/dx) and dPdy (du/dy, dv/dy). | See [2.13](#m-2-13). | — |
-| 2.12 | **Depth compare** (`TSC` depth compare + `TIC_4_DEPTH_TEXTURE`), min/max reduction filtering. | `compareEnable`; reduction mode needs `samplerFilterMinmax` and is not allowed with compare. | Ours: reduction dropped when compare is on (`vk_texture.c` `make_sampler`). | G80TEX |
+| 2.12 | **Depth compare** (`TSC` depth compare + `TIC_4_DEPTH_TEXTURE`), min/max reduction filtering. | `compareEnable`; reduction mode needs `samplerFilterMinmax` and is not allowed with compare. | Ours: reduction dropped when compare is on (`vk_sampler.c` `vks_spec`). | G80TEX |
 | 2.13 | **ASTC / BC**: native ASTC; zero ASTC block = error colour on hosts. | AMD and NVIDIA desktop GPUs lack ASTC: decode to RGBA8. yuzu offered ASTC recompression to BC1/BC3 for low VRAM (YZ-2305, PR 10398). | Ours: native upload where the device samples ASTC, else a compute-shader decode (`vk_astc.c`, `TOTK_ASTC`), CPU decode (`tex_astc.c`) as the fallback. | `runtime/vk_astc.c` |
 | 2.14 | **Linear CPU-written textures** (`FLAGS_LINEAR`, small ramps, glyph caches): CPU writes visible to the GPU directly. | Must re-upload or use linear images over host memory. | NXN Mario: sky black without its 64×1 RGBA16F ramps. | NXN |
 
@@ -158,7 +158,7 @@ Source shorthands:
 
 **Maxwell / NVN.** **Textures filled by the CPU with no NVN flush** (TotK terrain: two 121-layer ASTC 8×8 arrays, 42 MB each; BC4 material textures read back with `ReadTexels` and copied into a 5120×5120 roughness atlas). The CPU and GPU share memory, so no flush is needed on the Switch.
 **Vulkan / AMD.** Host images are copies; must detect CPU writes.
-**Emulators / ports.** NXN write-protects texture pages (`tex_dirty_upload`); zero ASTC decodes magenta, zero BC black. yuzu: small CPU writes into GPU-used pages not invalidated gave slow rain/snow particles and teleport particle corruption (YZ-2306, PR 10942). Ours: `GetWriteWatch` generations (`vk_memory.c`, `mem_written_pages`).
+**Emulators / ports.** NXN write-protects texture pages (`tex_dirty_upload`); zero ASTC decodes magenta, zero BC black. yuzu: small CPU writes into GPU-used pages not invalidated gave slow rain/snow particles and teleport particle corruption (YZ-2306, PR 10942). Ours: `GetWriteWatch` generations (`vk_pagegen.c`, `mem_written_pages`).
 **Source.** NXN-175
 
 <a id="m-2-3"></a>
@@ -182,7 +182,7 @@ Source shorthands:
 
 **Maxwell / NVN.** **LOD**: TSC min/max LOD clamp, LOD bias, `TWO_D_NO_MIPMAP` texture type, a min filter without mips stays on the base level; TIC carries its own max anisotropy and aniso quality fields.
 **Vulkan / AMD.** `minLod`/`maxLod`, `mipLodBias` limited by `maxSamplerLodBias`.
-**Emulators / ports.** yuzu: anisotropy heuristics for mods forcing trilinear (YZ-2306, PR 10744). Ours: non-mip filter → `maxLod = minLod + 0.25`, bias clamped (`vk_texture.c` `make_sampler`).
+**Emulators / ports.** yuzu: anisotropy heuristics for mods forcing trilinear (YZ-2306, PR 10744). Ours: non-mip filter → `maxLod = minLod + 0.25`, bias clamped (`vk_sampler.c` `vks_spec`).
 **Source.** G80TEX
 
 <a id="m-2-10"></a>
@@ -263,7 +263,7 @@ Source shorthands:
 
 **Maxwell.** **Registers read before any write** on a path (paths the structurizer adds included) have no defined value in the game's code; UltraTears reports 0 from the NVIDIA driver.
 **Vulkan / AMD.** An `OpVariable` without an initializer loads an undefined value; Mesa folds undefined values freely.
-**Emulators / ports.** Ours: on Mesa drivers (RADV, ANV, NVK; `vk_caps_driver`) every function-local variable starts at 0 (`OpConstantNull`, job flag `zero_locals`; `TOTK_ZERO_LOCALS` overrides). Elsewhere the load stays undefined: a zero start on every driver, as once tried, made the whole picture shake by about 0.9 output pixels a frame with DLSS or DLAA on an RTX 4080 SUPER (#612). It also moved the SPIR-V hash of the game's FXAA shader out of `FXAA_FS` (`vk_dlaa.c` `vk_dlaa_skip_draw`), the likely cause of the shake; that path is not traced.
+**Emulators / ports.** Ours: on Mesa drivers (RADV, ANV, NVK; `vk_caps_driver`) every function-local variable starts at 0 (`OpConstantNull`, job flag `zero_locals`; `TOTK_ZERO_LOCALS` overrides). Elsewhere the load stays undefined: a zero start on every driver, as once tried, made the whole picture shake by about 0.9 output pixels a frame with DLSS or DLAA on an RTX 4080 SUPER (#612). It also moved the SPIR-V hash of the game's FXAA shader out of `FXAA_FS` (`game_fxaa.c` `vk_dlaa_skip_draw`), the likely cause of the shake; that path is not traced.
 **Source.** —
 
 ## 4. Memory model
@@ -277,7 +277,7 @@ Source shorthands:
 | 4.5 | **GPU-written index buffers** (8-bit indices written earlier in the same submission). | No `uint8` index type without `VK_EXT_index_type_uint8`; CPU widening reads stale bytes. | NXN widens on the GPU (`wide_run`). Ours: CPU widening at record time; device-local byte indices skipped (check 9). | NXN |
 | 4.6 | **Compute shared memory**: 48 KiB per block on GM20B. | AMD 64 KiB. | Ours: `QueryComputeSharedMemorySize` from job (`Program.cs`). | OGD `clb1c0.h` |
 | 4.7 | **Virtual memory pools** map physical pool pages; the same bytes reachable at two GPU addresses. | Two `VkBuffer`s over one allocation need alias-aware barriers. | MNG `MTL4VisibilityOptionResourceAlias`. | MNG `docs/how-it-works.md:67-71` |
-| 4.8 | **Command list calls**: a `CallCommands` / `CallList` is not a GPU subroutine. [More](#m-4-8) | n/a | Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec.c` `walk`, `nvn_recording.c` `take_over`). | DK3D `dk_cmdbuf.cpp:327`, `dk_queue.cpp:280-298` |
+| 4.8 | **Command list calls**: a `CallCommands` / `CallList` is not a GPU subroutine. [More](#m-4-8) | n/a | Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec_int.h` `ops_next`, `nvn_recording.c` `take_over`). | DK3D `dk_cmdbuf.cpp:327`, `dk_queue.cpp:280-298` |
 
 <a id="m-4-1"></a>
 #### 4.1 One memory
@@ -300,7 +300,7 @@ Source shorthands:
 
 **Maxwell / Tegra.** **Command list calls**: a `CallCommands` / `CallList` is not a GPU subroutine. DK3D `dkCmdBufCallList` stores a `Call` control entry (`dk_cmdbuf.cpp:327-338`); `dkQueueSubmitCommands` walks the entries on the CPU and recurses into the called list at submit (`dk_queue.cpp:287-296`), emitting gpfifo entries that point at the command words, which the GPU fetches later (prefetch can be switched off per entry, `:176`). So list structure is fixed at submit, command words are read when fetched.
 **Vulkan / AMD discrete.** n/a
-**Emulators / ports.** Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec.c` `walk`, `nvn_recording.c` `take_over`). Equivalent for control flow; deferred bind handles are the data read late (2.4).
+**Emulators / ports.** Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec_int.h` `ops_next`, `nvn_recording.c` `take_over`). Equivalent for control flow; deferred bind handles are the data read late (2.4).
 **Source.** DK3D `dk_cmdbuf.cpp:327`, `dk_queue.cpp:280-298`
 
 ## 5. Fixed function
@@ -386,27 +386,27 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 2. **Unwritten vertex outputs.** `vk_varying.c` finds them and `vk_spirv.c` adds outputs initialised to (0, 0, 0, 1) for
    FS inputs the VS lacks. Our translator never links stages, so Ryujinx's `InitializeVertexOutputs` would initialise
    no user output; our change to the translator initialises the unlinked outputs. **Fixed.**
-3. **Masked clears.** `vk_exec.c` skips colour clears with a partial channel mask (`W_CLEAR_MASK`); `clear_ds` skips stencil
-   clears with a partial mask (`W_STENCIL_MASK`). TotK issues such clears (NXN). Check the log for
-   `colour clear with channel mask` and `stencil clear with mask`. DK3D (1.3) confirms what the replay must do: colour clear = scissor 0 + channel mask, stencil clear = `value & mask` merged under the front write mask; so a draw with `colorWriteMask` / `stencilWriteMask` set to the clear mask is the exact equivalent. **Missing.**
+3. **Masked clears.** `vk_passes.c` `passes_clear_color` skips colour clears with a partial channel mask; `passes_clear_depth` skips stencil
+   clears with a partial mask. TotK issues such clears (NXN). Check the log for
+   `a clear of some channels only` and `a clear of some stencil bits only`. DK3D (1.3) confirms what the replay must do: colour clear = scissor 0 + channel mask, stencil clear = `value & mask` merged under the front write mask; so a draw with `colorWriteMask` / `stencilWriteMask` set to the clear mask is the exact equivalent. **Missing.**
 4. **D24 → D32F.** `vk_formats.c` maps D24S8 to `D32_SFLOAT_S8_UINT`; `vk_exec_draw.c` `record_fixed` passes NVN units
    unscaled. Depth EQUAL passes and decal offsets can z-fight. Look at: per-pass depth-test op histogram, EQUAL passes
    against D24 targets. **N/A for TotK**: a census of the field and fight saves (2026-10-22) saw depth targets
    0x34 (DEPTH32F) and 0x32 (DEPTH16) only; biased draws (units -5 and 1, factor -0.5 and -0.2) are on DEPTH32F.
-5. **Counters and conditional rendering.** `vk_exec_xfer.c` (as of 2026-10-22): every report writes `{0, time}`;
+5. **Counters and conditional rendering.** `vk_exec_xfer.c`, now `vk_report.c` (as of 2026-10-22): every report writes `{0, time}`;
    SAMPLES_PASSED is always 0; a condition is read on the CPU at record time and an unfinished report reads 0. Grep the
    NVN log for counter types other than TIMESTAMP; any occlusion-driven visibility (flares, culling) is off. **Fixed 2026-10-22**:
-   SAMPLES_PASSED counts come from Vulkan occlusion queries between RESET and REPORT (`vk_exec_xfer.c`, ~4 queries
+   SAMPLES_PASSED counts come from Vulkan occlusion queries between RESET and REPORT (`vk_samples.c`, ~4 queries
    per frame in the field, ~21 in a fight); the game's CPU reads them (guest f_70010c3298) to cull objects.
 6. **Subgroup size.** The translator assumes 32; RDNA4 may run fragment shaders in wave64. `vk_caps.c` and
    `vk_pipebuild.c` pin stages to 32 lanes with `VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`
    where `subgroupSizeControl` allows it, and otherwise tell the translator the GPU's own size
    (`TOTK_VK_SUBGROUP_PIN=0` forces that). **Fixed.**
-7. **Images aliased onto GPU-only pool memory.** `vk_texture.c` `bind_pool_memory` binds each `VkImage` into its pool
+7. **Images aliased onto GPU-only pool memory.** `vk_teximage.c` `in_pool` binds each `VkImage` into its pool
    allocation; textures are keyed by address plus descriptor, and each new image starts `UNDEFINED` (`init_image`). Two descriptors over the
    same storage, or bytes written through a buffer, do not see each other's data on AMD. Check: count distinct keys per
    address per frame. **Risk** (yuzu PR 10418 class).
-8. **GPU writes into CPU-visible pools.** `note_gpu_write` (`vk_exec_xfer.c`) stamps pages when the fence
+8. **GPU writes into CPU-visible pools.** `memory_written` (`vk_exec_xfer.c`) stamps pages when the fence
    completes, so a texture sampled later in the same submission keeps its old upload; GPU-only pools are skipped.
    MNG saw at most one buffer copy per frame in TotK, so low priority. **Risk.**
 9. **Index buffers.** `vk_exec_draw.c` `op_draw_idx`: byte indices widened on the CPU at record time, skipped in
@@ -459,7 +459,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     256 barriers a frame there (`vk_exec_draw.c` `feedback_split_budget`): by mossy Zonai walls a frame records 3,000
     to 4,000, which cost a Radeon RX 6600 about 30 ms a frame at 2496x1404 (issue #195). Decals past the limit stay
     unordered on AMD.
-11. **Border colours.** `vk_texture.c` `make_sampler`: custom colour only with `customBorderColorWithoutFormat`, else transparent
+11. **Border colours.** `vk_sampler.c` `vks_spec`: custom colour only with `customBorderColorWithoutFormat`, else transparent
     black; integer formats use the float path. Confirm the RX 9070 reports the feature (grass map needs 0.5).
     **OK if supported.**
 12. **Dual-source blend.** `vk_fixedfn.c` `blend_factor` maps SRC1 factors; `Program.cs` `QueryGraphicsState` always passes
@@ -477,12 +477,12 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 16. **Depth mode and clamp.** `vk_pipebuild.c` (`negativeOneToOne` from `nvn_depth_minus_w`, `depthClampEnable`
     from NVN state). DK3D agrees on the z maths (1.5) and the clamp switch (1.6). **OK.**
 17. **Depth bias argument order.** `vk_exec_draw.c` `record_fixed` (units, clamp, factor); DK3D takes the same three and doubles units for the register (1.7). **OK.**
-18. **Sampler LOD.** `vk_texture.c` `make_sampler`. **OK.**
+18. **Sampler LOD.** `vk_sampler.c` `vks_spec`. **OK.**
 19. **Viewport / scissor arrays.** Single viewport (`vk_exec_draw.c` `record_fixed`), extra scissors logged. Census: 0 differing. **OK.**
 
 20. **Depth-compare sampling in compute** (VUID-vkCmdDispatch-None-06479): one compute shader samples a 4x4 R32F
     CPU-written placeholder through an R32_SFLOAT view with compare on, ~1/frame. Needs a D32 copy. **Minor.**
-21. **Report timestamps: unit and instant.** `write_counter` (`vk_exec_xfer.c`) writes host `ns * 12 / 625` (19.2 MHz
+21. **Report timestamps: unit and instant.** `vkr_write` (`vk_report.c`) writes host `ns * 12 / 625` (19.2 MHz
     ticks) at fence completion for every report; `nvnDeviceGetTimestampInNanoseconds` converts back with the same factor
     (`nvn_device.c`). DK3D: GPU ticks convert at 625/384 ns (614.4 MHz), TIMESTAMP is written when the ROP has retired
     the earlier work, TIMESTAMP_TOP when the command processor reaches it (4.2). Two consequences for the engine's GPU time (dynamic resolution and speed follow it):

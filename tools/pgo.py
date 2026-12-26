@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import build_game  # noqa: E402
+from build_kit import Kit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 EXE = '.exe' if os.name == 'nt' else ''
@@ -77,8 +77,8 @@ def included_headers(deps, runtime):
 
 def gen_headers(build):
     """{path below runtime/: digest} of the headers the generated code of this build includes."""
-    env = dict(os.environ, PATH=f'{build_game.UCRT}{os.pathsep}{os.environ.get("PATH", "")}')
-    deps = output([build_game.NINJA, '-f', build / 'build.ninja', '-t', 'deps'], cwd=ROOT, env=env)
+    kit = Kit()
+    deps = output([kit.ninja, '-f', build / 'build.ninja', '-t', 'deps'], cwd=ROOT, env=kit.environment())
     runtime = (ROOT / 'runtime').resolve()
     headers = included_headers(deps, runtime)
     if not headers:

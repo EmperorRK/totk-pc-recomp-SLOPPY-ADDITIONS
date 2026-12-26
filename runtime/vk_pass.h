@@ -8,7 +8,7 @@
 // Hooks: every effect that records work at a pass start or at a flush point (a dispatch, a copy, a clear), or that acts
 // on one of the game's draws (skips it, swaps its fragment shader, changes its targets, or works at the end of its
 // pass), is a row of vk_fx_hooks. The sequential replay (vk_fx_pass_begin, vk_fx_flush, vk_fx_draw), the chunked
-// replay's scan (vk_exec.c scan_fx) and the job runner (vk_exec.c run_job) walk that table, so a new effect is one row
+// replay's scan (vk_chunks.c scan_effects) and the job runner (chunks_run_planned) walk that table, so a new effect is one row
 // and its functions, and every path takes the rows in the same order.
 #pragma once
 #include <stdint.h>
@@ -104,14 +104,14 @@ typedef struct VkFxHook {
     // pass_end runs when this draw's pass ends (VkExec.fx_end).
     int (*draw)(VkExec *ex, VkFxDraw *d);
     void (*pass_end)(VkExec *ex);   // after vkCmdEndRendering of a pass a draw asked it for (vk_exec_pass_end)
-    // Optional. A chunked replay's scan at each draw, in op order (vk_exec.c scan_draw): what the row keeps in the
+    // Optional. A chunked replay's scan at each draw, in op order (vk_chunks.c scan_draw): what the row keeps in the
     // queue state (VkExec) the chunks start from. fs: the fragment shader a context has translated for the bound
     // program, NULL when none has yet (the scan looks up no shader itself).
     void (*scan_draw)(VkExec *s, const GfxShader *fs);
     void (*pass_prep)(VkExec *ex);    // optional: at every pass start of the replay before the plan, chunked or not
     void (*flush_prep)(VkExec *ex);   // optional: likewise at every flush point
     uint8_t at_flush;                 // asked at flush points too, not only at pass starts
-    uint8_t revive;                   // run_job resolves j's targets from their texture records (vk_fx_revive)
+    uint8_t revive;                   // chunks_run_planned resolves j's targets from their texture records (vk_fx_revive)
 } VkFxHook;
 
 extern const VkFxHook vk_fx_hooks[];
@@ -125,8 +125,8 @@ enum { VK_FX_HOOK_WATER, VK_FX_HOOK_WET, VK_FX_HOOK_GAME_AO, VK_FX_HOOK_CONTACT,
 extern const int vk_fx_nhooks;
 
 // The sequential replay's calls: every hook in order at a pass start (vk_exec_pass_begin), the at_flush ones at a
-// flush point (vk_exec_op_xfer, op_dispatch) and before a whole-target clear outside a pass (vk_exec.c clear_color,
-// clear_ds).
+// flush point (vk_exec_op_xfer, op_dispatch) and before a whole-target clear outside a pass (vk_passes.c
+// passes_clear_color, passes_clear_depth).
 void vk_fx_pass_begin(VkExec *ex);
 void vk_fx_flush(VkExec *ex);
 void vk_fx_before_clear(VkExec *ex);

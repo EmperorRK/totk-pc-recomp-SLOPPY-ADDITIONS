@@ -252,7 +252,7 @@ uint64_t frame_step_cap_ns(void) {
         if (sm_hz < LIMIT_MIN_HZ) sm_hz = LIMIT_MIN_HZ;
         if (hz > sm_hz) hz = sm_hz;
     }
-    // Frame generation (vk_backend.c present_pair) shows two pictures for each frame the game draws: the limit counts
+    // Frame generation (vk_presenter.c show_pair) shows two pictures for each frame the game draws: the limit counts
     // the pictures shown and the game draws half, 30 at least (Savage Wind's framepace_period_ns, PR #1089). Only
     // while the last frame went out with a generated picture: a menu or a fade, which has none, keeps the whole limit.
     // The real-time step follows the game's presents (frame_step_present), so it is the drawn frames' interval.

@@ -1,94 +1,113 @@
+// Reads the shader census (probe_census.h): jobs.json, of which only a few fields matter, and one file of code a shader.
 #include "probe_census.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "gfx.h"
 #include "host.h"
+#include "nvn_api.h"
+#include "platform/platform.h"
 
-int probe_census_dir(char *dir, size_t n) {
-    const char *const version[] = {RT_V143 ? "v143" : RT_V110 ? "v110" : "v121", "v121", "v143", "v110"};
-    char above[PLAT_PATH_MAX], file[PLAT_PATH_MAX * 2];
-    for (int i = 0; i < 4; i++) {
-        if (!plat_exe_path(above, sizeof above)) return 0;
-        for (char *end; (end = plat_last_sep(above));) {
-            *end = 0;
-            int at = snprintf(file, sizeof file, "%s/build/%s/shaders/jobs.json", above, version[i]) - (int)strlen("/jobs.json");
-            if (plat_file_exists(file)) return snprintf(dir, n, "%.*s", at, file) < (int)n;
-        }
+static char *whole_file(const char *path, long *size) {         // with a 0 behind it
+    FILE *f = fopen(path, "rb");
+    char *data = NULL;
+    if (!f) return NULL;
+    if (!fseek(f, 0, SEEK_END) && (*size = ftell(f)) >= 0 && !fseek(f, 0, SEEK_SET) && (data = malloc((size_t)*size + 1))) {
+        data[fread(data, 1, (size_t)*size, f)] = 0;
     }
+    fclose(f);
+    return data;
+}
+
+// Behind `name` between from and to; NULL: it is not there
+static const char *behind(const char *from, const char *to, const char *name) {
+    const size_t n = strlen(name);
+    for (; from && to - from >= (ptrdiff_t)n; from++) {
+        from = memchr(from, name[0], (size_t)(to - from) - n + 1);
+        if (from && !memcmp(from, name, n)) return from + n;
+        if (!from) break;
+    }
+    return NULL;
+}
+static int text_len(const char *s, const char *to) {            // up to the closing quote
+    const char *end = s ? memchr(s, '"', (size_t)(to - s)) : NULL;
+    return end ? (int)(end - s) : -1;
+}
+
+// {"<key>": {"job": {"key": "..", "stage": "vs|ps|cs", .., "c1": "<hex>", "local": [x, y, z]}, "source": "..", ..}, ..}
+static int read_job(const char *job, const char *all_end, CensusShader *s, const char **next) {
+    const char *end = memchr(job, '}', (size_t)(all_end - job));
+    *next = end;
+    if (!end) return 0;
+    const char *stage = behind(job, end, "\"stage\": \""), *constants = behind(job, end, "\"c1\": \""), *group = behind(job, end, "\"local\": [");
+    s->key = behind(job, end, "\"key\": \"");
+    const char *after = memchr(end, '{', (size_t)(all_end - end));      // the next shader
+    s->source = behind(end, after ? after : all_end, "\"source\": \"");
+    s->source_len = text_len(s->source, all_end);
+    int hex = text_len(constants, end);
+    if (text_len(s->key, end) != 64 || !stage || hex < 0 || s->source_len < 0) return 0;
+    s->stage = *stage == 'v' ? GFX_STAGE_VS : *stage == 'p' ? GFX_STAGE_FS : GFX_STAGE_CS;
+    s->constants = (uint32_t)hex / 2;
+    s->group[0] = s->group[1] = s->group[2] = 1;
+    if (group) sscanf(group, "%u , %u , %u", &s->group[0], &s->group[1], &s->group[2]);
+    return 1;
+}
+
+static int by_source(const void *x, const void *y) {
+    const CensusShader *a = x, *b = y;
+    int d = a->source_len - b->source_len;
+    if (!d) d = memcmp(a->source, b->source, (size_t)a->source_len);
+    if (!d) d = a->stage - b->stage;
+    return d ? d : memcmp(a->key, b->key, 64);
+}
+
+int census_open(Census *c) {
+    char root[PLAT_PATH_MAX * 2], path[PLAT_PATH_MAX * 2 + 16];
+    long size;
+    int room = 0;
+    *c = (Census){0};
+    if (!probe_census_dir(root, sizeof root)) return 0;
+    snprintf(path, sizeof path, "%s/jobs.json", root);
+    if (!(c->text = whole_file(path, &size))) return 0;
+    const char *end = c->text + size;
+    for (const char *at = c->text; (at = behind(at, end, "\"job\": {"));) {
+        if (c->n == room) c->shader = realloc(c->shader, sizeof *c->shader * (size_t)(room = room ? room * 2 : 4096));
+        if (!c->shader) rt_fatal("probe: out of memory for the shader census");
+        c->n += read_job(at, end, &c->shader[c->n], &at);
+        if (!at) break;
+    }
+    if (c->n) qsort(c->shader, (size_t)c->n, sizeof *c->shader, by_source);
+    c->root = strdup(root);
+    if (c->n && c->root) return 1;
+    census_close(c);
     return 0;
 }
 
-int census_is(CensusText t, const char *s) { return t.n == strlen(s) && !memcmp(t.at, s, t.n); }
+void census_close(Census *c) { free(c->root), free(c->text), free(c->shader), *c = (Census){0}; }
 
-static const char *text_at(const char *p, CensusText *t) {        // p: its opening quote; returns what comes after the closing one
-    const char *end = p + 1;
-    while (*end && *end != '"') end += end[0] == '\\' && end[1] ? 2 : 1;
-    *t = (CensusText){p + 1, (size_t)(end - p - 1)};
-    return *end ? end + 1 : end;
-}
-
-// jobs.json: {id: {"job": {"key": .., "stage": .., "c1": .., "local": [..]}, "source": ..}, ..}. Only the names count, not how
-// deep they are; "key" is a job's first.
-int census_open(Census *c) {
-    char path[sizeof c->folder + 16];
-    if (!probe_census_dir(c->folder, sizeof c->folder)) return 0;
-    snprintf(path, sizeof path, "%s/jobs.json", c->folder);
-    uint64_t n;
-    char *raw = (char *)plat_file_read(path, &n);
-    if (!raw || !(c->text = malloc(n + 1))) return free(raw), 0;
-    memcpy(c->text, raw, n), c->text[n] = 0, free(raw);
-    size_t room = 0;
-    for (const char *p = c->text; (p = strchr(p, '"'));) {
-        CensusText name, value = {0};
-        p = text_at(p, &name), p += strspn(p, " \r\n");
-        if (*p != ':') continue;
-        p++, p += strspn(p, " \r\n");
-        const char *list = *p == '[' ? p + 1 : NULL;
-        if (*p == '"') p = text_at(p, &value);
-        if (census_is(name, "key")) {
-            if (c->jobs == room) {
-                CensusJob *more = realloc(c->job, (room = room ? room * 2 : 4096) * sizeof *more);
-                if (!more) return 0;
-                c->job = more;
-            }
-            c->job[c->jobs++] = (CensusJob){.key = value, .local = {1, 1, 1}};
-        }
-        CensusJob *j = c->jobs ? &c->job[c->jobs - 1] : NULL;
-        if (!j) continue;
-        if (census_is(name, "stage")) j->stage = value;
-        if (census_is(name, "c1")) j->c1 = value;
-        if (census_is(name, "source")) j->source = value;
-        if (census_is(name, "local") && list)
-            for (int i = 0; i < 3; i++) j->local[i] = (uint32_t)strtoul(list, (char **)&list, 10), list += strspn(list, ", \r\n");
+prog_t *census_program(const Census *c, const CensusShader *const *s, int n) {
+    enum { HEADER = 0x30, CONTROL = 0x880, CONSTANTS_AT = 0x700, LENGTH_AT = 0x704, STAGE_AT = 0x714, GROUP_AT = 0x748 };
+    static uint64_t serial = 0x7000;
+    prog_t *p = calloc(1, sizeof *p);
+    if (!p) return NULL;
+    p->magic = NVN_PROG_MAGIC, p->serial = ++serial;
+    for (int i = 0; i < n; i++) {
+        char path[PLAT_PATH_MAX * 2 + 96];
+        long size;
+        snprintf(path, sizeof path, "%s/code/%.64s.code", c->root, s[i]->key);
+        char *body = whole_file(path, &size);
+        const int compute = s[i]->stage == GFX_STAGE_CS;
+        // The file leaves out the header of a graphics shader, which the translator does not read
+        const uint32_t header = compute ? 0 : HEADER, length = header + (uint32_t)size;
+        uint8_t *code = body ? calloc(1, length) : NULL, *control = calloc(1, CONTROL);
+        if (!code || !control || s[i]->constants > length) { free(body), free(code), free(control), free(p); return NULL; }
+        memcpy(code + header, body, (size_t)size), free(body);
+        const uint32_t constants = length - s[i]->constants, stage = compute ? 5 : s[i]->stage == GFX_STAGE_FS;
+        memcpy(control + CONSTANTS_AT, &constants, 4), memcpy(control + LENGTH_AT, &length, 4), memcpy(control + STAGE_AT, &stage, 4);
+        if (compute) memcpy(control + GROUP_AT, s[i]->group, sizeof s[i]->group);
+        p->sd[p->nstage].data = (uintptr_t)code, p->sd[p->nstage++].control = control;
     }
-    return c->jobs != 0;
-}
-
-static unsigned digit(char c) { return (unsigned)(c <= '9' ? c - '0' : (c | 32) - 'a' + 10); }
-
-// Its code, for a drawing stage behind a header, the constants it was compiled with at its end, and a control block that
-// says where those are.
-const GfxShader *census_shader(const Census *c, const CensusJob *j) {
-    static uint8_t constants[8192];
-    int stage = census_is(j->stage, "vs") ? GFX_STAGE_VS : census_is(j->stage, "ps") ? GFX_STAGE_FS : GFX_STAGE_CS;
-    char path[sizeof c->folder + 128];
-    uint64_t body;
-    snprintf(path, sizeof path, "%s/code/%.*s.code", c->folder, (int)j->key.n, j->key.at);
-    uint8_t *read = plat_file_read(path, &body);
-    uint32_t header = stage == GFX_STAGE_CS ? 0 : 0x30, n = (uint32_t)(j->c1.n / 2), size = header + (uint32_t)body;
-    uint8_t *code = read && n <= sizeof constants && n <= size ? calloc(1, size) : NULL;
-    const GfxShader *s = NULL;
-    if (code) {
-        uint8_t control[0x880] = {0};
-        const uint32_t place[2] = {size - n, size};
-        GfxShaderAnswers answers = {0};
-        memcpy(code + header, read, body), memcpy(control + 0x700, place, sizeof place);
-        for (uint32_t i = 0; i < n; i++) constants[i] = (uint8_t)(digit(j->c1.at[2 * i]) << 4 | digit(j->c1.at[2 * i + 1]));
-        for (int i = 0; stage == GFX_STAGE_CS && i < 3; i++) answers.local[i] = (uint16_t)j->local[i];
-        s = gfx_shader_get(stage, control, code, size, constants, &answers);
-    }
-    free(code), free(read);
-    return s;
+    return p;
 }

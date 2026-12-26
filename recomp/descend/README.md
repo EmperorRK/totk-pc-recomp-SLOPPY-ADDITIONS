@@ -6,7 +6,7 @@ and 1.4.3 (`143.pchtxt`). Both are MIT: `LICENSE.txt` and `NOTICE.txt` are Ultim
 `ASCEND-LICENSE.txt` and `ASCEND-NOTICE.txt` the ones it carries for Ascend Through Depth Ceiling.
 
 Every build turns the file for its game version into the patch set `descend` (`tools/exefs_patches.py`
-descend_lines), switched by the `descend` setting on the QOL tab (`docs/settings.md`, `descend`).
+Output.descend), switched by the `descend` setting on the QOL tab (`docs/settings.md`, `descend`).
 
 ## The one change
 

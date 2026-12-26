@@ -238,7 +238,7 @@ __attribute__((noinline)) static void RT_LIFTED dispatch_slow(CpuB *cb) {
     // A jump through a register to the return address in x30 that is no function start: a return written as br.
     // Every bl is a C call here, so the caller waits in its C frame at exactly that address: returning from the
     // chain of tail calls that ended in this dispatch lands there. Ultimate Ascend's register-saving helper (its new
-    // code at main+24FD828 of 1.2.1, tools/exefs_patches.py far_convert) ends in `add sp, sp, #0x320; br x16` with
+    // code at main+24FD828 of 1.2.1, tools/exefs_patches.py new_code) ends in `add sp, sp, #0x320; br x16` with
     // x16 its caller's x30.
     if (!f && c->pc == c->x[30] && module_at(c->pc)) return;
     if (!f) dispatch_fail(c);

@@ -10,7 +10,7 @@
 // The game changes small uniform blocks between draws, some 200 times in a submission. A copy into the real buffer needs
 // a barrier and so ends the render pass. Instead the new bytes only go to scratch memory. Draws recorded later bind them
 // there, draws recorded earlier still read the old ones in the real buffer, and all copies are recorded together in
-// front of the next full barrier (vk_exec.c calls vk_exec_ub_flush). Whatever else on the GPU reads the real buffer is
+// front of the next full barrier (vk_passes.c calls vk_exec_ub_flush). Whatever else on the GPU reads the real buffer is
 // behind such a barrier. vk_uboverlay.c keeps the books.
 //
 // That does not work where something else on the GPU wrote the same bytes in this submission: those writes and this one

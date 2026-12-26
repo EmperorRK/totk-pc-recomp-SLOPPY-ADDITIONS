@@ -1,9 +1,9 @@
-// Catalog of the text the host shows the player (ui_text.h). One array per catalog language, indexed by UiTextId: a new
-// string gets an id in ui_text.h and an entry in every language that has one (a missing entry falls back to English).
-// The software keyboard has every language; the menu has every game language except Portugal's Portuguese
-// (English, Russian, Brazilian Portuguese, Simplified Chinese, Traditional Chinese, German, French, Spanish, Italian,
-// Dutch, Japanese, Korean), and Vietnamese.
-// The twelve non-English arrays live in ui_text_langs.c and ui_text_langs_*.c, two languages a file, with the macros every array shares in ui_text_langs.h.
+// The words of the port (ui_text.h), and the choice of the language they are shown in.
+//
+// Every language has an array indexed by UiTextId. The English one is here and is complete: whatever another language
+// leaves out is shown in English. The others are in ui_text_langs.c and ui_text_langs_*.c, two languages a file, and share
+// the macros of ui_text_langs.h. Portugal's Portuguese, at the end of the English array, only has the texts that appear
+// inside the game, since the menu does not offer it. A new text needs its id in ui_text.h and an entry in each array.
 #include <ctype.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -14,8 +14,6 @@
 #include "ui_text.h"
 #include "ui_text_langs.h"
 #include "ui_text_user.h"
-
-typedef struct { const char *lang; const char *const *text; } Row;
 
 static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GAMEPAD_ONLY] = "Gamepad only",
@@ -3823,22 +3821,85 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SHD_BLOOM_DESC] = "The glow around bright areas.",
 };
 
-// The rows with the software keyboard's texts and the game's own menus' (exit_buttons.c) only
-#define SWKBD_ONLY(name, exit, confirm, confirm_title, yes, closing, ...) \
-    static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__), [UI_GAME_EXIT] = exit, \
-                                                    [UI_GAME_EXIT_CONFIRM] = confirm, \
-                                                    [UI_GAME_EXIT_CONFIRM_TITLE] = confirm_title, \
-                                                    [UI_GAME_EXIT_YES] = yes, [UI_GAME_EXIT_CLOSING] = closing}
-SWKBD_ONLY(text_pt, "Sair para o ambiente de trabalho",
-           "Sair para o ambiente de trabalho?\nO progresso desde a última gravação será perdido.",
-           "Sair para o ambiente de trabalho?", "Sair", "A fechar o jogo...",
-           "Inserir texto", "Introduz um nome", "Cavalo", "OK", "Cancelar", "Comando: A = OK, B = Cancelar");
-
-static const Row rows[] = {
-    {"en", text_en}, {"ja", text_ja}, {"fr", text_fr}, {"de", text_de}, {"it", text_it}, {"es", text_es},
-    {"nl", text_nl}, {"pt", text_pt}, {"ru", text_ru}, {"zh-Hans", text_zh_hans}, {"zh-Hant", text_zh_hant},
-    {"ko", text_ko}, {"pt-BR", text_pt_br}, {"vi", text_vi},
+static const char *const text_pt[UI_TEXT_COUNT] = {
+    SWKBD("Inserir texto", "Introduz um nome", "Cavalo", "OK", "Cancelar", "Comando: A = OK, B = Cancelar"),
+    [UI_GAME_EXIT] = "Sair para o ambiente de trabalho",
+    [UI_GAME_EXIT_CONFIRM] = "Sair para o ambiente de trabalho?\nO progresso desde a última gravação será perdido.",
+    [UI_GAME_EXIT_CONFIRM_TITLE] = "Sair para o ambiente de trabalho?",
+    [UI_GAME_EXIT_YES] = "Sair",
+    [UI_GAME_EXIT_CLOSING] = "A fechar o jogo...",
 };
+
+#define COUNT_OF(array) (sizeof(array) / sizeof *(array))
+
+// The languages of the catalog. own_name: the text with the language's name for itself, where the menu can be set to it.
+typedef struct {
+    const char *code;
+    const char *const *text;
+    UiTextId own_name;
+} Language;
+enum { NOT_IN_MENU = UI_TEXT_COUNT };
+static const Language languages[] = {
+    {"en", text_en, UI_MENU_LANGNAME_EN},
+    {"de", text_de, UI_MENU_LANGNAME_DE},
+    {"es", text_es, UI_MENU_LANGNAME_ES},
+    {"fr", text_fr, UI_MENU_LANGNAME_FR},
+    {"it", text_it, UI_MENU_LANGNAME_IT},
+    {"ja", text_ja, UI_MENU_LANGNAME_JA},
+    {"ko", text_ko, UI_MENU_LANGNAME_KO},
+    {"nl", text_nl, UI_MENU_LANGNAME_NL},
+    {"pt", text_pt, NOT_IN_MENU},
+    {"pt-BR", text_pt_br, UI_MENU_LANGNAME_PT_BR},
+    {"ru", text_ru, UI_MENU_LANGNAME_RU},
+    {"vi", text_vi, UI_MENU_LANGNAME_VI},
+    {"zh-Hans", text_zh_hans, UI_MENU_LANGNAME_ZH_HANS},
+    {"zh-Hant", text_zh_hant, UI_MENU_LANGNAME_ZH_HANT},
+};
+
+static const Language *language(const char *code) {
+    for (const Language *l = languages; l < languages + COUNT_OF(languages); l++)
+        if (!strcmp(l->code, code)) return l;
+    return NULL;
+}
+
+// The languages the game itself can be played in, in the order the menu lists them, and where the catalog has their texts.
+// The game has a message file for each; the one for Brazil came with 1.4.3. Windows and older settings write Chinese with
+// the country instead: those two are understood, but in no list.
+enum { UNLISTED = 1 << 30 };
+static const struct {
+    const char *code, *catalog;
+    UiTextId name;
+    int first_version;
+} game_languages[] = {
+    {"en-US", "en", UI_MENU_LANGNAME_EN, 0},
+    {"en-GB", "en", UI_MENU_LANGNAME_EN_GB, 0},
+    {"ja", "ja", UI_MENU_LANGNAME_JA, 0},
+    {"fr", "fr", UI_MENU_LANGNAME_FR, 0},
+    {"fr-CA", "fr", UI_MENU_LANGNAME_FR_CA, 0},
+    {"de", "de", UI_MENU_LANGNAME_DE, 0},
+    {"it", "it", UI_MENU_LANGNAME_IT, 0},
+    {"es", "es", UI_MENU_LANGNAME_ES, 0},
+    {"es-419", "es", UI_MENU_LANGNAME_ES_419, 0},
+    {"pt-BR", "pt-BR", UI_MENU_LANGNAME_PT_BR, 143},
+    {"nl", "nl", UI_MENU_LANGNAME_NL, 0},
+    {"ru", "ru", UI_MENU_LANGNAME_RU, 0},
+    {"zh-Hans", "zh-Hans", UI_MENU_LANGNAME_ZH_HANS, 0},
+    {"zh-Hant", "zh-Hant", UI_MENU_LANGNAME_ZH_HANT, 0},
+    {"ko", "ko", UI_MENU_LANGNAME_KO, 0},
+    {"zh-CN", "zh-Hans", NOT_IN_MENU, UNLISTED},
+    {"zh-TW", "zh-Hant", NOT_IN_MENU, UNLISTED},
+};
+
+int ui_text_game_langs(int game_version, UiGameLang *out, int max) {
+    int listed = 0;
+    for (size_t i = 0; i < COUNT_OF(game_languages); i++) {
+        if (listed >= max || game_languages[i].first_version > game_version) continue;
+        out[listed].code = game_languages[i].code;
+        out[listed].name = game_languages[i].name;
+        listed++;
+    }
+    return listed;
+}
 
 // The region precedes extensions/private use; an optional script is not a region.
 static int locale_region(const char *tag, const char *language, char region[4]) {
@@ -3863,43 +3924,22 @@ static int locale_region(const char *tag, const char *language, char region[4]) 
 }
 
 const char *ui_text_lang(const char *code) {
-    static const struct { const char *code, *lang; } map[] = {
-        {"en-US", "en"}, {"en-GB", "en"}, {"fr-CA", "fr"}, {"es-419", "es"},
-        {"zh-CN", "zh-Hans"}, {"zh-TW", "zh-Hant"},
-    };
-    for (size_t i = 0; i < sizeof map / sizeof *map; i++)
-        if (!strcmp(code, map[i].code)) return map[i].lang;
+    for (size_t i = 0; i < COUNT_OF(game_languages); i++)
+        if (!strcmp(game_languages[i].code, code)) return game_languages[i].catalog;
     char region[4];
     if (locale_region(code, "pt", region)) return !strcmp(region, "br") ? "pt-BR" : "pt";
-    return code;
+    return code;   // a catalog language already, or one the catalog does not know
 }
 
-// Every game language: the Mals files EUen/USen, USfr/EUfr, USes/EUes ship in both builds; USpt only from 1.4.3.
-int ui_text_game_langs(int game_version, UiGameLang *out, int max) {
-    static const struct { const char *code; UiTextId name; int since; } all[] = {
-        {"en-US", UI_MENU_LANGNAME_EN, 0}, {"en-GB", UI_MENU_LANGNAME_EN_GB, 0}, {"ja", UI_MENU_LANGNAME_JA, 0},
-        {"fr", UI_MENU_LANGNAME_FR, 0}, {"fr-CA", UI_MENU_LANGNAME_FR_CA, 0}, {"de", UI_MENU_LANGNAME_DE, 0},
-        {"it", UI_MENU_LANGNAME_IT, 0}, {"es", UI_MENU_LANGNAME_ES, 0}, {"es-419", UI_MENU_LANGNAME_ES_419, 0},
-        {"pt-BR", UI_MENU_LANGNAME_PT_BR, 143}, {"nl", UI_MENU_LANGNAME_NL, 0}, {"ru", UI_MENU_LANGNAME_RU, 0},
-        {"zh-Hans", UI_MENU_LANGNAME_ZH_HANS, 0}, {"zh-Hant", UI_MENU_LANGNAME_ZH_HANT, 0},
-        {"ko", UI_MENU_LANGNAME_KO, 0},
-    };
-    int n = 0;
-    for (size_t i = 0; i < sizeof all / sizeof *all && n < max; i++)
-        if (game_version >= all[i].since) out[n++] = (UiGameLang){all[i].code, all[i].name};
-    return n;
+// ---- texts
+
+// What the catalog itself has for id in l, NULL when nothing.
+static const char *own_text(const Language *l, UiTextId id) {
+    const char *text = l && (unsigned)id < UI_TEXT_COUNT ? l->text[id] : NULL;
+    return text && *text ? text : NULL;
 }
 
-static const Row *find_row(const char *lang) {
-    for (size_t i = 0; i < sizeof rows / sizeof *rows; i++)
-        if (!strcmp(rows[i].lang, lang)) return &rows[i];
-    return NULL;
-}
-
-int ui_text_builtin(const char *lang, UiTextId id) {
-    const Row *r = find_row(lang);
-    return (unsigned)id < UI_TEXT_COUNT && r && r->text[id] && *r->text[id];
-}
+int ui_text_builtin(const char *lang, UiTextId id) { return own_text(language(lang), id) != NULL; }
 
 // A translation file's text (ui_text_user.c) wins over the catalog's, so a player can correct a built-in language.
 // English is the reference every file is checked against and is never replaced.
@@ -3913,82 +3953,69 @@ int ui_text_defined(const char *lang, UiTextId id) {
 
 const char *ui_text_in(const char *lang, UiTextId id) {
     if ((unsigned)id >= UI_TEXT_COUNT) return "";
-    const char *u = user_text(lang, id);
-    if (u) return u;
-    return ui_text_builtin(lang, id) ? find_row(lang)->text[id] : rows[0].text[id];
-}
-
-const char *menu_lang_name(const char *code) {
-    static const struct { const char *code; UiTextId name; } names[] = {
-        {"en", UI_MENU_LANGNAME_EN}, {"ru", UI_MENU_LANGNAME_RU}, {"pt-BR", UI_MENU_LANGNAME_PT_BR},
-        {"zh-Hans", UI_MENU_LANGNAME_ZH_HANS}, {"zh-Hant", UI_MENU_LANGNAME_ZH_HANT}, {"de", UI_MENU_LANGNAME_DE},
-        {"fr", UI_MENU_LANGNAME_FR}, {"es", UI_MENU_LANGNAME_ES}, {"it", UI_MENU_LANGNAME_IT},
-        {"nl", UI_MENU_LANGNAME_NL}, {"ja", UI_MENU_LANGNAME_JA}, {"ko", UI_MENU_LANGNAME_KO},
-        {"vi", UI_MENU_LANGNAME_VI},
-    };
-    for (size_t i = 0; i < sizeof names / sizeof *names; i++)
-        if (!strcmp(names[i].code, code)) return rows[0].text[names[i].name];
-    const UiUserLang *u = ui_text_user_find(code);
-    return u ? u->name : code;
+    const char *text = user_text(lang, id);
+    if (!text) text = own_text(language(lang), id);
+    return text ? text : text_en[id];
 }
 
 const char *ui_text(UiTextId id) { return ui_text_in(ui_text_lang(ov_language()), id); }
 
-// A language's own strings, for the font that draws them: the merged system font must cover the whole menu of the
-// language, not only its name (ui/menu.cpp fonts_up).
 void ui_text_visit(const char *lang, void (*visit)(void *ctx, const char *text), void *ctx) {
     ui_text_user_visit(lang, visit, ctx);
-    const Row *r = find_row(lang);
-    if (!r) return;
-    for (int id = 0; id < (int)UI_TEXT_COUNT; id++)
-        if (r->text[id] && *r->text[id]) visit(ctx, r->text[id]);
+    const Language *l = language(lang);
+    for (int id = 0; l && id < (int)UI_TEXT_COUNT; id++) {
+        const char *text = own_text(l, (UiTextId)id);
+        if (text) visit(ctx, text);
+    }
 }
 
-// The menu language, re-read when cfg_version changes. TOTK_MENU_LANG names a catalog language ("en", "ru", "pt-BR",
-// "zh-Hans"); unset, it follows the system UI language, through the same code map the game language uses ("zh-CN" ->
-// "zh-Hans"). Windows names a region with it ("ru-RU"), so a tag without menu text tries its language alone ("ru"). A
-// language whose row has no menu text (only the software keyboard does) shows English, so other Windows locales keep the
-// English menu.
-static const char *resolve_menu_lang(void) {
-    const char *v = cfg_value("TOTK_MENU_LANG");
-    const char *sys = plat_ui_language();
-    const char *lang = v && *v ? ui_text_lang(v) : sys && *sys ? ui_text_lang(sys) : "en";
-    // A language a translation file adds (ui_text_user.c): its code lives as long as the file's table.
-    const UiUserLang *u = ui_text_user_find(lang);
+// ---- the menu's language
+
+const char *menu_lang_name(const char *code) {
+    const Language *l = language(code);
+    if (l && l->own_name != NOT_IN_MENU) return text_en[l->own_name];
+    const UiUserLang *u = ui_text_user_find(code);
+    return u ? u->name : code;
+}
+
+// The code under which code has menu texts, from a translation file or from the catalog; NULL when it has none. The answer
+// is a string that stays: code itself may lie in the settings, which change.
+static const char *with_menu_text(const char *code) {
+    const UiUserLang *u = ui_text_user_find(code);
     if (u) return u->code;
-    if (ui_text_defined(lang, UI_MENU_TITLE)) return lang;
-    static char base[16];   // menu_text calls this on one thread at a time, on a cfg_version change
-    size_t n = strcspn(lang, "-");
-    if (n < sizeof base && lang[n]) {
-        memcpy(base, lang, n), base[n] = 0;
-        if ((u = ui_text_user_find(base))) return u->code;
-        if (ui_text_builtin(base, UI_MENU_TITLE)) return find_row(base)->lang;
-    }
-    // Any other unrecognized Chinese tag falls back to Simplified Chinese rather than English.
-    if (!strncmp(lang, "zh", 2)) return "zh-Hans";
-    return "en";
+    const Language *l = language(code);
+    return own_text(l, UI_MENU_TITLE) ? l->code : NULL;
 }
 
-const char *menu_text(UiTextId id) {
-    static _Atomic(const char *) lang = "en";
-    static _Atomic unsigned seen = ~0u;
-    unsigned v = cfg_version() * 2654435761u + ui_text_user_generation();   // a setting or the lang folder changed
-    if (v != atomic_load_explicit(&seen, memory_order_relaxed)) {
-        atomic_store_explicit(&lang, resolve_menu_lang(), memory_order_relaxed);
-        atomic_store_explicit(&seen, v, memory_order_relaxed);
+// What the player set, or else what the system speaks. Systems add a country ("ru-RU"), so a tag nobody knows is tried
+// without what follows the language. Chinese has no plain "zh": every other kind of it reads Simplified Chinese.
+static const char *choose_menu_language(void) {
+    const char *wish = cfg_value("TOTK_MENU_LANG");
+    if (!wish || !*wish) wish = plat_ui_language();
+    if (!wish || !*wish) return "en";
+    wish = ui_text_lang(wish);
+    const char *found = with_menu_text(wish);
+    char alone[16];
+    const size_t n = strcspn(wish, "-");
+    if (!found && wish[n] && n < sizeof alone) {
+        memcpy(alone, wish, n);
+        alone[n] = 0;
+        found = with_menu_text(alone);
     }
-    return ui_text_in(atomic_load_explicit(&lang, memory_order_relaxed), id);
+    return found ? found : !strncmp(wish, "zh", 2) ? "zh-Hans" : "en";
 }
 
-// From upstream 0.5.2: the language file the menu reads.
-
+// Chosen anew only when a setting or the lang folder has changed; the menu asks for hundreds of texts per picture. Any
+// thread may come here. Two that see the change at once both choose, and choose the same.
 const char *menu_text_lang(void) {
-    static _Atomic(const char *) lang = "en";
-    static _Atomic unsigned seen = ~0u;
-    unsigned v = cfg_version() * 2654435761u + ui_text_user_generation();   // a setting or the lang folder changed
-    if (v != atomic_load_explicit(&seen, memory_order_relaxed)) {
-        atomic_store_explicit(&lang, resolve_menu_lang(), memory_order_relaxed);
-        atomic_store_explicit(&seen, v, memory_order_relaxed);
+    static _Atomic(const char *) chosen = "en";
+    static _Atomic unsigned chosen_for = ~0u;
+    const unsigned now = ui_text_user_generation() + cfg_version() * 2654435761u;
+    if (atomic_load_explicit(&chosen_for, memory_order_acquire) != now) {
+        atomic_store_explicit(&chosen, choose_menu_language(), memory_order_relaxed);
+        atomic_store_explicit(&chosen_for, now, memory_order_release);
     }
-    return atomic_load_explicit(&lang, memory_order_relaxed);
+    return atomic_load_explicit(&chosen, memory_order_relaxed);
 }
+
+const char *menu_text(UiTextId id) { return ui_text_in(menu_text_lang(), id); }

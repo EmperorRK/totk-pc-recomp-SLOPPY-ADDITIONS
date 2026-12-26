@@ -316,7 +316,7 @@ void prof_start(void) {
     flight_init();
     always_detailed = (rt_trace & RT_TRACE_PERF) || flight_on;
     prof_sampler_start();
-    atexit(prof_write);   // the ends that skip atexit call prof_write themselves (boot.c, gfx_present.c, svc.c)
+    atexit(prof_write);   // the ends that skip atexit call prof_write themselves (boot.c, window_state.c, svc.c)
 }
 
 void prof_write(void) {

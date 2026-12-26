@@ -111,7 +111,7 @@ PINS = {
                       '065076fe13d39ab97eea4740596426d5ae741b5044e48e1c9495d04835c92dbe'),
     'vma': (MSYS2 + 'mingw-w64-ucrt-x86_64-vulkan-memory-allocator-3.4.0-1-any.pkg.tar.zst',
             '44c81162337915afecda3185f66fd98268a54454580b2717080c9dfef57fe781'),
-    'zstd': (MSYS2 + 'mingw-w64-ucrt-x86_64-zstd-1.5.7-2-any.pkg.tar.zst',   # static libzstd.a (runtime/resolution.c)
+    'zstd': (MSYS2 + 'mingw-w64-ucrt-x86_64-zstd-1.5.7-2-any.pkg.tar.zst',   # static libzstd.a (runtime/heap_table.c)
              'dbdb8427280046a2b41697780aa4c52983b708082b0da4755951dc3bea96ca89'),
     # ARM's ASTC encoder: tools/zgw_skin.py writes ASTC textures through it (tools/txtg.py find_astcenc)
     'astcenc': ('https://github.com/ARM-software/astc-encoder/releases/download/5.7.1/astcenc-5.7.1-windows-x64.zip',
@@ -140,10 +140,12 @@ LLVM_SKIP_DIRS = {'aarch64-w64-mingw32', 'armv7-w64-mingw32', 'i686-w64-mingw32'
 LLVM_SKIP_SUFFIXES = {'.idl', '.tlb'}
 
 # tools/ files the installer steps run (and what they import), copied from the repo.
-TOOLS_FILES = ['build_game.py', 'build_shaders.py', 'button_icons.py', 'color_looks.py', 'fast_quick_menu.py', 'check_content.py', 'check_isa.py', 'extract.py',
+TOOLS_FILES = ['build_game.py', 'build_file.py', 'build_kit.py', 'build_objects.py', 'build_parts.py', 
+               'build_shaders.py', 'button_icons.py', 'color_looks.py', 'fast_quick_menu.py', 'check_content.py', 'check_isa.py', 'extract.py',
                'hostmem.py', 'import_ptbr.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py', 'prepare_shaders.py',
                'release_manifest.py', 'romfs_index.py', 'runtime_abi.py', 'shader_census.py', 'shader_list.py',
-               'ultrawide_layout.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py', 'txtg.py', 'imgops.py',
+               'ultrawide_layout.py', 'modcode.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py', 'plugin_record.py',
+               'plugin_hooks.py', 'plugin_code.py', 'txtg.py', 'imgops.py',
                'ground_bands.py', 'zgw_skin.py', 'zgw_eyes.py', 'zgw_face.py', 'zgw_matmaps.py', 'zgw_outfit_maps.py', 'matl_index.py']
 TOOLS_DIRS = ['vendor/macnativegames', 'data']   # data/: expected hashes
 RUNTIME_SUFFIXES = {'.h', '.inc', '.ico'}   # .ico: the installer window icon

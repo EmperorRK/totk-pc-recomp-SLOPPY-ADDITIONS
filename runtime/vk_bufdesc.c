@@ -23,15 +23,9 @@ typedef struct {
     VkDeviceSize off;
 } Bank;
 
-// The copy of the block bound to a uniform slot, in the submission of this serial.
-typedef struct { uint64_t of, serial; int32_t copy; } Slot;
-
 struct VkbfTable {
     Bank bank[3];
-    Slot slot[STAGES][BLOCKS];
     uint32_t dispatch[3], base_instance;
-    // The submission's uniform binds with the copy vk_usnap.c made of each, walked along with the commands.
-    struct { uint64_t fence; VkUsnapBinds list; uint32_t next; int in_step; } walk;
     uint64_t copies_used;
 };
 
@@ -40,7 +34,6 @@ struct VkbfTable {
 VkbfTable *vkbf_new(void) {
     VkbfTable *t = calloc(1, sizeof *t);
     if (!t) rt_fatal("vk: out of memory (buffer descriptors)");
-    t->walk.fence = UINT64_MAX;
     return t;
 }
 
@@ -96,7 +89,6 @@ static int range(VkExec *ex, uint64_t addr, uint64_t size, How how, VkDescriptor
         vk_exec_ub_foreign(ex, addr, n);
     }
     vk_mem_count(s.cls, how.use, n);
-    VK_MEM_BOUND(s);
     *out = (VkDescriptorBufferInfo){s.buffer, s.offset, n};
     return 1;
 }
@@ -163,40 +155,15 @@ static int has_driver_bank(void) {
 
 // ---- uniform blocks
 
-void vkbf_bound(VkbfTable *t, VkExec *ex, const p_bind_buf *b) {
-    typeof(t->walk) *w = &t->walk;
-    if (ex->chunked) return;
-    if (w->fence != ex->fence) w->in_step = vk_usnap_binds(&w->list), w->fence = ex->fence, w->next = 0;
-    if (!w->in_step) return;
-    uint32_t i = w->next++;
-    if (i >= w->list.n || w->list.addr[i] != b->addr) {
-        w->in_step = 0;
-        ONCE("vk: uniform bind %u of submission %llu is not the one that was copied: the rest is looked up (logged once)", i, (unsigned long long)ex->fence);
-    } else if (b->stage >= 0 && b->stage < STAGES && b->index >= 0 && b->index < BLOCKS) {
-        Slot *s = &t->slot[b->stage][b->index];
-        s->of = b->addr, s->serial = w->list.serial, s->copy = w->list.reg[i];
-    }
-}
-
 // The block as it was at the submit. There is none if the GPU has written there since, updates included (vk_usnap_drop).
-static int copied(VkbfTable *t, VkExec *ex, const Slot *s, const p_bind_buf *b, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
-    int known = !ex->chunked && t->walk.fence == ex->fence && t->walk.in_step && s->serial == t->walk.list.serial && s->of == b->addr;
-    if (known && t->walk.list.mode == 1) return vk_usnap_find_reg(s->copy, b->addr, n, UINT32_MAX, align, out, &t->copies_used);
-    int found = vk_usnap_find(b->addr, n, ex->chunked ? ex->drop_n : UINT32_MAX, align, out, &t->copies_used);
-    if (known && t->walk.list.mode == 3) {
-        static int logged;
-        VkDescriptorBufferInfo by_list;
-        int same = vk_usnap_peek_reg(s->copy, b->addr, n, UINT32_MAX, align, &by_list) == found &&
-                   (!found || (by_list.buffer == out->buffer && by_list.offset == out->offset && by_list.range == out->range));
-        if (!same && logged++ < 8) rt_log("usnap binds check: the uniform block at %#llx, %#llx bytes, has another copy", (unsigned long long)b->addr, (unsigned long long)n);
-    }
-    return found;
+static int copied(VkbfTable *t, VkExec *ex, const p_bind_buf *b, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
+    return vk_usnap_find(b->addr, n, ex->chunked ? ex->drop_n : UINT32_MAX, align, out, &t->copies_used);
 }
 
 static int block(VkbfTable *t, VkExec *ex, int stage, int i, How how, VkDescriptorBufferInfo *out, int *lasting) {
     const p_bind_buf *b = &ex->ubo[stage][i];
     uint64_t n = b->size < how.max ? b->size : how.max;
-    if (n && copied(t, ex, &t->slot[stage][i], b, n, how.align, out)) return vk_mem_count(VK_MCLS_SCRATCH, how.use, n), 1;
+    if (n && copied(t, ex, b, n, how.align, out)) return vk_mem_count(VK_MCLS_SCRATCH, how.use, n), 1;
     return range(ex, b->addr, b->size, how, out, lasting);
 }
 

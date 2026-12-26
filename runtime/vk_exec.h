@@ -10,13 +10,11 @@ typedef struct {
 } VkExecDirty;
 
 // The op-stream replay of the Vulkan back end. vk_exec.c walks the command
-// handles of a submission, keeps render targets, passes, clears and fixed-function state; draws, binds and dispatches
-// (vk_exec_draw.c) and copies, counters, events and conditional rendering (vk_exec_xfer.c) plug in through the two
-// hooks at the bottom.
-// Runs on the submitting thread under vk_sync_submit's lock; a chunked replay (TOTK_REPLAY_WORKERS, vk_exec.c) records
+// handles of a submission and keeps the fixed-function state; targets, passes and clears are vk_passes.c's; draws, binds and dispatches
+// (vk_exec_draw.c) and copies, counters, events and conditional rendering (vk_exec_xfer.c) come in through the two
+// functions at the bottom.
+// Runs on the submitting thread under vk_sync_submit's lock; a chunked replay (TOTK_REPLAY_WORKERS, vk_chunks.c) records
 // on several threads, each with a VkExec of its own, and shares only the locked tables named where they are declared.
-// The op loop follows MacNativeGames nvn_mtl.m (MIT, Copyright (c) 2026 jhaizhou) and the pass handling LAS Recomp
-// (MIT, Copyright (c) 2026 Peiikai); vk_exec.c names the sources.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -25,6 +23,7 @@ typedef struct {
 #include "vk.h"
 #include "vk_frame.h"
 #include "vk_prof.h"
+#include "vk_samples.h"
 
 // Dynamic state the next draw must record (VkExec.dirty). vk_exec_record sets them all at the start of each command
 // buffer; the state ops set theirs; vk_exec_draw.c clears what it recorded.
@@ -50,6 +49,7 @@ typedef struct VkExecTarget {
     uint32_t width, height, samples;     // extent of that level; with blocks, in blocks
     int32_t nvn_format;                  // NVNformat of the view (VkPipeState.color_fmt / depth_fmt)
     const VkTexImage *img;               // the image (fb_usage, fb_learned)
+    VkImageView stand_in;                // `image` is drawn into in place of img (vk_standin.h): its view; else NULL
     uint8_t scale;                       // VkTexImage.scale
 } VkExecTarget;
 
@@ -69,8 +69,8 @@ typedef struct {
 } VkExecFrame;
 
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
-// decides it in replay order, vk_contact_exec records it), or DLSS's copy of the lit scene or its evaluation
-    // (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), frame generation's copy of the picture before the HUD (vk_dlaa.c:
+// decides it in replay order, vk_contact_exec records it), or the scene's depth kept for frame generation or the
+    // upscaler (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), frame generation's copy of the picture before the HUD (vk_dlaa.c:
     // vk_dlaa_hud_plan, vk_dlaa_exec), or this fork's scene effects (vk_scene_fx.c: G-buffer albedo/normal, object ids,
     // hardware depth, the sky cubemap) and colour grade, or the effects that wait for the finished scene
     // (VK_JOB_SCENE_LATE, vk_scene.c: the sun shafts at the bloom chain's first pass), or the ray-traced sun shadows
@@ -79,18 +79,18 @@ typedef struct {
     // (VK_JOB_WET_KEEP, vk_wet.c), the game's own occlusion scaled in its lighting target (VK_JOB_GAME_AO,
     // vk_game_ao.c). The chunk that
     // holds the op records it.
-    enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
+    enum { VK_JOB_CONTACT, VK_JOB_SCENE_DEPTH, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
            VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP,
            VK_JOB_GAME_AO };
 typedef struct VkExecJob {
-    const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
-    uint32_t pos;                        // vk_exec.c: that op's position (VkExec.pos before it), what run_job matches:
+    const void *op;                      // the op it precedes in a scanned submission
+    uint32_t pos;                        // that op's position (VkExec.pos before it), what vk_chunks.c finds it by:
                                          // a called recording replayed twice has the same op addresses twice
     int kind;                            // VK_JOB_*
-    uint8_t hook;                        // vk_exec.c scan_job: the row of vk_fx_hooks that planned it (vk_pass.c)
-    int chunk;                           // vk_exec.c: the chunk that holds the op
-    VkExecTarget scene, depth;           // contact: the scene colour and the linear depth; DLSS: the light target to copy
-                                         // (mask) or the scaling pass's target (evaluation; no tex: in place);
+    uint8_t hook;                        // vk_chunks.c plan: the row of vk_fx_hooks that planned it (vk_pass.c)
+    int chunk;                           // the chunk that holds the op
+    VkExecTarget scene, depth;           // contact: the scene colour and the linear depth; DLSS: the target of the
+                                         // game's scaling pass (no tex: in place);
                                          // frame generation: the picture to copy; scene_fx: scene colour & linear depth
     VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
                                          // (no img: none in this frame); scene_fx: the same target; game_ao: the
@@ -179,8 +179,8 @@ typedef struct VkExec {
     float blend_color[4];                // OP_BLEND_COLOR
     int64_t copy_stride;                 // OP_COPY_STRIDE: row stride of buffer <-> texture copies (vk_exec_xfer.c)
     const dpool_t *tex_pool, *samp_pool; // OP_SET_TEX_POOL, OP_SET_SAMP_POOL
-    // Pipeline inputs. vk_exec.c writes depth_clamp (OP_DEPTH_CLAMP), raster_discard (OP_RASTER_DISCARD) and, at pass
-    // begin, color_fmt, depth_fmt and samples; vk_exec_draw.c owns every other field (shaders, prim, y_flip, state
+    // Pipeline inputs. vk_exec.c writes depth_clamp (OP_DEPTH_CLAMP), raster_discard (OP_RASTER_DISCARD); vk_passes.c, at
+    // pass begin, color_fmt, depth_fmt and samples; vk_exec_draw.c owns every other field (shaders, prim, y_flip, state
     // objects, vertex input). Every write that changes it bumps pipe_gen.
     VkPipeState pipe;
     // The shader answers pipe gives (vk_pipeline_answers), vertex attribute types valid with bit 0 of
@@ -207,18 +207,12 @@ typedef struct VkExec {
 
     // ---- vk_exec_xfer.c slots (render enable, conditional rendering): left empty by vk_exec.c
     int render_disabled;                 // OP_RENDER_ENABLE false or a failed OP_RENDER_COND: clears and draws skip
-    p_render_cond render_cond;           // last OP_RENDER_COND
-    int has_render_cond;
-    // samples-passed counting (vk_exec_xfer.c): a reset since the last report, a report since the last reset, the game
-    // reported twice without a reset (every draw counts from then on)
-    int oq_counting, oq_reported, oq_keep;
+    VkSamplesMode samples;               // whether draws count samples (vk_samples.h)
 
-    // ---- internal to vk_exec.c
+    // ---- internal to vk_exec.c, vk_chunks.c and vk_passes.c
     VkExecFrame fr;                      // counters of this context, added to vk_exec_frame at the end of a submission
     int split_draws, part_start;         // draws and dispatches since the last part; recorded at its start
     uint64_t part_t0;                    // replay time at its start
-    void *views;                         // image views created for this command buffer (freed at its fence)
-    int nviews, cap_views;
     int barrier_at;                      // recorded right after the last full barrier (-1: none yet)
 
     // Feedback loops (vk.h VkCtx.feedback, vk_exec_draw.c feedback_prepare). Learned targets are attached in
@@ -230,29 +224,26 @@ typedef struct VkExec {
     uint32_t fbl_mask;                   // attachments of the open pass in that layout: bit i colour i, bit 8 depth
     uint32_t fb_dirty;                   // attachments of the open pass written by a draw or clear since the pass began
                                          // or the last in-pass barrier
-    // barrier_merge (vk_exec.c barrier_merges): bmerge is TOTK_BARRIER_MERGE, read once when the context is reset;
+    // barrier_merge (vk_passes.c passes_barrier): bmerge is TOTK_BARRIER_MERGE, read once when the context is reset;
     // pass_storage: a draw of the open pass may write a storage buffer or image; pass_merged: the open pass went on
-    // through a game Barrier. Both are cleared by the full barrier of every pass begin (barrier_to).
+    // through a game Barrier. Both are cleared by the full barrier of every pass begin (vk_passes.c barrier).
     uint8_t bmerge, pass_storage, pass_merged;
     uint32_t tex_serial, fs_tex_serial, pass_serial;    // bumped by texture/image binds, FS texture binds and pass begin
     // TOTK_BIND_INC (vk_exec_draw.c): the slots the bind ops changed since this context's last prepared draw, cleared
-    // by that draw; vk_exec_draw_new_cb and copy_state set every bit. pipe_gen: bumped by every write that changes
+    // by that draw; vk_exec_draw_new_cb and vk_chunks.c state_to set every bit. pipe_gen: bumped by every write that changes
     // pipe (the state object and vertex input binds, OP_DEPTH_CLAMP, OP_RASTER_DISCARD, the target formats of
-    // resolve_rt, copy_state); an equal value says pipe holds what it held then. fbl_serial: bumped whenever the images
+    // passes_resolve, state_to); an equal value says pipe holds what it held then. fbl_serial: bumped whenever the images
     // in the feedback layout (fbl_img, nfbl) may have changed. Outside the copied state: each context counts its own.
     VkExecDirty dirt;
     uint64_t pipe_gen;
     uint32_t fbl_serial;
 
-    // ---- vk_exec_xfer.c: the occlusion query of the open pass and the queries closed since the last report or reset
-    int oq_open;                         // slot of the active query, -1 none
-    uint32_t *oq_seg, oq_nseg, oq_capseg;
-    int oq_lost;                         // the segment missed a draw (ring full)
+    VkSamplesRun counted;                // vk_exec_xfer.c: the samples counted since the last report or reset (vk_samples.h)
 
     struct VksSel *sel;                  // vk_shader_sel.c, made at the context's first shader lookup
     struct VkExecDraw *draw;             // vk_exec_draw.c, made on the context's first draw op
 
-    // ---- a chunk of a scanned submission (vk_exec.c): the scan's answers, taken in op order
+    // ---- a chunk of a scanned submission (vk_chunks.c): the scan's answers, taken in op order
     int chunked;                         // records a chunk: what depends on earlier chunks comes from the scan
     const VkExecUpd *upd;                // the submission's inline uniform updates
     const uint8_t *cond;                 // its RENDER_COND results (1 renders)
@@ -278,9 +269,9 @@ void vk_exec_pass_end(VkExec *ex);
 // it. Skipped when nothing was recorded since the last one.
 void vk_exec_barrier(VkExec *ex);
 void vk_exec_feedback_cleared(const VkExec *ex, uint32_t slot);   // vk_exec_draw.c: drops a stale depth snapshot
-int vk_exec_barrier_merge_on(void);   // TOTK_BARRIER_MERGE, read once (vk_exec.c barrier_merges)
+int vk_exec_barrier_merge_on(void);   // TOTK_BARRIER_MERGE, read once (vk_passes.c)
 // UpdateUniformBuffer overlays (vk_exec_draw.c): the copies into the real buffers that updates inside a pass left for
-// the next barrier (barrier_to records them first), and a GPU write of another kind into [addr, addr+n) of this
+// the next barrier (which records them first), and a GPU write of another kind into [addr, addr+n) of this
 // submission (a copy, a fill, a storage write), which retires the overlays it touches.
 struct VkTransient *vk_exec_transient(VkExec *ex);   // vk_exec_draw.c: of the command buffer being recorded (vk_transient.h)
 void vk_exec_ub_flush(VkExec *ex);
@@ -308,7 +299,7 @@ static inline void vk_exec_dirty_all(VkExec *ex) {
     ex->pipe_gen++, ex->fbl_serial++;
 }
 // vk_exec_draw.c: the fragment stage of the draw being recorded samples img through one of its bound combined
-// textures (OP_BIND_TEX, the handles vk_texdesc.c swaps; vk_dlaa.c vk_dlaa_skip_draw). Takes the texture lock.
+// textures (OP_BIND_TEX, the handles vk_texdesc.c swaps; game_fxaa.c vk_dlaa_skip_draw). Takes the texture lock.
 int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img);
 // The recording threads of the chunked replay as this run read TOTK_REPLAY_WORKERS (0 off), -1 before the first
 // submission read it (the settings menu shows it).
@@ -321,7 +312,7 @@ const GfxShader *vk_exec_draw_scan_fs(const VkExec *s);   // a chunked replay's 
 // vk_exec_draw.c: the vertex and fragment shader of the last draw recorded into this command buffer (NULL: none yet).
 void vk_exec_draw_shaders(const VkExec *ex, const GfxShader **vs, const GfxShader **fs);
 VkBuffer vk_exec_inline_buffer(VkDeviceSize size);
-// vk_exec.c: the stand-in a 3D BC render target is drawn through goes with its image (vk_exec_image_gone).
+// vk_standin.c: the stand-ins a compressed render target is drawn through go with its image (vk_views.c vk_exec_image_gone).
 void vk_exec_bc_gone(VkImage image);
 // vk_hdr.c: with TOTK_HDR=1, notes a draw into a presented window texture (vk_hdr_track: set by the first present).
 extern int vk_hdr_track;
@@ -335,13 +326,12 @@ void vk_exec_noatt_dims(const VkExec *ex, uint32_t *w, uint32_t *h);   // pass s
 int vk_exec_targets_recent(VkExec *ex, int any);
 // The current pass's targets with their formats, extents and the frames they were last rendered in (diagnostics).
 void vk_exec_targets_describe(VkExec *ex, char *buf, size_t cap);
-int vk_exec_tfr_check(void);   // --probe-vkexec: a new target replaces a way of its own set; 1 when it does
 
 extern VkExecFrame vk_exec_frame;
 void vk_exec_frame_written(const tex_t *t);                    // vk_texture_gpu_written: t rendered or copied into
 uint64_t vk_exec_recording_fence(void);                        // fence of the submission this thread records, else 0
 uint32_t vk_exec_replay_pos(void);                             // the op this thread records in a chunk, else UINT32_MAX
-// The part this thread records of a one-stream replay (maybe_split), as the commands recorded before it: 0 for the
+// The part this thread records of a one-stream replay (part_due), as the commands recorded before it: 0 for the
 // first part and outside a replay, growing with each part. Above 0 the upload batch runs after the parts already on
 // the queue, not ahead of the whole submission; a write noted with a smaller mark is in one of them.
 int vk_exec_part_mark(void);
@@ -361,7 +351,7 @@ void vk_dump_pass_end(VkExec *ex);       // after vkCmdEndRendering
 void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeInfo *info);   // after a draw's binds
 void vk_dump_dispatch(VkExec *ex, const GfxShader *cs, VkPipeline p, const VkPipeInfo *info, const p_dispatch *d);
 void vk_dump_copy(VkExec *ex, uint32_t op, const void *payload);   // before a copy or texture clear is replayed
-void vk_dump_present(uint64_t frame);    // vk_be_present: waits for the dump frame's copies and closes the logs
+void vk_dump_present(uint64_t frame);    // at a present: waits for the dump frame's copies and closes the logs
 
 // c0, the NVN driver constant bank of one stage (vk_exec_draw.c; TOTK_FIX_C0=0 binds zeros instead): bank is
 // VK_C0_BYTES, stage an NVN stage (0 vertex, 1 fragment, 5 compute), ssbo and ubo the 16 bound slots of that stage.
@@ -369,7 +359,7 @@ void vk_dump_present(uint64_t frame);    // vk_be_present: waits for the dump fr
 void vk_c0_fill(uint8_t bank[VK_C0_BYTES], int stage, const p_bind_buf ssbo[16], const p_bind_buf ubo[16],
                 const uint32_t dispatch[3], uint32_t base_instance);
 
-// Handler hooks. vk_exec.c defines both WEAK: they stop with rt_fatal naming the op.
+// The ops the replay hands on.
 // vk_exec_draw.c: OP_DRAW, OP_DRAW_IDX, OP_DISPATCH, OP_BIND_* (program, state, vattr, vstream, vbuf, ubo, ssbo, tex,
 // samp, img), OP_UPDATE_UB, OP_DRAW_IDX_IND, OP_DISPATCH_IND. payload: nvn_op_payload of the record.
 void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload);
@@ -388,7 +378,7 @@ extern const VkTexImage *vk_dlaa_swap_img;
 extern VkImageView vk_dlaa_swap_view;
 // The state scan's part of the transfer ops: render enable, conditional rendering (returns the condition: 1 renders),
 // samples-passed counting state and the pending reports conditions read. Returns 1 for every other op.
-// The state scan of a chunked replay (vk_exec.c): the textures op uses go live in replay order (vk_texture_revive); pos:
+// The state scan of a chunked replay (vk_chunks.c): the textures op uses go live in replay order (vk_texture_revive); pos:
 // the op's place in the submission. 1 when one of them has no entry yet.
 int vk_exec_xfer_revive(uint32_t op, const void *payload, uint32_t pos);
 int vk_exec_xfer_scan(VkExec *ex, uint32_t op, const void *payload);
@@ -399,11 +389,10 @@ uint64_t vk_exec_xfer_written(const VkExec *ex, uint32_t op, const void *payload
 // resolved, no pass open) or a dispatch or copy about to be recorded (pass 0); 1: a march is due (j).
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j);
 void vk_contact_exec(VkExec *ex, const VkExecJob *j);
-// vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
-// when counting and none is active), and the open pass about to end (ends the active query).
+// vk_exec_xfer.c, the samples-passed counter (vk_samples.h): a draw about to be recorded in the open pass, the open pass
+// about to end, and the end of a chunk, whose samples count before the next chunk's.
 void vk_exec_oq_draw(VkExec *ex);
 void vk_exec_oq_pass_end(VkExec *ex);
-void vk_exec_oq_forget(VkExec *ex);
-void vk_exec_oq_flush(VkExec *ex);    // the end of a chunk: its closed queries counted as a segment without a report   // vk_exec_xfer_shutdown: the context's queries belonged to the old pool
+void vk_exec_oq_flush(VkExec *ex);
 // vk_exec.c: fn on every recording context (teardown, the device idle).
 void vk_exec_contexts(void (*fn)(VkExec *ex));

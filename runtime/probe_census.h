@@ -1,17 +1,20 @@
-// The game's shaders for the self-tests (--probe-shader, --probe-vkexec), as tools/shader_census.py --version <v> collected
-// them: build/<v>/shaders in the nearest folder above the program that has one, with jobs.json and code/<key>.code. That of
-// the running version is taken first; for a test any other will do.
+// The game's shaders as tools/shader_census.py wrote them, for the probes (probe_census.c).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
-#include "gfx.h"
-#include "platform/platform.h"
+#include "nvn_obj.h"
 
-typedef struct { const char *at; size_t n; } CensusText;    // in the file, not ended by 0
-typedef struct { CensusText key, stage, c1, source; uint32_t local[3]; } CensusJob;
-typedef struct { char folder[PLAT_PATH_MAX * 2]; char *text; CensusJob *job; size_t jobs; } Census;
+typedef struct {
+    const char *key;                    // 64 characters: names the code file
+    const char *source;                 // the file of the game it is from; shaders of one file belong together
+    int source_len, stage;              // GFX_STAGE_*
+    uint32_t constants;                 // bytes of the constant bank behind the code
+    uint32_t group[3];                  // of a compute shader
+} CensusShader;
+typedef struct { char *root, *text; CensusShader *shader; int n; } Census;      // shader: in order of source, then stage
 
-int census_open(Census *c);              // 0: there is none
-int census_is(CensusText t, const char *s);
-const GfxShader *census_shader(const Census *c, const CensusJob *j);     // asked for with what the game would hand over; not from two threads at once
+int census_open(Census *c);             // 0: there is no census of any version above the exe, or nothing in it
+void census_close(Census *c);
+// A program of these shaders, one a stage, as the game hands it to NVN. It stays, as pipelines may name it. NULL: no file.
+prog_t *census_program(const Census *c, const CensusShader *const *s, int n);

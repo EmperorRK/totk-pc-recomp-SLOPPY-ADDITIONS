@@ -23,10 +23,10 @@ def main():
     if out.exists():
         parser.error("--out must be a new directory")
     out.mkdir(parents=True)
-    gfx = (source / "runtime/gfx_present.c").read_text(encoding="utf-8")
-    start = gfx.index("void gfx_window_closed(void) {")
-    end = gfx.index("\nvoid gfx_window_request_restart", start)
-    (out / "settings_close_body.h").write_text(gfx[start:end], encoding="utf-8")
+    window = (source / "runtime/window_state.c").read_text(encoding="utf-8")
+    start = window.index("void gfx_window_closed(void) {")
+    end = window.index("\n}\n", start) + 3
+    (out / "settings_close_body.h").write_text(window[start:end], encoding="utf-8")
     rows = (source / "runtime/ui/option_rows.cpp").read_text(encoding="utf-8")
     start = rows.index("void opt_save_soon(void) {")
     end = rows.index("// ---- Layout and focus configuration", start)
@@ -34,7 +34,7 @@ def main():
     exe = out / "settings_exit_test.exe"
     subprocess.run([
         args.cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-I", str(source / "runtime"),
-        "-I", str(out), str(Path(__file__).with_suffix(".c")), str(source / "runtime/cfg.c"),
+        "-I", str(out), str(Path(__file__).with_suffix(".c")), *(str(source / f"runtime/{name}.c") for name in ("cfg", "cfg_ini", "cfg_device", "cfg_table")),
         str(source / "runtime/input_map.c"), "-lm", "-o", str(exe),
     ], check=True)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TOTK_")}

@@ -22,7 +22,6 @@ void rt_fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); pu
 void vk_exec_bc_gone(VkImage i) { (void)i; }
 void vk_hdr_image_gone(VkImage i) { (void)i; }
 void vk_color_image_gone_vk(VkImage i) { (void)i; }
-void rec_check_handle(int k, uint64_t h, int n, uint64_t f, uint64_t g) { (void)k, (void)h, (void)n, (void)f, (void)g; }
 uint64_t vk_sync_fence_done(void) { return 0; }
 int vk_memx_mode = 1;
 void vk_memx_bad(const char *f, int l, size_t n) { (void)f, (void)l, (void)n; }

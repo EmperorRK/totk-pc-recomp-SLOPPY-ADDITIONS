@@ -1445,8 +1445,8 @@ static void restbl_overlay(void) {
 // their parents grow; so do the heaps content mods fill (mod_heaps.c) and the actor heaps of draw_distance. The base is
 // an overlay that replaces the table (a mod's heap sizes stay), else the RomFS original; the grown table is written to
 // <profile>/resolution/ and served in the base's place. A served mod table whose own TextureHeap is grown (an HD
-// texture pack's, resolution.c res_heapdef_tex_grown) is not the base: its growth is already in the amount
-// (resolution.c mod_tex_heap_kib). In its place the table of the highest switched-on mod below it that changes other
+// texture pack's, heap_table.c res_heapdef_tex_grown) is not the base: its growth is already in the amount
+// (heap_table.c heap_table_mods_kib). In its place the table of the highest switched-on mod below it that changes other
 // heaps only grows by the amount (plain_mod_heapdef: with the pack above The Second Quest, the default order for
 // HDPacks.com's "4kTextures", the game's own sizes for RSDB and UI were too small for that mod's files and the game
 // crashed loading a save), else the RomFS original; either is served in the pack's place. A mod table that changes
@@ -1846,7 +1846,7 @@ static void draw_distance_overlay(int actor_grown) {
 
 // The button prompts' folders (input_prompts_folder) and whether each had a manifest next to romfs-index.bin at start;
 // the one the settings asked for at start, the one overlay_init loaded (NULL: the game's own prompts) and why the first
-// did not load (ROMFS_PROMPTS_*). The menu compares them with the settings in effect (ui/menu.cpp prompts_note).
+// did not load (ROMFS_PROMPTS_*). The menu compares them with the settings in effect (ui/menu_folders.cpp prompts_note).
 // Each folder keeps its name, but at a game resolution of another shape than 16:9 its files come from dir,
 // <name>-<w>x<h> (overlay_init), and ready is that one's.
 #define PROMPTS_FOLDERS 7   // the three Xbox folders, the three PlayStation ones, the PC one (overlay_init)
@@ -1899,7 +1899,7 @@ static const char *hud_suffix(unsigned w, unsigned h) {
 
 // The folder <prefix>-<w>x<h><suffix> the game resolution w x h takes in base: that exact size when it has a manifest (an
 // install by a setup that wrote every size, or make_romfs_patches.py --aspect <w>x<h> in a source build), else the
-// size of its shape (cfg.c cfg_shape_size), the one folder per shape installer/steps.py Shapes writes. name gets the
+// size of its shape (cfg_device.c cfg_shape_size), the one folder per shape installer/steps.py Shapes writes. name gets the
 // folder found, or the shape's one when neither has a manifest (for the log). 1 when found.
 static int shaped_name(const char *base, const char *prefix, unsigned w, unsigned h, const char *suffix,
                        char *name, size_t cap) {
@@ -2194,7 +2194,7 @@ static void overlay_init(void) {
     // of another shape): its generator starts in the background for the next start when the setup's tools are next to
     // the game (romfs_folders_prepare). The size is the one output_res asks for: without its shape's layout the game
     // draws 16:9 this time (resolution.c shape_fallback). Without an output_res it is the display's shape, which the
-    // default keeps only while that shape has the prompts' folder (cfg.c cfg_screen_size). Nothing with
+    // default keeps only while that shape has the prompts' folder (cfg_device.c cfg_screen_size). Nothing with
     // TOTK_ROMFS_PATCHES set; a source build has no build-cache/rebuild.txt and keeps the lines above.
     unsigned asked[2];
     if (!cfg_screen_size(asked)) res_asked(asked);
@@ -2279,7 +2279,7 @@ static void index_path(char *out, size_t cap) {
 }
 
 // The folder of romfs-index.bin. Works before fs_init: index_dir is not set that early (cfg_init, res_init and
-// resolution.c decide run first), so the index path is worked out again here.
+// resolution.c settle run first), so the index path is worked out again here.
 static void index_folder(char *dir, size_t cap) {
     index_path(dir, cap);
     char *sep = plat_last_sep(dir);
@@ -2302,7 +2302,7 @@ int romfs_shaped_ready(unsigned w, unsigned h) { return shaped_folder_ready("rom
 // loads in its place with those prompts.
 int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h) { return shaped_folder_ready(folder, w, h, 1); }
 
-// ---- missing folders, made in the background (the settings menu, ui/menu.cpp folders_tick, and the start,
+// ---- missing folders, made in the background (the settings menu, ui/menu_folders.cpp folders_tick, and the start,
 // overlay_init)
 // The setup writes the 16:9 prompts' folders on every install (installer/steps.py Prepare, PcPrompts) and the shaped
 // folders for the displays connected when it ran (Shapes). An install by an older setup, a failed setup step, a

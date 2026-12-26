@@ -4,7 +4,7 @@ A game resolution of another shape than 16:9 takes romfs-patches-<w>x<h>, the UI
 (tools/make_romfs_patches.py --aspect), and the prompts' folder of that shape (romfs-patches-<style>-<w>x<h>). The
 layout depends only on the aspect ratio (tools/ultrawide_layout.py apply), so the setup writes one folder per shape,
 named after the shape's size in ASPECT_SIZES (shape_size); runtime/romfs.c overlay_init maps the game resolution the
-same way (cfg.c cfg_shape_size). It writes them only for the shapes of the connected displays and the totk.ini
+same way (cfg_device.c cfg_shape_size). It writes them only for the shapes of the connected displays and the totk.ini
 output_res, and the prompts' ones only for the style totk.ini selects (prompts_style).
 """
 import ctypes
@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 # The game resolutions of another shape than 16:9 that runtime/ui/menu.cpp row_output_res lists, in the order of
-# runtime/cfg.c SHAPED: 21:9 and 32:9 monitors, 16:10 screens (the Steam Deck's 1280x800, handhelds and laptops) and 3:2
+# runtime/cfg_device.c shaped: 21:9 and 32:9 monitors, 16:10 screens (the Steam Deck's 1280x800, handhelds and laptops) and 3:2
 # screens (Surface and Framework laptops and tablets), 4:3 screens (CRT monitors, iPads) and 19.5:9 and 20:9 phone screens
 # (streamed to a phone)
 ASPECT_SIZES = ('2560x1080', '3440x1440', '3840x1600', '5120x2160', '3840x1080', '5120x1440', '7680x2160',
@@ -24,8 +24,8 @@ ASPECT_SIZES = ('2560x1080', '3440x1440', '3840x1600', '5120x2160', '3840x1080',
                 '1440x1080', '1600x1200', '2048x1536', '2732x2048',
                 '2340x1080', '3120x1440', '2400x1080', '3200x1440')
 SHAPED = tuple(tuple(int(v) for v in s.split('x')) for s in ASPECT_SIZES)
-TOLERANCE = 0.01   # cfg.c and resolution.c res_is_16x9: shapes within 1% are the same
-# cfg.c SHAPE_MIN / SHAPE_MAX: the aspect ratios a UI layout can be made for (tools/ultrawide_layout.py), 4:3 to 32:9
+TOLERANCE = 0.01   # cfg_device.c and resolution.c res_is_16x9: shapes within 1% are the same
+# cfg_device.c cfg_shape_size: the aspect ratios a UI layout can be made for (tools/ultrawide_layout.py), 4:3 to 32:9
 SHAPE_MIN, SHAPE_MAX = 4 / 3 * 0.99, 32 / 9 * 1.01
 
 
@@ -37,7 +37,7 @@ def shape_size(w, h, listed=False):
     """The folder size of w x h's shape: of ASPECT_SIZES within 1% of its aspect ratio, the closest, the first of equal
     ones (5120x2160 is 2560x1080's shape); another shape from 4:3 to 32:9 its own size (an output_res of a phone's
     3120x1440, say), unless listed. None for 16:9 and for a shape no layout can be made for (portrait, narrower than
-    4:3, wider than 32:9). The same rule as runtime/cfg.c cfg_shape_size."""
+    4:3, wider than 32:9). The same rule as runtime/cfg_device.c cfg_shape_size."""
     if not w or not h or is_16x9(w, h):
         return None
     r, best, err = w / h, None, None
@@ -57,7 +57,7 @@ def size_order(size):
 
 
 def default_size(w, h):
-    """The output_res the game picks on a display of w x h while totk.ini sets none (runtime/cfg.c screen_default): of
+    """The output_res the game picks on a display of w x h while totk.ini sets none (runtime/cfg_device.c size_for): of
     ASPECT_SIZES within 1% of its shape, the smallest at least 1080 high that fits, else the largest that fits."""
     if not w or not h or is_16x9(w, h):
         return None
@@ -168,7 +168,7 @@ def displays():
 # ---- totk.ini (runtime/cfg.c reads the same keys, in any section, with or without the totk_ prefix)
 
 def ini_value(text, name):
-    """The last nonempty value, with matching quotes removed, as runtime/cfg.c cfg_load and add read it."""
+    """The last nonempty value, with matching quotes removed, as runtime/cfg.c cfg_load reads it."""
     value = None
     for line in text.splitlines():
         m = re.match(rf'^\s*(?:totk_)?{re.escape(name)}\s*=(.*)$', line, re.IGNORECASE)
@@ -214,7 +214,7 @@ def wanted(dest, screens=None):
         text = ''
     sizes = set()
     for w, h in screens:
-        # A display of an unlisted shape keeps the 1920x1080 default (cfg.c screen_default): no folder for it unless
+        # A display of an unlisted shape keeps the 1920x1080 default (cfg_device.c size_for): no folder for it unless
         # output_res asks for its size.
         w, h = max(w, h), min(w, h)
         sizes.add(shape_size(w, h, listed=True))

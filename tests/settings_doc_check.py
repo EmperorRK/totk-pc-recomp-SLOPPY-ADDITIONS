@@ -2,10 +2,11 @@
 
     python tests/settings_doc_check.py
 
-Fails when a name of known[] (runtime/cfg.c) is in neither file, when docs/settings.md lists a name the runtime does
-not know, or when a default written in docs/settings.md differs from the one the code holds: the metas[] table of
-runtime/cfg.c or an rt_knob(name, default) call. Also fails when known[] is not one key per line in strcmp order
-without duplicates, the layout that keeps changes adding different keys off each other's lines. No game files, no build.
+Fails when a name of runtime/cfg_table.c is in neither file, when docs/settings.md lists a name the runtime does not
+know, or when a default written in docs/settings.md differs from the one the code holds: a row of cfg_rows[] or an
+rt_knob(name, default) call. Also fails when the two tables do not hold one setting per line, each once, with a default
+that its values allow, and cfg_names[] in strcmp order, so that branches that add different settings do not touch the same
+lines. No game files, no build.
 """
 import re
 import sys
@@ -14,47 +15,65 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def known_names(cfg):
-    """The names of known[] in source order, duplicates kept."""
-    start = cfg.index('static const char *const known[]')
-    return re.findall(r'"([A-Z0-9_]+)"', cfg[start:cfg.index('};', start)])
+TABLE = 'runtime/cfg_table.c'
+NAME, TEXT = r'"([A-Z0-9_]+)"', r'(NULL|"[^"]*")'
+ROW = re.compile(rf'\{{{NAME}, "([^"]*)", {TEXT}, (?:RESTART|LIVE|LOOK|LOOK_WX), {TEXT}\}},\s*(?://.*)?')
+NAME_ROW = re.compile(rf'\{{{NAME}, {TEXT}\}},\s*(?://.*)?')
 
 
-def known_problems(cfg):
-    """known[] holds one key per line (blank and // lines aside), each key once, in strcmp order: Python compares
-    these ASCII names byte by byte, as strcmp does."""
-    lines = cfg.splitlines()
-    first = next(i for i, line in enumerate(lines) if line.startswith('static const char *const known[]'))
-    problems, seen, previous = [], set(), None
+def table_rows(source, table, pattern):
+    """(line number, match or None, text) of each row of a table; blank and // lines are left out."""
+    lines = source.splitlines()
+    first = next(i for i, line in enumerate(lines) if line.endswith(f' {table}[] = {{'))
     for number, line in enumerate(lines[first + 1:], first + 2):
         text = line.strip()
         if text == '};':
-            break
-        if not text or text.startswith('//'):
-            continue
-        match = re.fullmatch(r'"([A-Z0-9_]+)",\s*(//.*)?', text)
-        if not match:
-            problems.append(f'runtime/cfg.c:{number}: known[] holds one quoted key per line: {text}')
-            continue
-        name = match.group(1)
-        if name in seen:
-            problems.append(f'runtime/cfg.c:{number}: {name} is in known[] twice')
-        elif previous is not None and name < previous:
-            problems.append(f'runtime/cfg.c:{number}: {name} comes after {previous} in known[], strcmp order puts it '
-                            f'before')
-        seen.add(name)
-        previous = name
-    return problems
+            return
+        if text and not text.startswith('//'):
+            yield number, pattern.fullmatch(text), text
 
 
-def code_defaults(cfg):
-    """{name: default} of metas[] and of the rt_knob calls; metas[] wins, as it is where a default lives."""
+def allows(values, default):
+    """Whether a row's values allow its default. An empty one means that the reader decides."""
+    if values == 'NULL' or not default:
+        return True
+    values = values.strip('"')
+    low, dots, high = values.partition('..')
+    return float(low) <= float(default) <= float(high) if dots else default in values.split('|')
+
+
+def read_table(source):
+    """({name: default}, or None for one without a row in the menu, and what is wrong with the table)."""
+    found, problems, before = {}, [], ''
+    for table, pattern in (('cfg_rows', ROW), ('cfg_names', NAME_ROW)):
+        for number, row, text in table_rows(source, table, pattern):
+            at = f'{TABLE}:{number}:'
+            if not row:
+                problems.append(f'{at} not one whole row of {table}[]: {text}')
+                continue
+            name = row[1]
+            if name in found:
+                problems.append(f'{at} {name} has a row already')
+            if table == 'cfg_rows':
+                if not allows(row[3], row[2]):
+                    problems.append(f'{at} the default of {name}, {row[2]}, is not one of its values {row[3]}')
+                found.setdefault(name, row[2])
+                continue
+            if name < before:
+                problems.append(f'{at} {name} belongs before {before}')
+            before = name
+            found.setdefault(name, None)
+    return found, problems
+
+
+def code_defaults(table):
+    """{name: default} of the rt_knob calls and of the table, which wins, as it is where a default lives."""
     found = {}
     for path in (ROOT / 'runtime').rglob('*'):
         if path.suffix in ('.c', '.cpp', '.h'):
             text = path.read_text(encoding='utf-8', errors='replace')
             found.update(re.findall(r'rt_knob\("(?:TOTK_)?([A-Z0-9_]+)", *"([^"]*)"\)', text))
-    found.update(re.findall(r'\{"([A-Z0-9_]+)", "([^"]*)", (?:"[^"]*"|NULL)', cfg))
+    found.update({name: default for name, default in table.items() if default is not None})
     return found
 
 
@@ -62,7 +81,8 @@ def gfx_cost_problems():
     """Every row on the five Graphics pages has one cost note in runtime/ui/gfx_costs.h, with no duplicate keys or
     duplicated note strings."""
     costs_src = (ROOT / 'runtime' / 'ui' / 'gfx_costs.h').read_text(encoding='utf-8')
-    menu_src = (ROOT / 'runtime' / 'ui' / 'menu.cpp').read_text(encoding='utf-8')
+    ui = ROOT / 'runtime' / 'ui'
+    menu_src = ''.join(p.read_text(encoding='utf-8') for p in [ui / 'menu.cpp', *sorted(ui.glob('*_tab.inc'))])
     problems = []
 
     consts = {}
@@ -129,10 +149,10 @@ def gfx_cost_problems():
 
 
 def main():
-    cfg = (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8')
+    table, problems = read_table((ROOT / TABLE).read_text(encoding='utf-8'))
     example = (ROOT / 'totk.ini.example').read_text(encoding='utf-8')
     doc = (ROOT / 'docs' / 'settings.md').read_text(encoding='utf-8')
-    known = set(known_names(cfg))
+    known = set(table)
     in_example = {name.upper() for name in re.findall(r'^#? ?([a-z][a-z0-9_]*) = ', example, re.M)}
     rows = re.findall(r'^\| `([a-z0-9_<>]+)`(?: \(default ([^)]*)\))? \|(.*)$', doc, re.M)
     in_doc = {name.upper() for name, _, _ in rows if '<' not in name}
@@ -141,23 +161,22 @@ def main():
         if '<' in name:
             in_doc |= {key.upper() for key in re.findall(r'`(bind_[a-z_]+)`', text)}
 
-    problems = known_problems(cfg) + gfx_cost_problems()
-    problems += [f'{name}: in runtime/cfg.c known[], described in neither totk.ini.example nor docs/settings.md'
+    problems += gfx_cost_problems()
+    problems += [f'{name}: in {TABLE}, described in neither totk.ini.example nor docs/settings.md'
                  for name in sorted(known - in_example - in_doc)]
-    problems += [f'{name}: in docs/settings.md, not in runtime/cfg.c known[]' for name in sorted(in_doc - known)]
-    # cfg_value and the cfg_int/cfg_double/cfg_bool over it stop the game when the key is unset and metas[] has no row;
+    problems += [f'{name}: in docs/settings.md, not in {TABLE}' for name in sorted(in_doc - known)]
+    # cfg_value and the cfg_int/cfg_double/cfg_bool over it stop the game when the key is unset and cfg_rows[] has no row;
     # a line that tests cfg_get of the same key first reads it only when it is set
-    metas = set(re.findall(r'\{"([A-Z0-9_]+)", "[^"]*", (?:"[^"]*"|NULL)', cfg))
     unsafe = set()
     for path in sorted((ROOT / 'runtime').rglob('*')):
         if path.suffix in ('.c', '.cpp', '.h'):
             for line in path.read_text(encoding='utf-8', errors='replace').splitlines():
                 for name in re.findall(r'\bcfg_(?:value|int|double|bool)\("TOTK_([A-Z0-9_]+)"\)', line):
-                    if name not in metas and f'cfg_get("TOTK_{name}")' not in line:
+                    if table.get(name) is None and f'cfg_get("TOTK_{name}")' not in line:
                         unsafe.add((name, path.relative_to(ROOT).as_posix()))
-    problems += [f'{name}: {where} reads it through cfg_value, runtime/cfg.c metas[] has no row: the game stops '
+    problems += [f'{name}: {where} reads it through cfg_value, {TABLE} has no row for the menu: the game stops '
                  f'when it is unset' for name, where in sorted(unsafe)]
-    defaults = code_defaults(cfg)
+    defaults = code_defaults(table)
     for name, written, _ in rows:
         code = defaults.get(name.upper())
         if code and written != f'`{code}`':

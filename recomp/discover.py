@@ -45,7 +45,7 @@ def open_module(name, path, base, table, plugin=False):
         end = None
         if offsets:
             nso = Nso(str(path))
-            if max(offsets) >= sum(nso.text):   # a patch file's new code (tools/exefs_patches.py far_convert)
+            if max(offsets) >= sum(nso.text):   # a patch file's new code (tools/exefs_patches.py new_code)
                 end = nso.rodata[0]
         mod = Module(name, path, base, plugin=plugin, code_end=end)
         mod.entries = sorted(base + offset for offset in table.entries.get(name, ()))
