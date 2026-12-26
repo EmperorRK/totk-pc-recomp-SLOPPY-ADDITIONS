@@ -92,10 +92,6 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Ray-traced ambient light (new):** a slider under Ray tracing on the Lighting tab (`rt_ambient`) takes the light in the
   shade from what surrounds the place instead of one colour, for the world and for characters. It is off by default and
   in no preset, because cards with 8 GB can already run short of memory with ray tracing on.
-- **Bigger dream home, fixed:** the shop now stops at 32 rooms instead of 128. Above that the game stopped at "I'm done",
-  or lost rooms (`dream_home`).
-- **ZGW's two-colored skin, fixed:** with cel shading off, Zelda's dark and light patterned skin had blurry grey spots
-  down the back, under the breasts and at the collarbones. The pattern is sharp again. The update makes the skin again.
 - **Placed lights, much more of them:** up to 32 lights instead of four, on a page of their own (*F1 › Graphics › Placed
   lights*). Pick any colour in a colour field or as #RRGGBB (`world_light_color`; the old names still work), and change a
   light that is already placed while you watch: its colour, brightness (5 to 1000 %), reach (1 to 100 m) and place.
@@ -103,13 +99,33 @@ The latest setup includes the features below. Each dated entry records what chan
   (`world_light_cone`, `world_light_softness`). Point it where the camera looks, at the character or by compass and tilt,
   or let it follow the character (`world_light_follow`). The beam shows in the volumetric fog.
 - **Placed particles:** up to 32 spots instead of eight.
-- **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
-  while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
 - **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
   camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
 - **Material colour view, explained:** the view now shows a legend on the screen with the materials in view and what each
   one does. *F1 › Graphics › Cel shading* lists all the colours; select one to go to that material's sliders. Colours that
   looked almost the same are now easy to tell apart.
+
+## 1.9.3 — 2026-12-26
+
+In short: Dream homes past 31 rooms no longer stop the game, saves stay safe beside backup tools, and two looks are fixed.
+
+Highlights:
+
+- **Dream home:** the shop stops at 32 rooms; bigger houses stopped the game at "I'm done" or lost rooms.
+- **Saves:** a backup or sync tool holding a save file open can no longer make the game load an older save.
+- **ZGW's two-colored skin:** no more blurry grey spots on the back and chest with Cel shading off.
+- **Ray tracing:** the soft shadow on the back of a bare calf is back with detailed character shadows.
+- **Menu texts:** the dream home setting says 32 rooms in every language.
+
+- **Bigger dream home, fixed:** the shop now stops at 32 rooms instead of 128. Above that the game stopped at "I'm done",
+  or lost rooms (`dream_home`).
+- **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
+  while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
+- **ZGW's two-colored skin, fixed:** with cel shading off, Zelda's dark and light patterned skin had blurry grey spots
+  down the back, under the breasts and at the collarbones. The pattern is sharp again. The update makes the skin again.
+- **Ray tracing, soft shadow on the calf again:** with detailed character shadows on, the back of a bare calf had a hard,
+  wavy shadow edge since 1.9.2, where 1.9.0 was soft. The leg no longer shades itself with a hard edge; the nose and
+  chin shadows are kept.
 
 ## 1.9.2 — 2026-12-25
 
