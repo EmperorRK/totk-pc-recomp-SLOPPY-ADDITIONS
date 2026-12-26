@@ -47,18 +47,18 @@ AppMap =w =w N_Cut_02 - W_Shadow_00
 AppMap <k =k N_Cut_02 - N_MiniMap_00
 AppMap <k =w N_MiniMap_00 x P_TabBaseSh_00 P_TabBase_00 P_TabBaseOverlay_00
 AppMap >k vk N_Cut_02 - N_AllMapTime_00
-AppMenuOverlay =k =k - - N_FadeInOut_00 N_FadeInOut_01 N_Icon_00
+AppMenuOverlay =k =k RootPane - N_FadeInOut_00 N_FadeInOut_01 N_Icon_00
 AppMenuOverlay =k ^k N_FadeInOut_00 y N_TitleTab_00
-AppMenuOverlay =k ~k - y N_TitleOne_01
+AppMenuOverlay =k ~k RootPane y N_TitleOne_01
 AppMenuOverlay =k vk N_FadeInOut_01 xy A_Align_00 Pa_GuideLeft_00
-AppMenuOverlay <k =s - X P_FrameLCore_00 P_FrameLAlbNrm_00 P_FrameLLight_00 P_FrameLEdgeFast_00 P_FrameLEdgeSlow_00
-AppMenuOverlay <k =s - X P_FrameLEdgeFastGlow_00 P_FrameLEdgeSlowGlow_00
-AppMenuOverlay >k =s - X P_FrameRCore_00 P_FrameRDent_00 P_FrameRDent_01 P_FrameRAlbNrm_00 P_FrameRLight_00
-AppMenuOverlay >k =s - X P_FrameREdgeFast_00 P_FrameREdgeSlow_00 P_FrameREdgeFastGlow_00 P_FrameREdgeSlowGlow_00
-AppMenuOverlay <k =s - X P_FrameLDent_00 P_FrameLDent_01
+AppMenuOverlay <k =s RootPane X P_FrameLCore_00 P_FrameLAlbNrm_00 P_FrameLLight_00 P_FrameLEdgeFast_00 P_FrameLEdgeSlow_00
+AppMenuOverlay <k =s RootPane X P_FrameLEdgeFastGlow_00 P_FrameLEdgeSlowGlow_00
+AppMenuOverlay >k =s RootPane X P_FrameRCore_00 P_FrameRDent_00 P_FrameRDent_01 P_FrameRAlbNrm_00 P_FrameRLight_00
+AppMenuOverlay >k =s RootPane X P_FrameREdgeFast_00 P_FrameREdgeSlow_00 P_FrameREdgeFastGlow_00 P_FrameREdgeSlowGlow_00
+AppMenuOverlay <k =s RootPane X P_FrameLDent_00 P_FrameLDent_01
 AppOpenDemoWindow =s =s RootPane - P_BG_00
-AttentionBalloon =k =k - - C_Capture_00 N_InOut_00
-AttentionLockOn =k =k - - N_Offset_00
+AttentionBalloon =k =k RootPane - C_Capture_00 N_InOut_00
+AttentionLockOn =k =k RootPane - N_Offset_00
 AutoBuilder =s =s RootPane - N_BG_00
 CameraPointer =s =s RootPane - N_InOutScope_00 S_Scissor_00
 CameraPointer =k =k S_Scissor_00 - N_Type_01
@@ -72,7 +72,7 @@ CameraSystemWindow =k ?k N_AlbumCon_00 y T_TextAlbum_00
 CameraSystemWindow =k ?k N_AlbumCon_00 xy Pa_BtnL_01 Pa_BtnR_01
 ChallengeLog =k ^k - - RootPane
 ChallengeLog ?k ^k RootPane xy C_CaptureUp_00 C_CaptureUp_01
-EnemyInfo =k =k - - Pa_EnemyLife_00 Pa_EnemyNotice_00
+EnemyInfo =k =k RootPane - Pa_EnemyLife_00 Pa_EnemyNotice_00
 GameOver =s =s RootPane - P_BG_00
 LoadingFade =? =k RootPane - C_CaptureMap_00 C_CaptureMap_01
 LoadingFade =k =? C_CaptureMap_00 - Pa_Map_00 Pa_LargeDungeonMap_00
@@ -93,8 +93,8 @@ Location =k ^k RootPane y N_Large_00
 Location Lk vk RootPane xy N_Small_00
 MessageLog_01 =k vk - - RootPane
 MessageLog_01 =s =s RootPane - P_Capture_00
-ModorecoGauge =k =k - - P_Smoke_00 P_Sh_00 P_BaseL_00 P_BaseR_00 P_GlowL_00 P_GlowR_00 P_MainL_00 P_MainR_00
-ModorecoGauge =k =k - - P_MainLightL_00 P_MainLightR_00 P_BandLightL_00 P_BandLightR_00
+ModorecoGauge =k =k RootPane - P_Smoke_00 P_Sh_00 P_BaseL_00 P_BaseR_00 P_GlowL_00 P_GlowR_00 P_MainL_00 P_MainR_00
+ModorecoGauge =k =k RootPane - P_MainLightL_00 P_MainLightR_00 P_BandLightL_00 P_BandLightR_00
 OwnedHorseList =s =s RootPane - N_BG_00
 PaBalloonMessage ?? ?? RootPane xy C_CaptureBase_00 N_InOut_00
 PaCommonBtnTitle ?k =k RootPane x B_Hit_00 N_Cursor_00
@@ -111,7 +111,7 @@ PlayerStatus =k ^k - - RootPane
 PlayerStatus Lk ^k RootPane xy N_HeartGaugeTargetLT_00 N_DevilDemoTargetLT_00 N_DevilDemoTargetC_00
 PlayerStatus Lk ^k RootPane xy Pa_CompanionLife_00
 PlayerStatus Lk ^k RootPane - N_HeartPos_00
-Pointer =k =k - - N_Arrow_00 N_WeaponThrow_00 N_App_00
+Pointer =k =k RootPane - N_Arrow_00 N_WeaponThrow_00 N_App_00
 Pouch =k ^k - - RootPane
 Pouch =k =k RootPane x N_Info_00
 Pouch =k =k RootPane x Pa_ExtraStamina_00
@@ -195,7 +195,8 @@ def layout_file(panes):
                 yield pane_section(name, **places)
                 if below := list(under(name)):
                     yield from (section(b'pas1', b''), *below, section(b'pae1', b''))
-    return file(b'FLYT', list(under('-')))
+    # A second pane with the name of an earlier one counts for nothing
+    return file(b'FLYT', [*under('-'), *(pane_section(name) for name in panes if name == 'P_BG_00')])
 
 
 def with_offsets(head, count_at, parts):
@@ -617,6 +618,16 @@ class Generator(unittest.TestCase):
             with self.subTest(options):
                 self.assertEqual(patches.arguments(options.split()).out.name, name)
                 self.assertEqual(patches.arguments([*options.split(), '--out', 'mine']).out, Path('mine'))
+
+    def test_a_file_that_changed_since(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work, out = Path(folder, 'work'), Path(folder, 'out')
+            work.mkdir()
+            (work / 'a.zs').write_bytes(b'new')
+            for sizes in {'a.zs': 4}, {'a.zs': 3, 'b.zs': 1}:
+                with self.assertRaises(SystemExit):
+                    patches.put(work, out, sizes, False)
+                self.assertFalse(out.exists())
 
     def test_a_folder_that_is_held(self):
         """A virus scanner that reads a new file keeps Windows from renaming its folder for a moment."""
