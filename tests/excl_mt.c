@@ -91,7 +91,7 @@ static int rules(const Size *s) {
 
 static int threads, rounds;
 static const Size *size;
-static volatile int begin;
+static pthread_barrier_t together;   // each part begins with all threads there
 static struct { uint64_t word __attribute__((aligned(64))); uint64_t inside __attribute__((aligned(64))); } lock;
 static int32_t highest, lowest;
 static uint32_t highest_unsigned, lowest_unsigned;
@@ -102,7 +102,7 @@ static void *work(void *arg) {
     Worker *w = arg;
     Cpu c = {0};
     void *p = &cell.byte[16];
-    while (!begin) _mm_pause();
+    pthread_barrier_wait(&together);
 
     // Counting: no step may get lost. The upper half counts three times as fast, so halves of two different stores show.
     for (int i = 0; i < rounds; i++) {
@@ -115,6 +115,7 @@ static void *work(void *arg) {
     if (size->bits != 64) return NULL;
 
     // A lock as the game has them: exclusive to take it, store-release to give it back. What it guards is a plain number.
+    pthread_barrier_wait(&together);
     for (int i = 0; i < rounds; i++) {
         do {
             while (ldx64(&c, (uintptr_t)&lock.word)) _mm_pause();
@@ -125,6 +126,7 @@ static void *work(void *arg) {
     }
 
     // Higher and lower: what a thread sees never goes back, neither behind what it saw nor behind what it gave
+    pthread_barrier_wait(&together);
     int32_t high = INT32_MIN, low = INT32_MAX;
     uint32_t above = 0, below = UINT32_MAX;
     for (int i = 0; i < rounds; i++) {
@@ -143,19 +145,20 @@ static void *work(void *arg) {
 static void crowd(const Size *s) {
     static Worker worker[64];
     memset(&cell, 0, sizeof cell);
-    size = s, begin = 0;
+    size = s;
+    pthread_barrier_init(&together, NULL, (unsigned)threads);
     lock.word = lock.inside = 0;
     highest = INT32_MIN, lowest = INT32_MAX, highest_unsigned = 0, lowest_unsigned = UINT32_MAX;
     for (int i = 0; i < threads; i++) {
         worker[i] = (Worker){.number = i};
         pthread_create(&worker[i].id, NULL, work, &worker[i]);
     }
-    begin = 1;
     long torn = 0, backwards = 0, crowded = 0;
     for (int i = 0; i < threads; i++) {
         pthread_join(worker[i].id, NULL);
         torn += worker[i].torn, backwards += worker[i].backwards, crowded += worker[i].crowded;
     }
+    pthread_barrier_destroy(&together);
     uint64_t steps = (uint64_t)threads * rounds, mask = s->bits >= 64 ? ~0ull : (1ull << s->bits) - 1;
     Pair end = peek(s, &cell.byte[16]);
     printf("%d bits: %d threads counted to %llu of %llu\n", s->bits, threads, (unsigned long long)end.low, (unsigned long long)(steps & mask));
