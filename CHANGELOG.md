@@ -89,6 +89,8 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **ZGW's two-colored skin, fixed:** with cel shading off, Zelda's dark and light patterned skin had blurry grey spots
+  down the back, under the breasts and at the collarbones. The pattern is sharp again. The update makes the skin again.
 - **Placed lights, much more of them:** up to 32 lights instead of four, on a page of their own (*F1 › Graphics › Placed
   lights*). Pick any colour in a colour field or as #RRGGBB (`world_light_color`; the old names still work), and change a
   light that is already placed while you watch: its colour, brightness (5 to 1000 %), reach (1 to 100 m) and place.
