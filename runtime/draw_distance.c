@@ -1,368 +1,167 @@
-// Draw Distance: TOTK_DRAW_DISTANCE (off, subtle, balanced or extended, read at start) scales the static actor
-// DisplayRadius/LoadRadius in RSDB/ActorInfo.Product.*.rstbl.byml.zs and widens the LOD middle band via
-// AreaMiddle0DistanceScale in Pack/ResidentCommon.pack.zs. The values are written in place, no node is added or
-// moved. The archives are recompressed with the game's own zstd dictionaries (Pack/ZsDic.pack.zs) and served via
-// the RomFS overlay (draw_distance_overlay).
+// Draw distance (TOTK_DRAW_DISTANCE = off, subtle, balanced or extended, read at start): trees, rocks, ruins and other
+// scenery that never moves appears further away, and keeps its middle level of detail for longer.
 //
-// The presets multiply the static actor radii (terrain props, trees, rocks, ruins, caves) and the LOD scale:
-//   subtle   1.20x  -> LOD 6 (60 m)
-//   balanced 1.35x  -> LOD 7 (70 m)
-//   extended 1.50x  -> LOD 8 (80 m)
-// DisplayRadius is capped at 1000.0 m; LoadRadius stays at least 20.0 m beyond DisplayRadius and is capped at
-// 1050.0 m. A LoadRadius that is already beyond the target is never shortened. Only actors whose Category is in
-// STATIC_CATEGORIES are changed.
+// romfs.c serves two files of the game with numbers changed where they stand (draw_distance_overlay):
+//  - RSDB/ActorInfo.Product.<version>.rstbl.byml.zs, a record per actor. DisplayRadius, how far away an actor is shown,
+//    is multiplied and ends at 1000 m. LoadRadius, how far away it is loaded, becomes at least 20 m more, to 1050 m,
+//    and never less than it was.
+//  - Pack/ResidentCommon.pack.zs, whose LODParam tables end the middle level of detail at AreaMiddle0DistanceScale times
+//    10 m, 50 m in the game.
 //
-// Actor heap safety: when TOTK_DRAW_DISTANCE != off the port grows ActorInstanceHeap and its parent Actor by
-// draw_distance_actor_heap_extra_kib() (32 MiB for subtle/balanced, 64 MiB for extended) to avoid Panic Blood
-// Moons that can happen when the extended static radius pulls enough actors to overflow the actor heap.
-// The pool is grown by draw_distance_actor_heap_extra_bytes() in memory.c.
-
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
+// More actors at once need more room, and an actor heap that overflows brings a Blood Moon: resolution.c enlarges the
+// heap and memory.c the pool it comes from by what draw_distance_actor_heap_extra_* give.
 #include <math.h>
-#include <zstd.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "cfg.h"
+#include "gamefile.h"
 #include "host.h"
+#include "restbl.h"
 
-#define MAX_RAW (64u << 20)
-#define ZSDIC "Pack/ZsDic.pack.zs"
+enum { BY_FLOAT = 0xd2 };
 
-// Static scenery categories from TromptZ's TotK Draw Distance Patcher, contributed under this repository's license.
-static const char *const static_categories[] = {
-    "MapStatic", "MapMerged", "MapActive", "MapActiveNearOnly",
-    "ObjectGeneral", "ObjectGeneralActive", "ObjectStatic", "ObjectImmortal",
-    "Cave",
-    NULL
+static const struct {
+    const char *name;
+    float times;       // the radii
+    int32_t middle;    // AreaMiddle0DistanceScale
+    uint32_t heap_mib;
+} presets[] = {
+    {"off", 1, 0, 0},
+    {"subtle", 1.2f, 6, 32},
+    {"balanced", 1.35f, 7, 32},
+    {"extended", 1.5f, 8, 64},
 };
+enum { PRESETS = sizeof presets / sizeof *presets };
 
-#define MAX_DISPLAY_RADIUS 1000.0f
-#define MAX_LOAD_RADIUS 1050.0f
-#define LOAD_MARGIN 20.0f
-
-// Presets: index 0 is off. { factor, lod_scale }
-typedef struct { float factor; int lod_scale; } Preset;
-static const Preset presets[] = {
-    {1.0f, 5},  // off
-    {1.20f, 6}, // subtle   -> 60 m
-    {1.35f, 7}, // balanced -> 70 m
-    {1.50f, 8}, // extended -> 80 m
-};
-static const char *const preset_names[] = {"off", "subtle", "balanced", "extended"};
-
-// The preset the settings name now; 0 (off) for "off" and for a value the menu cannot write.
 int draw_distance_preset(void) {
-    const char *v = cfg_value("TOTK_DRAW_DISTANCE");
-    if (!v) return 0;
-    for (int i = 1; i < (int)(sizeof preset_names / sizeof *preset_names); i++)
-        if (!strcmp(v, preset_names[i])) return i;
+    const char *name = cfg_value("TOTK_DRAW_DISTANCE");
+    int p = name ? PRESETS - 1 : 0;
+    while (p && strcmp(name, presets[p].name)) p--;
+    return p;
+}
+
+uint64_t draw_distance_actor_heap_extra_kib(void) { return (uint64_t)presets[draw_distance_preset()].heap_mib << 10; }
+uint64_t draw_distance_actor_heap_extra_bytes(void) { return draw_distance_actor_heap_extra_kib() << 10; }
+
+static int open_table(Byml *b, const uint8_t *p, size_t n) { return byml_open(b, p, n) && !b->big && p[2] == 7 && !p[3]; }
+
+// ---- the actors
+// Whether actors of a Category are scenery. The list is from TromptZ's TotK Draw Distance Patcher, contributed under
+// this repository's license.
+static int is_scenery(const char *category) {
+    static const char *const scenery[] = {"MapStatic", "MapMerged", "MapActive", "MapActiveNearOnly", "ObjectGeneral",
+                                          "ObjectGeneralActive", "ObjectStatic", "ObjectImmortal", "Cave"};
+    for (size_t i = 0; i < sizeof scenery / sizeof *scenery; i++)
+        if (!strcmp(category, scenery[i])) return 1;
     return 0;
 }
 
-// Actor heap extra: 32 MiB for subtle/balanced, 64 MiB for extended, 0 for off.
-uint64_t draw_distance_actor_heap_extra_kib(void) {
-    int p = draw_distance_preset();
-    if (p == 0) return 0;
-    if (p == 3) return 64 * 1024; // extended: 64 MiB
-    return 32 * 1024;             // subtle/balanced: 32 MiB
-}
+// The three values of an actor's record that count here; the radii as places in the file, 0 for one it lacks
+typedef struct { const char *category; size_t shown, loaded; } Actor;
 
-uint64_t draw_distance_actor_heap_extra_bytes(void) {
-    return ((draw_distance_actor_heap_extra_kib() << 10) + 0x1fffff) & ~0x1fffffull;
-}
-
-// ---- BYML v7 helpers ----
-
-static int u16_at(const uint8_t *p, size_t n, size_t off, uint16_t *v) {
-    if (off > n || n - off < 2) return 0;
-    memcpy(v, p + off, 2);
-    return 1;
-}
-
-static int u32_at(const uint8_t *p, size_t n, size_t off, uint32_t *v) {
-    if (off > n || n - off < 4) return 0;
-    memcpy(v, p + off, 4);
-    return 1;
-}
-
-static size_t u24_at(const uint8_t *p, size_t off) {
-    return (size_t)p[off] | (size_t)p[off + 1] << 8 | (size_t)p[off + 2] << 16;
-}
-
-// SARC members are found with camera_speed.c sarc_member (host.h).
-
-// A BYML string is valid only if its index, offset and terminator fit in the table's buffer.
-static const char *table_string(const uint8_t *p, size_t n, uint32_t table, size_t index) {
-    if (table < 16 || table > n - 4 || p[table] != 0xc2) return NULL;
-    size_t count = u24_at(p, table + 1), slots = table + 4;
-    uint32_t offset;
-    if (index >= count || count > (n - slots) / 4 ||
-        !u32_at(p, n, slots + index * 4, &offset) ||
-        offset < 4 + count * 4 || offset >= n - table)
-        return NULL;
-    const char *str = (const char *)p + table + offset;
-    return memchr(str, 0, n - table - offset) ? str : NULL;
-}
-
-// BYML v7 leaf lookup by slash-separated path (e.g. "/DisplayRadius").
-static int byml_leaf(const uint8_t *p, size_t n, const char *path, uint8_t *type, size_t *voff) {
-    uint32_t key_off, off;
-    if (n < 16 || memcmp(p, "YB", 2) || ((unsigned)p[2] | (unsigned)p[3] << 8) != 7) return 0;
-    if (!u32_at(p, n, 4, &key_off) || !u32_at(p, n, 12, &off)) return 0;
-    const char *part = path;
-    for (;;) {
-        while (*part == '/') part++;
-        const char *slash = strchr(part, '/');
-        size_t len = slash ? (size_t)(slash - part) : strlen(part);
-        if (!len || off < 16 || off > n - 4 || (off & 3) || p[off] != 0xc1) return 0;
-        size_t count = u24_at(p, off + 1), entries = off + 4;
-        if (count > (n - entries) / 8) return 0;
-        int hit = 0;
-        uint8_t vt = 0;
-        size_t value_off = 0;
-        uint32_t value = 0;
-        for (size_t i = 0; i < count; i++) {
-            size_t e = entries + i * 8;
-            size_t kidx = u24_at(p, e);
-            const char *key = table_string(p, n, key_off, kidx);
-            if (!key) return 0;
-            if (strlen(key) != len || memcmp(key, part, len)) continue;
-            vt = p[e + 3];
-            if (!u32_at(p, n, e + 4, &value)) return 0;
-            value_off = e + 4;
-            hit = 1;
-            break;
+// 0 when the record is damaged
+static int read_actor(const Byml *b, uint32_t off, Actor *a) {
+    *a = (Actor){0};
+    if (off < 16 || off > b->n - 4 || b->p[off] != BY_DICT) return 0;
+    uint32_t fields = u24le(b->p + off + 1);
+    if (off + 4 + (uint64_t)fields * 8 > b->n) return 0;
+    for (size_t at = off + 4; fields; fields--, at += 8) {
+        const char *key = byml_table(b, b->keys, u24le(b->p + at));
+        uint8_t type = b->p[at + 3];
+        if (!key) return 0;
+        if (type == BY_STR && !strcmp(key, "Category")) {
+            if (!(a->category = byml_table(b, b->strings, u32le(b->p + at + 4)))) return 0;
+        } else if (type == BY_FLOAT) {
+            if (!strcmp(key, "DisplayRadius")) a->shown = at + 4;
+            if (!strcmp(key, "LoadRadius")) a->loaded = at + 4;
         }
-        if (!hit) return 0;
-        if (!slash) {
-            *type = vt;
-            *voff = value_off;
-            return 1;
-        }
-        if (vt != 0xc1) return 0;
-        off = value;
-        part = slash + 1;
     }
-}
-
-static int set_s32(uint8_t *p, size_t n, const char *path, int32_t v) {
-    uint8_t type;
-    size_t off;
-    if (!byml_leaf(p, n, path, &type, &off) || type != 0xd1) return 0;
-    int32_t current;
-    memcpy(&current, p + off, 4);
-    if (current >= v) return 0;
-    memcpy(p + off, &v, 4);
     return 1;
 }
 
-static int category_allowed(const char *cat) {
-    if (!cat) return 0;
-    for (int i = 0; static_categories[i]; i++)
-        if (!strcmp(cat, static_categories[i])) return 1;
-    return 0;
+static float float_at(const uint8_t *p, size_t at) {
+    float v;
+    memcpy(&v, p + at, 4);
+    return v;
 }
 
-// One ActorInfo table with the preset applied; returns the number of fields written, or -1 when it is not a BYML v7
-// table this code can read.
+// Writes v at `at` when that is more than what stands there; 1 when it was
+static int raise(uint8_t *p, size_t at, float v) {
+    if (!(v > float_at(p, at))) return 0;
+    memcpy(p + at, &v, 4);
+    return 1;
+}
+
+// The numbers changed in an ActorInfo table, -1 for a table that is none
 int draw_distance_patch_actor_table(void *data, size_t n, int preset) {
-    uint8_t *p = data;
-    if (preset < 1 || preset >= (int)(sizeof presets / sizeof *presets)) return 0;
-    if (n < 16 || memcmp(p, "YB", 2) || ((unsigned)p[2] | (unsigned)p[3] << 8) != 7) return -1;
-
-    float factor = presets[preset].factor;
+    uint8_t *p = data, type;
+    Byml b;
+    uint32_t record;
     int changed = 0;
-
-    // Root must be an array of actor records (NODE_ARRAY = 0xC0)
-    uint32_t root_off, key_off, str_off;
-    if (!u32_at(p, n, 4, &key_off) || !u32_at(p, n, 8, &str_off) ||
-        !u32_at(p, n, 12, &root_off) || root_off < 16 || root_off > n - 4 ||
-        (root_off & 3) || p[root_off] != 0xc0)
-        return -1;
-    size_t count = u24_at(p, root_off + 1), types = root_off + 4;
-    size_t entries = types + ((count + 3) & ~(size_t)3);
-    if (entries > n || count > (n - entries) / 4) return -1;
-
-    for (size_t i = 0; i < count; i++) {
-        if (p[types + i] != 0xc1) continue;
-        uint32_t entry_off;
-        if (!u32_at(p, n, entries + i * 4, &entry_off) || entry_off < 16 ||
-            entry_off > n - 4 || (entry_off & 3) || p[entry_off] != 0xc1)
-            return -1;
-
-        // This actor record: look for Category, DisplayRadius, LoadRadius
-        size_t rec_count = u24_at(p, entry_off + 1);
-        size_t rec_entries = entry_off + 4;
-        if (rec_count > (n - rec_entries) / 8) return -1;
-
-        const char *category = NULL;
-        float display = 0, load = 0;
-        size_t display_off = 0, load_off = 0;
-        int has_display = 0, has_load = 0;
-
-        for (size_t j = 0; j < rec_count; j++) {
-            size_t e = rec_entries + j * 8;
-            size_t kidx = u24_at(p, e);
-            uint8_t vt = p[e + 3];
-            uint32_t val;
-            if (!u32_at(p, n, e + 4, &val)) continue;
-
-            const char *key = table_string(p, n, key_off, kidx);
-            if (!key) return -1;
-            if (!strcmp(key, "Category") && vt == 0xa0) {
-                category = table_string(p, n, str_off, val);
-                if (!category) return -1;
-            } else if (!strcmp(key, "DisplayRadius") && vt == 0xd2) {
-                memcpy(&display, &val, 4);
-                display_off = e + 4;
-                has_display = 1;
-            } else if (!strcmp(key, "LoadRadius") && vt == 0xd2) {
-                memcpy(&load, &val, 4);
-                load_off = e + 4;
-                has_load = 1;
-            }
-        }
-
-        if (!category_allowed(category)) continue;
-        if (!has_display || !has_load || !isfinite(display) || !isfinite(load) || display <= 0.0f || load <= 0.0f) continue;
-
-        float new_display = display * factor;
-        if (new_display > MAX_DISPLAY_RADIUS) new_display = MAX_DISPLAY_RADIUS;
-        if (new_display <= display) continue; // already at or beyond cap
-
-        memcpy(p + display_off, &new_display, 4);
-        changed++;
-
-        float wanted_load = new_display + LOAD_MARGIN;
-        float new_load = load;
-        if (new_load < wanted_load) new_load = wanted_load;
-        if (new_load > MAX_LOAD_RADIUS) new_load = MAX_LOAD_RADIUS;
-        if (new_load > load) {
-            memcpy(p + load_off, &new_load, 4);
-            changed++;
-        }
+    if (preset < 1 || preset >= PRESETS) return 0;
+    if (!open_table(&b, p, n) || p[b.root] != BY_ARRAY) return -1;
+    uint32_t count = u24le(p + b.root + 1);
+    for (uint32_t i = 0; i < count; i++) {
+        Actor a;
+        if (!byml_at(&b, b.root, i, &type, &record)) return -1;
+        if (type != BY_DICT) continue;
+        if (!read_actor(&b, record, &a)) return -1;
+        if (!a.category || !a.shown || !a.loaded || !is_scenery(a.category)) continue;
+        float shown = float_at(p, a.shown), loaded = float_at(p, a.loaded);
+        if (!isfinite(shown) || !isfinite(loaded) || !(shown > 0) || !(loaded > 0)) continue;
+        shown = fminf(shown * presets[preset].times, 1000);
+        if (!raise(p, a.shown, shown)) continue;
+        changed += 1 + raise(p, a.loaded, fminf(shown + 20, 1050));
     }
     return changed;
 }
 
-// Pack/ResidentCommon.pack.zs: patch AreaMiddle0DistanceScale in each LOD profile table.
+// ---- the levels of detail
+typedef struct { uint8_t *pack; int32_t middle; int changed; } Lod;
+
+static void lod_member(const char *name, const uint8_t *data, size_t size, void *ctx) {
+    static const char folder[] = "Component/LODParam/", ending[] = ".bgyml";
+    Lod *l = ctx;
+    size_t len = strlen(name);
+    Byml b;
+    uint8_t type;
+    int32_t now;
+    if (strncmp(name, folder, sizeof folder - 1) || len < sizeof ending || strcmp(name + len + 1 - sizeof ending, ending) ||
+        !open_table(&b, data, size))
+        return;
+    size_t at = byml_place(&b, b.root, "AreaMiddle0DistanceScale", &type);
+    if (!at || type != BY_INT) return;
+    memcpy(&now, data + at, 4);
+    if (now >= l->middle) return;
+    memcpy(l->pack + (data - l->pack) + at, &l->middle, 4);
+    l->changed++;
+}
+
+// The numbers changed in the pack's LODParam tables, -1 for a pack that is none
 int draw_distance_patch_lod_pack(void *data, size_t n, int preset) {
-    uint8_t *p = data;
-    if (preset < 1 || preset >= (int)(sizeof presets / sizeof *presets)) return 0;
-    if (n < 0x14 || memcmp(p, "SARC", 4)) return -1;
-
-    uint16_t head, bom, count;
-    uint32_t data_off;
-    if (!u16_at(p, n, 4, &head) || !u16_at(p, n, 6, &bom) || bom != 0xfeff || !u32_at(p, n, 12, &data_off) ||
-        data_off > n || head + 12u > n || memcmp(p + head, "SFAT", 4) || !u16_at(p, n, head + 6, &count))
-        return -1;
-    size_t sfnt = head + 12 + (size_t)count * 16;
-    if (sfnt + 8 > data_off || memcmp(p + sfnt, "SFNT", 4)) return -1;
-    size_t strings = sfnt + 8;
-    int changed = 0;
-
-    for (unsigned i = 0; i < count; i++) {
-        size_t e = head + 12 + (size_t)i * 16;
-        uint32_t attr, lo, hi;
-        if (!u32_at(p, n, e + 4, &attr) || !u32_at(p, n, e + 8, &lo) || !u32_at(p, n, e + 12, &hi)) return -1;
-        if (!(attr >> 24)) continue;
-        size_t s = strings + (size_t)(attr & 0xffffff) * 4;
-        if (s >= data_off) return -1;
-        size_t sl = strnlen((const char *)p + s, data_off - s);
-        if (sl == data_off - s) return -1;
-        // Only Component/LODParam/*.bgyml
-        if (sl < 20 || memcmp(p + s, "Component/LODParam/", 19) != 0 ||
-            sl < 6 || memcmp(p + s + sl - 6, ".bgyml", 6) != 0)
-            continue;
-        if (lo > hi || (size_t)hi > n - data_off) return -1;
-
-        uint8_t *member = p + data_off + lo;
-        size_t member_n = (size_t)(hi - lo);
-        if (member_n < 16 || memcmp(member, "YB", 2) || ((unsigned)member[2] | (unsigned)member[3] << 8) != 7)
-            continue;
-
-        int32_t target = presets[preset].lod_scale;
-        if (set_s32(member, member_n, "/AreaMiddle0DistanceScale", target))
-            changed++;
-    }
-    return changed;
+    if (preset < 1 || preset >= PRESETS) return 0;
+    Lod l = {data, presets[preset].middle, 0};
+    return restbl_sarc_each(data, n, lod_member, &l) ? l.changed : -1;
 }
 
-// The decompressed pack with its tables patched and compressed again with the game's dictionary: malloc'd bytes in
-// *out. 0 keeps the game's pack, with the reason in the log.
+// ---- the files
+typedef struct { const char *file; int preset, actors; } Job;
+
+static int change(uint8_t *raw, size_t size, void *ctx) {
+    const Job *j = ctx;
+    int n = (j->actors ? draw_distance_patch_actor_table : draw_distance_patch_lod_pack)(raw, size, j->preset);
+    if (n > 0) rt_log("draw_distance: %s: %d values, preset %s (TOTK_DRAW_DISTANCE)", j->file, n, presets[j->preset].name);
+    else rt_log("draw_distance: %s: no distance or LOD table this build knows; the game's values stay", j->file);
+    return n > 0;
+}
+
 int draw_distance_pack_build(const char *rel, int is_actor, const void *in, size_t n, const void *zsdic, size_t zsdic_n,
                              void **out, size_t *out_n) {
-    int preset = draw_distance_preset();
+    Job j = {rel, draw_distance_preset(), is_actor};
+    char what[160];
     *out = NULL;
-    if (!preset) return 0;
-    int ok = 0;
-    uint8_t *dics = NULL, *raw = NULL;
-    ZSTD_DDict *dd = NULL;
-    ZSTD_CDict *cd = NULL;
-    void *z = NULL;
-
-    // Decompress the zsdic frame to get the dictionary
-    const char *dic_name = is_actor ? "zs.zsdic" : "pack.zsdic";
-    unsigned long long dn = ZSTD_getFrameContentSize(zsdic, zsdic_n);
-    size_t dic_at, dic_n;
-    if (dn == ZSTD_CONTENTSIZE_UNKNOWN || dn == ZSTD_CONTENTSIZE_ERROR || dn > MAX_RAW || !(dics = malloc((size_t)dn)) ||
-        ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn ||
-        !sarc_member(dics, (size_t)dn, dic_name, &dic_at, &dic_n)) {
-        rt_log("draw_distance: no %s in %s; distances stay the game's", dic_name, ZSDIC);
-        goto done;
-    }
-
-    unsigned long long rn = ZSTD_getFrameContentSize(in, n);
-    unsigned id = ZSTD_getDictID_fromFrame(in, n);
-
-    dd = ZSTD_createDDict(dics + dic_at, dic_n);
-    if (!dd || id != ZSTD_getDictID_fromDDict(dd) || rn == ZSTD_CONTENTSIZE_UNKNOWN || rn == ZSTD_CONTENTSIZE_ERROR ||
-        rn > MAX_RAW || !(raw = malloc((size_t)rn))) {
-        rt_log("draw_distance: %s is not a %s frame with a size; distances stay the game's", rel, dic_name);
-        goto done;
-    }
-
-    ZSTD_DCtx *dctx = ZSTD_createDCtx();
-    size_t got = dctx ? ZSTD_decompress_usingDDict(dctx, raw, (size_t)rn, in, n, dd) : 0;
-    ZSTD_freeDCtx(dctx);
-
-    int fields = 0;
-    if (got == rn) {
-        if (is_actor) {
-            fields = draw_distance_patch_actor_table(raw, (size_t)rn, preset);
-        } else {
-            fields = draw_distance_patch_lod_pack(raw, (size_t)rn, preset);
-        }
-    }
-
-    if (fields <= 0) {
-        rt_log("draw_distance: %s: no distance or LOD table this build knows; the game's values stay", rel);
-        goto done;
-    }
-
-    // Level 1: this is a local overlay written to profile/ at every start and decompressed seconds later.
-    cd = ZSTD_createCDict(dics + dic_at, dic_n, 1);
-    size_t cap = ZSTD_compressBound((size_t)rn), zn = 0;
-    ZSTD_CCtx *cctx = cd ? ZSTD_createCCtx() : NULL;
-    if (cctx && (z = malloc(cap))) zn = ZSTD_compress_usingCDict(cctx, z, cap, raw, (size_t)rn, cd);
-    ZSTD_freeCCtx(cctx);
-    if (!z || !zn || ZSTD_isError(zn)) {
-        rt_log("draw_distance: %s cannot be compressed again; distances stay the game's", rel);
-        goto done;
-    }
-
-    *out = z;
-    *out_n = zn;
-    z = NULL;
-    ok = 1;
-    rt_log("draw_distance: %s: %d values, preset %s (TOTK_DRAW_DISTANCE)", rel, fields, preset_names[preset]);
-
-done:
-    free(z);
-    free(raw);
-    free(dics);
-    ZSTD_freeDDict(dd);
-    ZSTD_freeCDict(cd);
-    return ok;
+    snprintf(what, sizeof what, "draw_distance: %s", rel);
+    return j.preset && pack_zs_rewrite(what, in, n, zsdic, zsdic_n, out, out_n, change, &j);
 }

@@ -898,7 +898,7 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--shot")) {
             if (++i == argc) return usage(argv[0]);
             cfg.shot = argv[i];
-        } else if (!mode && !strcmp(argv[i], "--plugin-init")) {   // the plugin service run (plugin_init.c)
+        } else if (!mode && !strcmp(argv[i], "--plugin-init")) {   // the plugin service run (plugin_record.c)
             if (++i == argc) return usage(argv[0]);
             mode = argv[i - 1];
             cfg.plugin_init = argv[i];

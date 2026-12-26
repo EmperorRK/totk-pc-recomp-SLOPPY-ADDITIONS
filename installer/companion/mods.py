@@ -99,7 +99,7 @@ def order_and_disabled(install):
 
 
 def _entries(folder):
-    """Mod names in the folder, as runtime/mods.c scan_cb takes them: folders and .tkcl files."""
+    """Mod names in the folder, as runtime/mods.c read_entry takes them: folders and .tkcl files."""
     out = []
     try:
         it = list(os.scandir(folder))
@@ -195,7 +195,7 @@ def _patch_build(p):
 
 
 def same_build(hexid, bid):
-    """As runtime/mods.c same_build: hex names bid, trailing zeros left out or not."""
+    """As runtime/mods_exefs.c names_this_build: hex names bid, trailing zeros left out or not."""
     if not bid:
         return True
     if not hexid or len(hexid) > 64 or any(c not in '0123456789abcdef' for c in hexid):
@@ -709,8 +709,8 @@ def set_options(install, name, chosen):
     have = set(_entries(mods_dir(install)))
     value = join_options({n: ids for n, ids in stored.items() if n in have})
     _store_shared(install, 'mods_options', value)
-    # The game does not start the same rebuild twice after a failed or cancelled one (runtime/cheats.c
-    # rebuild_if_needed). Saving options asks for the merge, so let the next start try it.
+    # The game does not start the same rebuild twice after a failed or cancelled one (runtime/mods_rebuild.c
+    # mods_rebuild_start). Saving options asks for the merge, so let the next start try it.
     (Path(install) / 'build-cache' / 'rebuild.skip').unlink(missing_ok=True)
     return options(install, name)
 

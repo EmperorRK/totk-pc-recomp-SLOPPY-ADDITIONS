@@ -1,91 +1,106 @@
-// RenderDoc in-app capture (debug tool). TOTK_RDOC=<frame>[,<frame>...] captures those presented frames; TOTK_RDOC_DIR is the
-// output directory (default build/captures); TOTK_RDOC_DLL overrides the library's path (renderdoc.dll, librenderdoc.so).
-// Only the API fields used are declared here (layout of RENDERDOC_API_1_4_1, renderdoc_app.h, MIT), so no RenderDoc header
-// is vendored.
+// RenderDoc captures of chosen frames, for debugging the renderer: TOTK_RDOC=<frame>[,<frame>...] captures them into
+// TOTK_RDOC_DIR (build/captures). RenderDoc must be loaded before Vulkan starts; TOTK_RDOC_DLL says where it is when it
+// is not found by itself.
+//
+// Its interface is a table of functions, stable by their place in it. Only the places used here are given a type, as
+// RenderDoc's documentation of version 1.4.1 describes them, so its header is not needed.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "cfg.h"
 #include "host.h"
-#include "vk.h"
 #include "platform/platform.h"
+#include "vk.h"
 
-#define RDOC_API_1_4_1 10401
-#define RDOC_MAX_FRAMES 64
+enum { API_VERSION = 10401, FRAMES_MAX = 64 };
 
-typedef struct {
-    void *GetAPIVersion;
-    uint32_t (*SetCaptureOptionU32)(int opt, uint32_t val);
-    void *fn2_10[9];    // SetCaptureOptionF32 .. UnloadCrashHandler
-    void (*SetCaptureFilePathTemplate)(const char *);
-    void *GetCaptureFilePathTemplate;
-    uint32_t (*GetNumCaptures)(void);
-    uint32_t (*GetCapture)(uint32_t idx, char *filename, uint32_t *pathlength, uint64_t *timestamp);
-    void *TriggerCapture, *IsTargetControlConnected, *LaunchReplayUI, *SetActiveWindow;
-    void (*StartFrameCapture)(void *device, void *window);
-    uint32_t (*IsFrameCapturing)(void);
-    uint32_t (*EndFrameCapture)(void *device, void *window);
-} RdocApi;
+enum {   // places in the table
+    SET_OPTION = 1, SET_PATH = 11, CAPTURE_COUNT = 13, CAPTURE_PATH = 14, BEGIN = 19, END = 21,
+};
+typedef uint32_t SetOption(int option, uint32_t value);
+typedef void SetPath(const char *path_and_prefix);
+typedef uint32_t CaptureCount(void);
+typedef uint32_t CapturePath(uint32_t index, char *path, uint32_t *size, uint64_t *when);
+typedef void Begin(void *device, void *window);
+typedef uint32_t End(void *device, void *window);
+#define CALL(type, place) ((type *)table[place])
 
-static RdocApi *api;
-static uint64_t targets[RDOC_MAX_FRAMES];
-static int n_targets;
-static int capturing;
+static void **table;   // NULL: no captures this run
+static uint64_t wanted[FRAMES_MAX];
+static int wanted_n, capturing;
 
-int rdoc_active(void) { return api != NULL; }
+int rdoc_active(void) { return table != NULL; }
 
-void rdoc_init(void) {
-    const char *e = cfg_get("TOTK_RDOC");
-    if (!e || !*e) return;
-    for (const char *p = e; *p && n_targets < RDOC_MAX_FRAMES;) {
-        char *end;
-        unsigned long long v = strtoull(p, &end, 10);
-        if (end == p) break;
-        targets[n_targets++] = v;
-        p = *end == ',' ? end + 1 : end;
-        if (*end != ',') break;
-    }
-    if (!n_targets) { rt_log("rdoc: TOTK_RDOC=%s has no frame numbers", e); return; }
-    const char *dll = cfg_get("TOTK_RDOC_DLL");
-#ifdef _WIN32
-    const char *def = "C:/Program Files/RenderDoc/renderdoc.dll";
-#else
-    const char *def = "librenderdoc.so";
-#endif
-    void *m = plat_lib_open(dll && *dll ? dll : def);
-    if (!m) { rt_log("rdoc: cannot load %s; set TOTK_RDOC_DLL", dll && *dll ? dll : def); return; }
-    int (*get_api)(int, void **) = (int (*)(int, void **))plat_lib_sym(m, "RENDERDOC_GetAPI");
-    void *a = NULL;
-    if (!get_api || get_api(RDOC_API_1_4_1, &a) != 1 || !a) { rt_log("rdoc: RENDERDOC_GetAPI(1.4.1) failed"); return; }
-    api = a;
-    // Option ids of eRENDERDOC_CaptureOption: 8 RefAllResources, 9 SaveAllInitials, 12 AllowUnsupportedVendorExtensions.
-    // The back end imports guest pages with VK_EXT_external_memory_host, which RenderDoc hides unless 12 is set.
-    rt_log("rdoc: AllowUnsupportedVendorExtensions -> %u", api->SetCaptureOptionU32(12, 1));
-    api->SetCaptureOptionU32(8, 1);
-    api->SetCaptureOptionU32(9, 1);
-    const char *dir = cfg_get("TOTK_RDOC_DIR");
-    char full[PLAT_PATH_MAX], tmpl[PLAT_PATH_MAX + 16];
-    if (!plat_full_path(dir && *dir ? dir : "build/captures", full, sizeof full)) return;
-    plat_file_mkdir_p(full);
-    snprintf(tmpl, sizeof tmpl, "%s/totk", full);
-    api->SetCaptureFilePathTemplate(tmpl);
-    rt_log("rdoc: ready, %d frame(s), captures %s", n_targets, full);
+static void options(void) {
+    static const struct { int id; const char *name; } on[] = {
+        {12, "AllowUnsupportedVendorExtensions"},   // or it hides VK_EXT_external_memory_host, which the renderer needs
+        {8, "RefAllResources"},
+        {9, "SaveAllInitials"},
+    };
+    for (size_t i = 0; i < sizeof on / sizeof *on; i++)
+        if (!CALL(SetOption, SET_OPTION)(on[i].id, 1)) rt_log("rdoc: it refused the option %s", on[i].name);
 }
 
-// Called by vk_be_present after frame `frame` was queued and the present drained. A capture of frame N starts after frame N-1's
-// present finished and ends after frame N's present, so it holds frame N's submits and its blit/present.
-void rdoc_after_present(uint64_t frame) {
-    if (!api) return;
-    if (capturing) {
-        api->EndFrameCapture(NULL, NULL);
-        capturing = 0;
-        char path[PLAT_PATH_MAX];
-        uint32_t len = sizeof path, n = api->GetNumCaptures();
-        if (n && api->GetCapture(n - 1, path, &len, NULL)) rt_log("rdoc: frame %llu captured: %s", (unsigned long long)frame, path);
-        else rt_log("rdoc: frame %llu capture failed", (unsigned long long)frame);
+void rdoc_init(void) {
+    const char *frames = cfg_get("TOTK_RDOC"), *lib = cfg_get("TOTK_RDOC_DLL"), *dir = cfg_get("TOTK_RDOC_DIR");
+    if (!frames || !*frames) return;
+    for (const char *at = frames; wanted_n < FRAMES_MAX; at++) {
+        char *end;
+        uint64_t frame = strtoull(at, &end, 10);
+        if (end == at) break;
+        wanted[wanted_n++] = frame;
+        if (*(at = end) != ',') break;
     }
-    for (int i = 0; i < n_targets; i++)
-        if (targets[i] == frame + 1) { api->StartFrameCapture(NULL, NULL); capturing = 1; rt_log("rdoc: capture of frame %llu started", (unsigned long long)(frame + 1)); }
+    if (!wanted_n) {
+        rt_log("rdoc: TOTK_RDOC=%s has no frame numbers", frames);
+        return;
+    }
+#ifdef _WIN32
+    if (!lib || !*lib) lib = "C:/Program Files/RenderDoc/renderdoc.dll";
+#else
+    if (!lib || !*lib) lib = "librenderdoc.so";
+#endif
+    void *module = plat_lib_open(lib), *found = NULL;
+    if (!module) {
+        rt_log("rdoc: cannot load %s; set TOTK_RDOC_DLL", lib);
+        return;
+    }
+    int (*get)(int version, void **out) = (int (*)(int, void **))plat_lib_sym(module, "RENDERDOC_GetAPI");
+    if (!get || get(API_VERSION, &found) != 1 || !found) {
+        rt_log("rdoc: RENDERDOC_GetAPI(1.4.1) failed");
+        return;
+    }
+    char folder[PLAT_PATH_MAX], prefix[PLAT_PATH_MAX + 8];
+    if (!plat_full_path(dir && *dir ? dir : "build/captures", folder, sizeof folder)) {
+        rt_log("rdoc: TOTK_RDOC_DIR is no usable path; no captures");
+        return;
+    }
+    table = found;
+    options();
+    plat_file_mkdir_p(folder);
+    snprintf(prefix, sizeof prefix, "%s/totk", folder);
+    CALL(SetPath, SET_PATH)(prefix);
+    rt_log("rdoc: ready, %d frame(s), captures %s", wanted_n, folder);
+}
+
+// The renderer calls this once frame `frame` is shown and its queue is empty (vk_backend.c). A capture runs from here to
+// the next call, so it holds one frame whole, its present too.
+void rdoc_after_present(uint64_t frame) {
+    if (!table) return;
+    if (capturing) {
+        char path[PLAT_PATH_MAX];
+        uint32_t size = sizeof path;
+        capturing = 0;
+        int ok = CALL(End, END)(NULL, NULL) == 1;
+        uint32_t n = CALL(CaptureCount, CAPTURE_COUNT)();
+        if (ok && n && CALL(CapturePath, CAPTURE_PATH)(n - 1, path, &size, NULL))
+            rt_log("rdoc: frame %llu captured: %s", (unsigned long long)frame, path);
+        else
+            rt_log("rdoc: frame %llu capture failed", (unsigned long long)frame);
+    }
+    for (int i = 0; i < wanted_n && !capturing; i++) capturing = wanted[i] == frame + 1;
+    if (!capturing) return;
+    CALL(Begin, BEGIN)(NULL, NULL);
+    rt_log("rdoc: capture of frame %llu started", (unsigned long long)frame + 1);
 }

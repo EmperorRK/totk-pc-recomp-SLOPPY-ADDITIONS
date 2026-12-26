@@ -16,6 +16,7 @@
 // The save counts rooms without the gap, 0 to 127 (slot_of and saved_of): load and save turn the indices over where a
 // connection names its rooms. The room table in the save is made longer by runtime/house_schema.c, and both parts are
 // on together or not at all (dream_home_schema_served): the game does not save a house whose table has another length.
+// The shop has a 15 of its own in its event flow, raised by runtime/house_flow.c.
 #include "dream_home.h"
 
 #include <stdint.h>
@@ -24,6 +25,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "house_flow.h"
 #include "house_schema.h"
 #include "layout.h"
 
@@ -316,6 +318,8 @@ static void loop_offset(uint64_t *offset, uint64_t *index) {
     } else if (*offset == SLOT_END * STRIDE) *offset = HOUSE_BASE * STRIDE;
 }
 static void host_off22(Cpu *c) { loop_offset(&c->x[22], 0); }
+static void host_off26(Cpu *c) { loop_offset(&c->x[26], 0); }
+static void host_off28(Cpu *c) { loop_offset(&c->x[28], 0); }
 static void host_off23_21(Cpu *c) { loop_offset(&c->x[23], &c->x[21]); }
 static void host_off25_20(Cpu *c) { loop_offset(&c->x[25], &c->x[20]); }
 static void host_off26_20(Cpu *c) { loop_offset(&c->x[26], &c->x[20]); }
@@ -337,7 +341,7 @@ STEP(23) STEP(24) STEP(25)
     X(4f0, find19) X(500, count_inline) X(510, link8) X(520, link9) X(530, link1) X(540, next20) X(550, next21)        \
     X(560, next22) X(570, next23) X(580, next24) X(590, next8_20) X(5a0, next8_21) X(5b0, next8_22) X(5c0, next8_24)   \
     X(5d0, off22) X(5e0, off23_21) X(5f0, off25_20) X(600, off26_20) X(610, pointer22) X(620, step23) X(630, step24)   \
-    X(640, step25)
+    X(640, step25) X(650, off26) X(660, off28)
 #define X(at, fn) void f_700472b##at(Cpu *c) { host_##fn(c); } void f_7003adf##at(Cpu *c) { host_##fn(c); }
 HOSTS(X)
 #undef X
@@ -379,16 +383,37 @@ int dream_home_schema_build(const void *in, size_t n, const void *zsdic, size_t 
 void dream_home_schema_served(int served) {
     int set = rt_patch_set("dream_home");
     if (set < 0 || !cfg_bool("TOTK_DREAM_HOME") || (served && rt_patch_enabled(set))) return;
-    rt_patch_switch(set, 0);   // off already when a mod patches its sites (mods.c mods_exefs_apply)
+    rt_patch_switch(set, 0);   // off already when a mod patches its sites (mods_exefs.c mods_exefs_apply)
     refused = 1;
     rt_log("dream home: off for this start, the house keeps the game's %d rooms", HOUSE_BASE);
 }
 
 int dream_home_refused(void) { return refused; }
 
+static int flow_patch(uint8_t *raw, size_t size, void *ctx) {
+    (void)ctx;
+    int changed = house_flow_patch(raw, size);
+    if (changed > 0) rt_log("dream home: the shop gives out up to %d rooms (%d checks)", HOUSE_ROOMS, changed);
+    else rt_log("dream home: %s; the shop keeps the limit it has", changed ? "the shop's event cannot be read"
+                                                                          : "no check for 15 rooms in the shop's event");
+    return changed > 0;
+}
+
+int dream_home_flow_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
+    *out = NULL;
+    if (!rt_patch_enabled(rt_patch_set("dream_home"))) return 0;
+    if (!in) return 1;
+    return pack_zs_rewrite("dream home: the shop's event", in, n, zsdic, zsdic_n, out, out_n, flow_patch, NULL);
+}
+
 #else
 
 int dream_home_schema_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
+    (void)in, (void)n, (void)zsdic, (void)zsdic_n, (void)out_n;
+    *out = NULL;
+    return 0;
+}
+int dream_home_flow_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
     (void)in, (void)n, (void)zsdic, (void)zsdic_n, (void)out_n;
     *out = NULL;
     return 0;

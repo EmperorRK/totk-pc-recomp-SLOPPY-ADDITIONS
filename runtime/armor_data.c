@@ -26,7 +26,7 @@
 #include "platform/platform.h"
 #include "ui_text.h"
 
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // camera_speed.c
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // restbl.c
 
 // One 256-square pouch icon. Follow the first BRTI and mip pointers in the
 // served BNTX, then reduce each 4x4 block to four alpha-weighted atlas pixels.

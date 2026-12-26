@@ -22,7 +22,7 @@ from pathlib import Path
 
 # Function -> the check that keeps older processors out of it.
 GUARDED = {
-    'blocks_ni': 'runtime/sha256.c sha256_blocks: __builtin_cpu_supports("sha") && __builtin_cpu_supports("sse4.1")',
+    'take_sha': 'runtime/sha256.c take: __builtin_cpu_supports("sha") && __builtin_cpu_supports("sse4.1")',
 }
 
 # Newer than v2 without looking like it. Everything else newer starts with v (AVX and up) or names a wide register.

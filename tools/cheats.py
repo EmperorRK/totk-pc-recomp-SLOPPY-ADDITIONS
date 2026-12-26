@@ -4,7 +4,7 @@ game.
 Lifted code cannot be written to while the game runs, so a cheat that writes instructions into main's .text is turned
 into `site` lines (recomp/patches.py) when the game is lifted; the runtime (runtime/cheats.c) switches each cheat's set
 from the in-game menu. A cheat that only writes data (heap, main's data, pointer chains, button conditions) needs no
-patch: runtime/cheats.c runs it in its cheat VM.
+patch: runtime/cheat_vm.c runs it.
 
   python tools/cheats.py --exefs <dir> --mods <mods folder> --patches <patch file> --out <patch file> --status <file>
 
@@ -106,7 +106,7 @@ def _mod_dirs(mods):
 
 def cheat_files(mods, bid):
     """[(mod folder name, cheat file)] of the folders of mods, by name: <mod>/cheats/<bid>.txt or its Atmosphere places
-    (runtime/mods.c find_root), the file name in any case."""
+    (runtime/mods.c mods_find_part), the file name in any case."""
     out = []
     for mod in _mod_dirs(mods):
         for where in ('cheats', f'atmosphere/contents/{TITLE}/cheats', f'contents/{TITLE}/cheats', f'{TITLE}/cheats'):
@@ -159,7 +159,7 @@ VM_TYPES = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xA, 0xC0, 0xC1, 0xC2, 0xC3}
 
 
 def vm_ok(o):
-    """None when runtime/cheats.c runs the opcode, else why not."""
+    """None when runtime/cheat_vm.c runs the opcode, else why not."""
     t, w = o
     if t not in VM_TYPES:
         return f'opcode {w[0]:08X} is not supported'

@@ -1,7 +1,7 @@
 // In-game updates: the General tab's Updates rows (ui/menu.cpp rows_updates) and the automatic update at start.
 //
 // The work is installer/selfupdate.py's, run with the setup's Python that build-cache/rebuild.txt names, as the
-// rebuild for mods (cheats.c rebuild_if_needed) and the layout generator (romfs.c prepare_tools) run it: line 1 the
+// rebuild for mods (mods_rebuild.c mods_rebuild_start) and the layout generator (romfs.c prepare_tools) run it: line 1 the
 // Python (pythonw on Windows, so no console opens), line 4 the setup's folder, both relative to the install folder for
 // the build kit (installer/layout.py). "check" asks GitHub for the latest release; "prepare" also downloads its small
 // update zip and stages it in build-cache/update/setup, a copy of the build kit with the zip unpacked over it; "apply"

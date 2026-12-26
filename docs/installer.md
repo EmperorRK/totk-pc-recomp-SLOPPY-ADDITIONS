@@ -114,7 +114,7 @@ the game cannot be translated or compiled with them, Setup builds it without, wa
 `build-cache/rebuild.txt` holds the command that opens the window in its rebuild mode, `installer.core.window --rebuild
 <game folder>`, one argument a line. On Windows its paths are relative to the game folder, so the folder can move; on
 Linux it starts the AppImage file, and a moved or deleted AppImage means running Setup once more. When an enabled mod has
-code or files that the build lacks, `totk.exe` starts it and ends (`runtime/cheats.c`, `rebuild_if_needed`). The window
+code or files that the build lacks, `totk.exe` starts it and ends (`runtime/mods_rebuild.c`, `mods_rebuild_start`). The window
 waits for the game to end, builds, starts the game and closes itself. After a failure it offers to play as it was;
 `build-cache/rebuild.skip` then keeps the same files from starting it again until **Rebuild the game now** on the Cheats
 page or the Mods tab. `[mods] mods_rebuild = off` turns it off.

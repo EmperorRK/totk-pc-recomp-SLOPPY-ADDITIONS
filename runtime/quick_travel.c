@@ -18,6 +18,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "event_flow.h"
 #include "quick_travel.h"
 
 #ifndef QUICK_TRAVEL_NO_RUNTIME
@@ -31,8 +32,7 @@
 #define MAX_SLOTS 512   // values to change in one file; the game's files have 48 at most
 
 typedef struct {
-    uint8_t *p;
-    size_t n;
+    EventFlow file;
     size_t slot[MAX_SLOTS];   // the values found, each once: two events may share a parameter set
     uint8_t is_float[MAX_SLOTS], is_wait[MAX_SLOTS];
     int count;
@@ -40,47 +40,10 @@ typedef struct {
     uint64_t no_effect;  // what it gets: the pointer of the same step's empty sound name
 } Flow;
 
-static int rd(const Flow *f, uint64_t off, void *out, size_t size) {
-    if (off > f->n || f->n - off < size) return 0;
-    memcpy(out, f->p + off, size);
-    return 1;
-}
-
-static int rd16(const Flow *f, uint64_t off, uint16_t *v) { return rd(f, off, v, 2); }
-static int rd64(const Flow *f, uint64_t off, uint64_t *v) { return rd(f, off, v, 8); }
-
-// The length-prefixed string at off equals want.
-static int is_name(const Flow *f, uint64_t off, const char *want) {
-    uint16_t len;
-    size_t w = strlen(want);
-    return rd16(f, off, &len) && len == w && off + 2 <= f->n && f->n - (off + 2) >= w && !memcmp(f->p + off + 2, want, w);
-}
-
-// The value of the parameter key in the container at params: its offset, 0 when the container lacks it, and its type.
-static int find_param(const Flow *f, uint64_t params, const char *key, uint64_t *value, uint8_t *type) {
-    uint8_t kind;
-    uint16_t items;
-    uint64_t dic;
-    *value = 0;
-    if (!params) return 1;
-    if (!rd(f, params, &kind, 1) || !rd16(f, params + 2, &items) || !rd64(f, params + 8, &dic)) return 0;
-    if (kind != 1) return 1;   // not a container of named values
-    for (uint32_t i = 0; i < items; i++) {
-        uint64_t name, item;   // the dictionary's entry 0 is its root
-        if (!rd64(f, dic + 8 + 16 * ((uint64_t)i + 1) + 8, &name) || !rd64(f, params + 16 + 8 * (uint64_t)i, &item))
-            return 0;
-        if (!is_name(f, name, key)) continue;
-        if (!rd(f, item, type, 1) || item > f->n || f->n - item < 20) return 0;
-        *value = item + 16;
-        return 1;
-    }
-    return 1;
-}
-
 static int add_slot(Flow *f, uint64_t params, const char *key, int is_wait) {
     uint64_t at;
     uint8_t type = 0;
-    if (!find_param(f, params, key, &at, &type)) return 0;
+    if (!flow_param(&f->file, params, key, &at, &type)) return 0;
     if (!at || (type != 2 && type != 4)) return 1;   // absent, or handed in by the caller of the event: no number here
     for (int i = 0; i < f->count; i++)
         if (f->slot[i] == at) return 1;
@@ -95,10 +58,10 @@ static int add_slot(Flow *f, uint64_t params, const char *key, int is_wait) {
 static int add_effect(Flow *f, uint64_t params) {
     uint64_t effect, sound, name, none;
     uint8_t te = 0, ts = 0;
-    if (!find_param(f, params, "ELinkKey", &effect, &te) || !find_param(f, params, "SLinkKey", &sound, &ts)) return 0;
+    if (!flow_param(&f->file, params, "ELinkKey", &effect, &te) || !flow_param(&f->file, params, "SLinkKey", &sound, &ts)) return 0;
     if (!effect || !sound || te != 5 || ts != 5) return 1;
-    if (!rd64(f, effect, &name) || !rd64(f, sound, &none)) return 0;
-    if (is_name(f, name, STRANDS) && is_name(f, none, "")) f->effect = (size_t)effect, f->no_effect = none;
+    if (!flow_rd64(&f->file, effect, &name) || !flow_rd64(&f->file, sound, &none)) return 0;
+    if (flow_is_name(&f->file, name, STRANDS) && flow_is_name(&f->file, none, "")) f->effect = (size_t)effect, f->no_effect = none;
     return 1;
 }
 
@@ -112,36 +75,36 @@ static int collect(Flow *f, uint64_t fc) {
     uint8_t magic[4];
     uint16_t nactors, nevents;
     uint64_t actors, events;
-    if (!rd(f, fc, magic, 4) || memcmp(magic, "EVFL", 4) || !rd16(f, fc + 0x10, &nactors) ||
-        !rd16(f, fc + 0x16, &nevents) || !rd64(f, fc + 0x28, &actors) || !rd64(f, fc + 0x30, &events))
+    if (!flow_rd(&f->file, fc, magic, 4) || memcmp(magic, "EVFL", 4) || !flow_rd16(&f->file, fc + 0x10, &nactors) ||
+        !flow_rd16(&f->file, fc + 0x16, &nevents) || !flow_rd64(&f->file, fc + 0x28, &actors) || !flow_rd64(&f->file, fc + 0x30, &events))
         return 0;
     for (uint32_t i = 0; i < nevents; i++) {
         uint64_t e = events + 0x28 * (uint64_t)i, a, names, name, params;
         uint8_t type;
         uint16_t actor, action, nactions;
-        if (!rd(f, e + 8, &type, 1)) return 0;
+        if (!flow_rd(&f->file, e + 8, &type, 1)) return 0;
         if (type != 0) continue;   // a switch, fork, join or sub flow
-        if (!rd16(f, e + 0xc, &actor) || !rd16(f, e + 0xe, &action) || !rd64(f, e + 0x10, &params) || actor >= nactors)
+        if (!flow_rd16(&f->file, e + 0xc, &actor) || !flow_rd16(&f->file, e + 0xe, &action) || !flow_rd64(&f->file, e + 0x10, &params) || actor >= nactors)
             return 0;
         a = actors + 0x38 * (uint64_t)actor;
-        if (!rd64(f, a + 0x18, &names) || !rd16(f, a + 0x30, &nactions) || action >= nactions ||
-            !rd64(f, names + 8 * (uint64_t)action, &name))
+        if (!flow_rd64(&f->file, a + 0x18, &names) || !flow_rd16(&f->file, a + 0x30, &nactions) || action >= nactions ||
+            !flow_rd64(&f->file, names + 8 * (uint64_t)action, &name))
             return 0;
         for (size_t k = 0; k < sizeof wanted / sizeof *wanted; k++)
-            if (is_name(f, name, wanted[k].action) && !add_slot(f, params, wanted[k].key, wanted[k].wait)) return 0;
-        if (is_name(f, name, "EventTriggerEmitXLink") && !add_effect(f, params)) return 0;
+            if (flow_is_name(&f->file, name, wanted[k].action) && !add_slot(f, params, wanted[k].key, wanted[k].wait)) return 0;
+        if (flow_is_name(&f->file, name, "EventTriggerEmitXLink") && !add_effect(f, params)) return 0;
     }
     return 1;
 }
 
 int quick_travel_patch(uint8_t *p, size_t n, unsigned *was, unsigned *now) {
-    Flow f = {.p = p, .n = n};
+    Flow f = {.file = {p, n}};
     uint16_t flows;
     uint64_t table, fc;
     *was = *now = 0;
-    if (n < 0x48 || memcmp(p, "BFEVFL\0\0", 8) || !rd16(&f, 0x20, &flows) || !rd64(&f, 0x28, &table)) return -1;
+    if (n < 0x48 || memcmp(p, "BFEVFL\0\0", 8) || !flow_rd16(&f.file, 0x20, &flows) || !flow_rd64(&f.file, 0x28, &table)) return -1;
     for (uint32_t i = 0; i < flows; i++)
-        if (!rd64(&f, table + 8 * (uint64_t)i, &fc) || !collect(&f, fc)) return -1;
+        if (!flow_rd64(&f.file, table + 8 * (uint64_t)i, &fc) || !collect(&f, fc)) return -1;
     int changed = 0;
     for (int i = 0; i < f.count; i++) {
         int32_t whole = 0;

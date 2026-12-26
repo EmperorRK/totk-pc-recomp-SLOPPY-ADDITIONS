@@ -431,8 +431,8 @@ uint64_t res_heap_extra_bytes(void) { return ((res_heap_extra_kib() << 10) + 0x1
 // into 256x256 and 128x128 textures; other values scale the extent, its step and both textures together, so the grass
 // keeps its detail per metre. The larger textures come from the grass heap "草" of the HeapDef, which has no room for
 // them (at 200 % without growth the game stops at start on a failed allocation), so it grows by 9318 KiB, its size in
-// 1.4.3, times the textures' growth in area (k^2 - 1). On 1.4.3 the map already covers more than the blades reach, so
-// the set also moves the blade patches and the far grass fade rings out by sqrt(pct / 100) (res_grass_range).
+// 1.4.3, times the textures' growth in area (k^2 - 1). The map already covers more than the blades reach, so on 1.2.1
+// and 1.4.3 the set also moves the blade patches and the far grass fade rings out by sqrt(pct / 100) (res_grass_range).
 static int grass_pct(void) {
     int pct = cfg_int("TOTK_GRASS_RANGE");
     if (pct < 50) pct = 50;
@@ -485,7 +485,7 @@ static struct { uint64_t asked, given; int why, low; } TS;
 static unsigned zgw_heap_share(void);
 
 // The larger of TOTK_TEX_HEAP_EXTRA_MB and what an enabled mod's own HeapDef adds to the texture heap (mod_tex_heap_kib),
-// plus the room the mod patches' larger textures take (mods.c mods_patch_tex_kib: ZGW's Zelda with cel shading off,
+// plus the room the mod patches' larger textures take (mods_patches.c mods_patch_tex_kib: ZGW's Zelda with cel shading off,
 // issue #318). That room comes on top: a texture pack's heap is sized for the pack, the setting for what the player
 // adds, and neither knows the patch.
 static uint64_t tex_heap_extra_kib(void) {
@@ -925,17 +925,22 @@ static void res_grass_range(void) {
         float inverse = 100.0f / (float)pct;
         memcpy(page + 148, &inverse, sizeof inverse);
     }
-    // 1.4.3: blade patch selection and the far grass fade rings divide their distances by the view's LOD factor; the
-    // set multiplies that factor by page +168, so the blades reach sqrt(pct / 100) times as far (2x at 400 %). The
-    // first far ring's fade-out distances are multiplied by page +172 (page +176.. for the other rings, left at 1), so
-    // that ring moves out pct / 100 times (4x at 400 %), as far as the far grass map reaches.
-    float lod = sqrtf(100.0f / (float)pct), lodv[5] = {lod, lod, 1.0f, 1.0f, 1.0f};
-    if (RT_V143) memcpy(page + 168, lodv, sizeof lodv);
+    // Not on 1.1.0: blade patch selection and the far grass fade rings divide their distances by the view's LOD
+    // factor; the set multiplies that factor by page +168, so the blades reach sqrt(pct / 100) times as far (2x at
+    // 400 %). The first far ring's fade-out distances are multiplied by page +172 (page +176.. for the other rings,
+    // left at 1), so that ring moves out pct / 100 times (4x at 400 %), as far as the far grass map reaches.
+    // On 1.2.1 the blades stop at 1.35x: the game places none further out than about 1.4x whatever the factor and the
+    // map size (measured at 200 and 400 %), and a larger factor ends them there in a hard stepped edge, before they
+    // have faded. The ring keeps its pct / 100.
+    float lod = sqrtf(100.0f / (float)pct);
+    if (!RT_V110 && !RT_V143 && lod < 0.74f) lod = 0.74f;
+    float ring = 100.0f / (float)pct / lod, lodv[5] = {lod, ring, 1.0f, 1.0f, 1.0f};
+    if (!RT_V110) memcpy(page + 168, lodv, sizeof lodv);
     rt_patch_switch(set, 1);
     grass_cut_px = t[1];
     rt_log("resolution: grass map %g m, textures %ux%u and %ux%u, blade distance x%.2f, first far ring x%.2f "
            "(TOTK_GRASS_RANGE=%d)",
-           f[0], t[0], t[0], t[1], t[1], RT_V143 ? 1.0f / lod : 1.0f, RT_V143 ? 1.0f / (lod * lod) : 1.0f, pct);
+           f[0], t[0], t[0], t[1], t[1], RT_V110 ? k : 1.0f / lod, RT_V110 ? 1.0f : 1.0f / (lod * ring), pct);
 }
 
 void res_init(void) {

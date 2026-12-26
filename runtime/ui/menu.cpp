@@ -1978,7 +1978,7 @@ static void tab_lighting(float scale) {
     opt_group(UI_MENU_GRP_STYLE);
     opt_toggle("TOTK_CEL_SHADING", UI_MENU_CEL_SHADING, UI_MENU_CEL_SHADING_DESC);
     // Cel shading itself changes at once, but a mod patch made for cel shading off (ZGW's Zelda) is taken in or out
-    // only at start (mods.c, mod patches): say so under the row, or the player sees the old skin and thinks it missing.
+    // only at start (mods_patches.c): say so under the row, or the player sees the old skin and thinks it missing.
     if (mods_cel_patch_waiting()) opt_text(UI_MENU_CEL_SHADING_PATCH_RESTART, true);
     opt_slider("TOTK_EYE_LIGHT", UI_MENU_EYE_LIGHT, 0, 200, UI_MENU_EYE_LIGHT_DESC, 10, "%.0f %%");
 
@@ -4518,7 +4518,7 @@ static void qol_apply(void) {
     static int applied[sizeof owned / sizeof *owned] = {-1, -1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof owned / sizeof *owned; i++) {
         // the built-in Descend runs only where mods.c could store its data and no enabled mod replaces it
-        // (mods.c descend_apply) and the port's own Descend is off (descend.c descend_init, DESCEND_OWN); otherwise its
+        // (mods_exefs.c descend_apply) and the port's own Descend is off (descend.c descend_init, DESCEND_OWN); otherwise its
         // set stays off whatever the row says
         const bool usable = strcmp(owned[i].set, "descend") || (mods_descend_usable() && !descend_own_on());
         // the durability slider's 1 (and an older 0) is the game's wear: its set is off below 1x and at it
@@ -5375,7 +5375,7 @@ static void tab_mods(float scale) {
                 opt_save_soon();
             }
         }
-        // under a mod the setup made patches for (mods.c, mod patches): each patch's switch, the winning one first
+        // under a mod the setup made patches for (mods_patches.c): each patch's switch, the winning one first
         // The texts of the port's own ones, by ModPatch.code
         static const struct { UiTextId label, desc; } code_patch_texts[] = {
             {},

@@ -27,7 +27,7 @@
 #include "restbl.h"
 #include "spawner.h"
 
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // camera_speed.c
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // restbl.c
 
 #define ACTOR 64   // spawner.c valid_name takes shorter names only
 #define TEXT 96

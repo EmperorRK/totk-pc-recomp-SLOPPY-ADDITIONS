@@ -89,6 +89,35 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
+  camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
+
+## 1.9.2 — 2026-12-25
+
+In short: Share outfits as picture cards, make any surface glossy, and use several sound and effect mods together.
+
+Highlights:
+
+- **Outfit cards:** a portrait of Link that carries his whole outfit, dyes and ZGW colors in the picture, to share and load.
+- **Sound and effect mods work together:** every mod's own sounds and effects count now, not only the highest mod's.
+- **Gloss:** a slider for each type of item, and a key that makes the surface you look at satin, polished or wet.
+- **ZGW:** four more patches, chest mimics to choose, and poses on a key.
+- **Ray tracing:** smoother shadows on faces and legs, no more shade from hidden caves and no black patches in the grass.
+- **Companion:** share your mods as a list, start a profile from the desktop, and use a controller.
+- **Auto-attach on a button:** press A while aiming to take the material off the arrow or put it back on.
+- **Fixes:** the HUD no longer drops out, the dream home shop goes past 15 rooms, steady armor effect icons, no more square
+  blocks on lava falls, and no white patches on hair in the inventory.
+
+- **Bigger dream home, fixed:** the shop still stopped at 15 rooms. With *Bigger dream home* on it now sells, previews and
+  takes out rooms up to 128, and every room you take out appears. Your saves need no change.
+- **The HUD no longer drops out:** with a color profile, SMAA or another picture effect on, the hearts, the map and the rest
+  of the HUD could vanish for a moment, and the wheel menus and photo mode could show glitches, mostly on processors with
+  many cores. Found and fixed by DedoGamingONE (#394).
+- **Auto-attach on a button:** with *Auto-attach to arrows* on, press A while aiming to take the material off the arrow
+  or put the last one on again, without opening the quick menu (*F1 › Game › Gear*, `auto_attach`).
+- **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the
+  distant grass behind them, as it already did on 1.4.3. From about 180 % up, blades show 1.35 times as far away; the game
+  places none beyond that. High values cost CPU and GPU time. The default (100 %) draws what it did before.
 - **Several mods with custom sounds or effects work together:** the game keeps one file for all its sounds and one for all
   its effects (`SLink2`, `ELink2`), so until now only the highest mod's copy counted. The setup now combines what each mod
   changed; where two mods change the same value, the higher mod wins. ([details](docs/mods.md#mods-that-change-the-same-files))
@@ -98,6 +127,8 @@ The latest setup includes the features below. Each dated entry records what chan
   ([details](docs/graphics-suite.md#realistic-water))
 - **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
   45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
+- **SMAA with DLAA:** the SMAA cost note no longer says to keep DLAA off. The two work together: SMAA smooths the edges DLAA
+  leaves stepped while they move, for a slightly softer picture.
 - **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
   default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
   also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot
@@ -110,6 +141,9 @@ The latest setup includes the features below. Each dated entry records what chan
   (`zgw_mimics`). *More* uses plain crates and barrels, so no real chest is lost.
 - **ZGW poses on a key:** a key or controller combo steps through ZGW's poses while you play, all of them or the
   favorites you keep on *F1 › Camera › Poses* (`zgw_pose_key`, `zgw_pose_pad`; none by default).
+- **Steady armor effect icons:** the extra effect icons in the armor inventory no longer flicker. They used to vanish while
+  the list scrolled or was sorted, while Equip was open, and during short hitches. Ravio's Bunny Suit Ears (ZGW) no longer
+  list *Climb Speed Up* twice.
 - **Poses with a weapon out:** an animation picked on *F1 › Camera › Poses* now moves the whole body. With a weapon, bow or
   shield in hand only the legs followed it and the upper body stood still; the same went for Link walking a camera path. A
   held ZGW pose now ends when you draw a weapon.
@@ -143,6 +177,13 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Companion, every armor piece says how to get it:** three cards under Outfits had no source. ZGW's Hylian Royal Hood
   now says that Cece in Hateno Village makes it from the Hylian Hood, with a hint when you carry one. The Zora Armor links
   to its quest, and the Lightning Helm names the Yiga training that has it as a prize.
+- **Smoother shadows on faces and legs:** *Detailed character shadows* no longer draws the nose's shadow as jagged
+  pieces, bands down the shins or a crisp shadow with a haze beside it. The chin's shadow reaches the neck, and on skin
+  the game's own coarse shadow no longer shows beside the ray-traced one.
+- **No more shade from a cave under your feet:** with ray tracing on, hidden parts of a cave could darken the ground and
+  characters above it, as on the hill at the Hateno shrine.
+- **No more black patches in the grass** with ray tracing on: grass some way off is drawn as flat cards, and the rays took
+  them for walls. Leaving plants out of the ray tracing scene also saves graphics card time in grassy places.
 
 ## 1.9.1 — 2026-12-25
 
