@@ -20,6 +20,7 @@ delete it. The places are in `teleports.txt` next to `totk.exe`, one a line: eas
 Tarrey Town room for 128 rooms instead of 15, on game 1.2.1 and 1.4.3. It is part of the port, so no mod is needed.
 Restart the game after changing it.
 
+- Buy rooms, take them out of storage and place them as in the game; the shopkeeper says the house is full at 128.
 - The shop stocks 99 of most rooms. The racks, the stable and the picture room keep the game's numbers, because what
   you put there is saved separately. A mod that changes the shop keeps its own stock.
 - **Keep it on once your house has more than 15 rooms.** With it off, the game reads only the first 15 and the next
@@ -28,7 +29,7 @@ Restart the game after changing it.
 - A mod that changes the same game code or the house's save data wins: the row is then grey, says so, and the house
   keeps 15 rooms for that start. Turn that mod off before you load a house with more rooms.
 
-How it works is described at the top of `runtime/dream_home.c` and `runtime/house_schema.c`.
+How it works is described at the top of `runtime/dream_home.c`, `runtime/house_schema.c` and `runtime/house_flow.c`.
 
 ## Install a mod
 

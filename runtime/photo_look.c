@@ -3,13 +3,15 @@
 //
 // freecam_hook (freecam.c) calls photo_look_frame from the camera component update, once per camera component and
 // frame. It eases the look toward the camera: the head up to 45 deg to the side and 20 deg up or down, over about half
-// a second, and the eyes cover the rest up to 18 / 10 deg more, over a quarter of a second, so the eyes lead and the
-// head follows. With the camera behind the player (more than 115 deg off the facing) both ease back to straight
-// ahead, and turn again once it is less than 105 deg off; also when the free camera stops.
+// a second, and the eyes cover the rest up to 13 deg to the side, 8 up and 6 down, over a quarter of a second, so the
+// eyes lead and the head follows. With the camera behind the player (more than 115 deg off the facing) both ease back
+// to straight ahead, and turn again once it is less than 105 deg off; also when the free camera stops.
 //
 // Eyes: the face rig is skinned from the skeleton's world matrices after the camera update, so turning the Eyeball_L /
-// Eyeball_R world matrices here turns the eyes on screen. Models without those bones (vanilla Link draws his eyes as a
-// texture) are left alone.
+// Eyeball_R world matrices here turns the eyes on screen. ZGW's eye is not a ball around its bone but a shallow shell
+// whose bone sits at the front: turned about the bone, one side of it comes out through the eyelids. It is turned about
+// the centre of the shell's own curve instead (eye_centre), so it slides along itself behind the lids. Models
+// without those bones (vanilla Link draws his eyes as a texture) are left alone.
 //
 // Head: the head mesh, hair and armour pieces take their matrices from the skeleton pass before the camera update, so
 // a world-matrix write here reaches only the face. The head turn is done at the entry of that pass instead
@@ -36,7 +38,9 @@
 
 #define DEG ((float)(M_PI / 180.0))
 
-enum { EYE_YAW_MAX_DEG = 18, EYE_PITCH_MAX_DEG = 10, BEHIND_ON_DEG = 115, BEHIND_OFF_DEG = 105 };
+// The eyes' limits are where ZGW's eye shell still fills the opening between the lids; further round its rim shows.
+enum { EYE_YAW_MAX_DEG = 13, EYE_UP_MAX_DEG = 8, EYE_DOWN_MAX_DEG = 6 };
+enum { BEHIND_ON_DEG = 115, BEHIND_OFF_DEG = 105 };
 enum { HEAD_YAW_MAX_DEG = 45, HEAD_PITCH_MAX_DEG = 20 };
 static const float EASE_S = 0.25f, HEAD_EASE_S = 0.45f;
 
@@ -79,10 +83,18 @@ static int bone_index(uint64_t dict, uint32_t n, const char *want) {
 
 enum { B_HEAD, B_EYE_L, B_EYE_R, B_COUNT };
 
+// The centre of the curve of ZGW's eye shells in the eyeball bones' own axes (x up, y forward, z to the player's left),
+// metres: a sphere fitted to the vertices, 4.9 cm in radius. The shell is no exact sphere, so it also moves back a
+// little as it turns (metres per radian), which keeps the last millimetre of its edge behind the lids.
+static const float eye_centre[B_COUNT][3] = {[B_EYE_L] = {0.0016f, -0.045f, -0.0156f},
+                                             [B_EYE_R] = {0.0016f, -0.045f, 0.0156f}};
+static const float EYE_BACK = 0.007f;
+
 // The player's world matrices and the indices of Head and the eyeballs (cached per bone dictionary). 0 when the
 // skeleton cannot be read (loading, model swap) or has no eyeballs.
 static uint64_t found_skel;   // the skeleton and the Head's parent bone of the last find_bones
 static int found_parent = -1;
+static int found_shells;      // it is ZGW's: the eyes are shells and turn about eye_centre, other models' about the bone
 
 static int find_bones(uint64_t actor, uint64_t *mats, int idx[B_COUNT]) {
     static uint64_t cdict;
@@ -100,6 +112,7 @@ static int find_bones(uint64_t actor, uint64_t *mats, int idx[B_COUNT]) {
         if (!mem_guest_readable(dict + 32, n * 16u)) return 0;
         static const char *const names[B_COUNT] = {"Head", "Eyeball_L", "Eyeball_R"};
         for (int b = 0; b < B_COUNT; b++) cidx[b] = bone_index(dict, n, names[b]);
+        found_shells = bone_index(dict, n, "ZGW_Throat_Root") >= 0;
         cdict = dict, cn = n;
         rt_log("photo_look: skeleton of %u bones, head %d, eyes %d %d", n, cidx[B_HEAD], cidx[B_EYE_L], cidx[B_EYE_R]);
     }
@@ -265,7 +278,7 @@ void photo_look_frame(Cpu *c, int on, const double eye[3]) {
     hyaw += (want_hyaw - hyaw) * kh, hpitch += (want_hpitch - hpitch) * kh;
     if (have) {   // the eyes: what the head does not turn yet
         want_yaw = clampf(ta - hyaw, -EYE_YAW_MAX_DEG * DEG, EYE_YAW_MAX_DEG * DEG);
-        want_pitch = clampf(tp - hpitch, -EYE_PITCH_MAX_DEG * DEG, EYE_PITCH_MAX_DEG * DEG);
+        want_pitch = clampf(tp - hpitch, -EYE_DOWN_MAX_DEG * DEG, EYE_UP_MAX_DEG * DEG);
     }
     float k = 1 - expf(-dt / EASE_S);
     yaw += (want_yaw - yaw) * k, pitch += (want_pitch - pitch) * k;
@@ -303,7 +316,14 @@ void photo_look_frame(Cpu *c, int on, const double eye[3]) {
         float cur[12];
         for (int ax = 0; ax < 3; ax++) memcpy(cur + 4 * ax, m + 4 * ax, 3 * sizeof(float)), cur[4 * ax + 3] = 0;
         if (last[b].addr == (uint64_t)(uintptr_t)m && !memcmp(cur, last[b].wrote, sizeof cur)) continue;
-        for (int ax = 0; ax < 3; ax++) {   // each axis turned by r; the position (+0x30) stays: the eyeball's centre
+        if (found_shells) {   // the bone's position goes round the shell's centre: p' = p + o - r o, o from bone to centre
+            float back = EYE_BACK * sqrtf(yaw * yaw + pitch * pitch), o[3];
+            const float *e = eye_centre[b];
+            for (int i = 0; i < 3; i++) o[i] = cur[i] * e[0] + cur[4 + i] * e[1] + cur[8 + i] * e[2];
+            for (int i = 0; i < 3; i++)
+                m[12 + i] += o[i] - (r[i][0] * o[0] + r[i][1] * o[1] + r[i][2] * o[2]) - cur[4 + i] * back;
+        }
+        for (int ax = 0; ax < 3; ax++) {   // each axis turned by r
             float v[3] = {m[4 * ax], m[4 * ax + 1], m[4 * ax + 2]};
             for (int i = 0; i < 3; i++) m[4 * ax + i] = r[i][0] * v[0] + r[i][1] * v[1] + r[i][2] * v[2];
         }

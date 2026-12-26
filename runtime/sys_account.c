@@ -22,12 +22,13 @@ static void read_or_make(void *user) {
     if (snprintf(path, sizeof path, "%s/account.uid", folder) >= (int)sizeof path) rt_fatal("account: the profile's path is too long");
     plat_file_mkdir_p(folder);
     if (!plat_dir_exists(folder)) rt_fatal("account: cannot create %s", folder);
-    if (plat_file_exists(path) && plat_file_size(path)) {   // an unreadable file (-1) must not be replaced by a new account
+    if (plat_file_exists(path)) {   // also an empty or unreadable one: never replaced by a new account
         uint64_t bytes = 0;
         uint8_t *file = plat_file_read(path, &bytes);
         if (file && bytes == sizeof uid) memcpy(&uid, file, sizeof uid);
         free(file);
-        if (same(&uid, &none)) rt_fatal("account: %s is not a local account identity (16 bytes)", path);
+        if (same(&uid, &none)) rt_fatal("account: %s is damaged, and your saves belong to the account in it. Put back a copy of the file from a "
+                                          "backup. If you delete it, the game starts a new account that does not see those saves.", path);
     } else {
         while (same(&uid, &none))
             if (!plat_random(&uid, sizeof uid)) rt_fatal("account: no random numbers for a new account");

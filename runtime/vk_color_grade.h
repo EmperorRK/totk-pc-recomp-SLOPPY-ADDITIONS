@@ -20,6 +20,7 @@ void vk_color_support(float out[16]);
 
 // 16F alias A lifecycle & target/sampler substitution (scoped from tonemap draw -> next frame's G-buffer).
 void vk_color_alias_begin_frame(void);
+int  vk_color_alias_active(void);       // either alias side is live
 int  vk_color_alias_arm(const VkTexImage *tm_src);
 void vk_color_alias_rt(VkExecTarget *t);
 VkImageView vk_color_alias_view(VkImage img);
@@ -36,6 +37,7 @@ void vk_color_image_gone_vk(VkImage img);
 // (1: grade at the pass end), and the pre-HUD compute grade runs when that pass ends.
 struct VkFxDraw;
 int vk_color_grade_draw(VkExec *ex, struct VkFxDraw *d);
+void vk_color_grade_scan_draw(VkExec *s, const GfxShader *fs);
 void vk_color_grade_exec(VkExec *ex);
 
 // 10-bit SDR swapchain & present encoder (gfx_present.c).

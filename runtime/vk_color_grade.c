@@ -864,9 +864,16 @@ int vk_color_lut_info(int *size, float dmin[3], float dmax[3], char *err, size_t
 
 // ---- Alias public API
 
+int vk_color_alias_active(void) {
+    return __atomic_load_n(&G.alias_read, __ATOMIC_ACQUIRE) ||
+           __atomic_load_n(&G.alias_write, __ATOMIC_ACQUIRE);
+}
+
 void vk_color_alias_begin_frame(void) {
+    plat_mutex_lock(&G.lock);
     __atomic_store_n(&G.alias_read, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&G.alias_write, 0, __ATOMIC_RELEASE);
+    plat_mutex_unlock(&G.lock);
 }
 
 int vk_color_alias_arm(const VkTexImage *tm_src) {
@@ -941,12 +948,18 @@ static VkComponentSwizzle alias_swz_vk(uint8_t s) {
 }
 
 VkImageView vk_color_alias_sample_view(VkImageViewType vt, const uint8_t sw[4]) {
-    if (!G.a_img || !G.a_view) return VK_NULL_HANDLE;
-    if (vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) vt = VK_IMAGE_VIEW_TYPE_2D;
-    if (vt == VK_IMAGE_VIEW_TYPE_2D && sw[0] == 2 && sw[1] == 3 && sw[2] == 4 && sw[3] == 5)
-        return G.a_view;
-    uint32_t key = (uint32_t)sw[0] | ((uint32_t)sw[1] << 8) | ((uint32_t)sw[2] << 16) | ((uint32_t)sw[3] << 24);
     plat_mutex_lock(&G.lock);
+    if (!G.a_img || !G.a_view) {
+        plat_mutex_unlock(&G.lock);
+        return VK_NULL_HANDLE;
+    }
+    if (vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) vt = VK_IMAGE_VIEW_TYPE_2D;
+    if (vt == VK_IMAGE_VIEW_TYPE_2D && sw[0] == 2 && sw[1] == 3 && sw[2] == 4 && sw[3] == 5) {
+        VkImageView out = G.a_view;
+        plat_mutex_unlock(&G.lock);
+        return out;
+    }
+    uint32_t key = (uint32_t)sw[0] | ((uint32_t)sw[1] << 8) | ((uint32_t)sw[2] << 16) | ((uint32_t)sw[3] << 24);
     AliasSlot *s = (G.alias_cur >= 0 && G.alias_cur < ALIAS_CACHE) ? &G.alias[G.alias_cur] : NULL;
     if (!s || !s->a_img) { plat_mutex_unlock(&G.lock); return VK_NULL_HANDLE; }
     for (int i = 0; i < s->a_swz_n; i++) {
@@ -1093,25 +1106,39 @@ static void cs_mem_barrier(VkCommandBuffer cb, VkAccessFlags2 src, VkAccessFlags
 
 // The colour grade's draw hook (vk_pass.c): at the game's tonemap draw in SDR, its target is swapped for the stand-in
 // (the pass ends and begins again with the stand-in resolved in its place), and the grade runs when that pass ends.
+void vk_color_grade_scan_draw(VkExec *s, const GfxShader *fs) {
+    if (!fs || !gfx_shader_is_tonemap(fs) || s->pass_ncolor < 1 || !s->color[0].img || vk_hdr_wanted()) return;
+    vk_exec_color_alias_live_set(s);
+    vk_exec_color_grade_scan(s);
+}
+
 int vk_color_grade_draw(VkExec *ex, VkFxDraw *d) {
     if (!d->has_fs || !gfx_shader_is_tonemap(d->fs) || ex->pass_ncolor < 1 || !ex->color[0].img || vk_hdr_wanted())
         return 0;
-    if (!vk_color_is_alias(ex->color[0].image) && vk_color_alias_arm(ex->color[0].img)) {
-        vk_exec_pass_end(ex);
-        ex->rt_resolved = 0;
-        vk_exec_pass_begin(ex);
+    if (!vk_color_is_alias(ex->color[0].image)) {
+        // The global alias must not change while an earlier chunk is still recording.
+        if (ex->chunked) vk_exec_chunk_settle();
+        if (vk_color_alias_arm(ex->color[0].img)) {
+            vk_exec_pass_end(ex);
+            ex->rt_resolved = 0;
+            vk_exec_pass_begin(ex);
+        }
     }
     return vk_color_is_alias(ex->color[0].image) ? VK_FX_DRAW_PASS_END : 0;
 }
 
 void vk_color_grade_exec(VkExec *ex) {
-    if (!ex || vk_hdr_wanted() || !__atomic_load_n(&G.alias_write, __ATOMIC_ACQUIRE) || !G.ok || !G.a_img || !G.c_img)
+    if (!ex || vk_hdr_wanted() || !__atomic_load_n(&G.alias_write, __ATOMIC_ACQUIRE))
         return;
-    // Tonemap draw has finished writing A: subsequent passes now read A instead of tm_src.
-    __atomic_store_n(&G.alias_read, 1, __ATOMIC_RELEASE);
     ColorSnap s = read_snap();
     VkCtx *c = vk_ctx();
     plat_mutex_lock(&G.lock);
+    if (!__atomic_load_n(&G.alias_write, __ATOMIC_ACQUIRE) || !G.ok || !G.a_img || !G.c_img) {
+        plat_mutex_unlock(&G.lock);
+        return;
+    }
+    // Tonemap draw has finished writing A: subsequent passes now read A instead of tm_src.
+    __atomic_store_n(&G.alias_read, 1, __ATOMIC_RELEASE);
     maybe_load_lut(c, &s);
     int smaa_on = vk_smaa_wanted();
     if (!s.stage2_active && !smaa_on) {
