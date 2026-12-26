@@ -22,6 +22,8 @@ TESTS = {
     'sampler': (['vk_sampler.c'], [[]]),
     'teximage': (['vk_teximage.c', 'nvn_tex.c'], [[]]),
     'texcopy': (['vk_texcopy.c', 'nvn_tex.c', 'tex_deswizzle.c'], [[]]),
+    'untile':  (['nvn_tex.c', 'tex_deswizzle.c'], [[]]),
+    'astc_mt': (['tex_astc_mt.c'], [[]]),
     'texmove': (['vk_texmove.c', 'vk_texfirst.c', 'vk_texcopy.c', 'nvn_tex.c', 'tex_deswizzle.c'], [[]]),
     'texage': (['vk_texage.c'], [[]]),
     'texback': (['vk_texback.c'], [['192'], ['128']]),   # the side of the grass map: over and at the game's own
