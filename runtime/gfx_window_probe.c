@@ -163,7 +163,10 @@ static const char *clock_rate(double *hz) {
 static int failed(const char *what) { return printf("probe-window: FAILED (%s)\n", what), 1; }
 
 int probe_window(void) {
-    vk_hdr_off();   // the pictures are read in 8 bits
+    // The pictures are read in 8 bits, and the list of mods at the start would lie over them.
+    vk_hdr_off();
+    cfg_set("TOTK_COLOR_OUTPUT_DEPTH", "8bit");
+    cfg_set("TOTK_MODS_OVERLAY", "0");
     if (!menu_font_check()) return failed("the menu's font check takes a damaged font or refuses a good one");
     gfx_window_start();
     if (!vk_ctx()) return failed("no Vulkan device");
