@@ -59,17 +59,22 @@ typedef struct Tex {
     VkbItem back;                 // the GPU's writes, and whether the storage has them
 } Tex;
 
+// An address with textures or slots. Threads read `changed` and `revived` without the lock, some of them by way of a slot that has just
+// moved elsewhere: so the memory of a place is used again for another one, but never freed.
 typedef struct Place {
     uint64_t addr;
     Tex *tex;
     int slot;                     // the first of the slots that name a texture here, -1 none
-    uint32_t revived;             // the last submission whose scan revived a texture here
+    uint32_t revived;             // the last submission whose scan revived a texture here: the answers for its slots depend on the op
+    uint64_t changed;             // a new number whenever its slots may show something else
+    struct Place *spare;          // the next one not in use
 } Place;
 
 // A texture slot of the game's descriptor pool. The answer to a lookup stays with it until something changes at the place.
 typedef struct {
     Place *place;                 // NULL: never registered
-    Tex *shows;                   // the answer, NULL when it has to be worked out
+    Tex *shows;                   // the answer, good as long as the slot's token is
+    uint64_t shows_for;           // this one
     view_t shown;                 // the view that goes with it
     uint8_t has_shown, has_view;
     int next, prev;               // slots at the same place, -1 none
@@ -77,17 +82,21 @@ typedef struct {
     tex_t t;
 } Slot;
 
-// What threads may ask about a slot without the lock.
+// What threads may ask about a slot without the lock. Its token is the larger of two numbers of one series that only goes up: that of
+// its last registration and that of the last change at its place. So a change costs the same however many slots are there; the
+// game has targets with so many that writing to each took a millisecond of its main thread in every frame.
 typedef struct {
-    uint64_t token;               // a new number whenever the slot may show something else, 0: never registered
+    uint64_t registered;          // 0: never
+    Place *place;
+    uint64_t checked_for;         // the token `checked` goes with
     uint32_t checked;             // the submission in which its texture was compared with the storage
-    uint32_t moves;               // the last submission in which the answer depends on the op
 } Says;
 
 enum { SLOTS = 1 << 20, BLOCK = 1024 };
 static Slot *blocks[SLOTS / BLOCK];   // slots stay where they are
 static int nslots;                    // the highest registered + 1
 static Says *says;
+static Place *spares;
 static uint64_t serial = 1;           // of tokens
 static uint64_t own_serial = 1;       // the token of our own images (vk_texture_own_changed)
 static uint32_t slots_gen = 1;
@@ -153,8 +162,10 @@ static Place *place_at(uint64_t addr) { return nvn_hm_get(&places, &addr); }
 static Place *place_make(uint64_t addr) {
     Place *p = place_at(addr);
     if (p) return p;
-    if (!(p = malloc(sizeof *p))) rt_fatal("vk: out of memory for a texture");
-    *p = (Place){.addr = addr, .slot = -1};
+    if ((p = spares)) spares = p->spare;
+    else if (!(p = calloc(1, sizeof *p))) rt_fatal("vk: out of memory for a texture");
+    p->addr = addr, p->tex = NULL, p->slot = -1;
+    __atomic_store_n(&p->revived, 0, __ATOMIC_RELAXED);   // `changed` may stay: whatever is registered here gets a later number
     nvn_hm_put(&places, &addr, p);
     return p;
 }
@@ -162,7 +173,7 @@ static Place *place_make(uint64_t addr) {
 static void place_left(Place *p) {
     if (p->tex || p->slot >= 0) return;
     nvn_hm_del(&places, &p->addr);
-    free(p);
+    p->spare = spares, spares = p;
 }
 
 // Whoever keeps an answer (vk_shader_sel.c, vk_texdesc.c) goes by "the generation moved but not the slot's token: still good" and
@@ -173,16 +184,10 @@ static void announce(void) {
     vk_bind_epoch_bump();
 }
 
-static void slot_forget(int id) {
-    blocks[id / BLOCK][id % BLOCK].shows = NULL;
-    __atomic_store_n(&says[id].checked, 0, __ATOMIC_RELAXED);
-    __atomic_store_n(&says[id].token, ++serial, __ATOMIC_RELEASE);
-}
-
 // A texture came or went at the place, or is in use again or no longer: its slots may show something else.
-static void place_changed(const Place *p) {
+static void place_changed(Place *p) {
     if (p->slot < 0) return;
-    for (int id = p->slot; id >= 0; id = blocks[id / BLOCK][id % BLOCK].next) slot_forget(id);
+    __atomic_store_n(&p->changed, ++serial, __ATOMIC_RELEASE);
     announce();
 }
 
@@ -214,8 +219,9 @@ void vk_texture_register(int id, const tex_t *t, const view_t *v) {
     s->has_view = v != NULL;
     s->view = v ? *v : (view_t){0};
     if (id >= nslots) nslots = id + 1;
-    __atomic_store_n(&says[id].moves, p->revived, __ATOMIC_RELEASE);
-    slot_forget(id);
+    if (was && was != p) __atomic_store_n(&says[id].registered, ++serial, __ATOMIC_RELEASE);   // token_of notices the move
+    __atomic_store_n(&says[id].place, p, __ATOMIC_RELEASE);
+    __atomic_store_n(&says[id].registered, ++serial, __ATOMIC_RELEASE);
     announce();
     unlock();
 }
@@ -226,6 +232,19 @@ uint32_t vk_texture_epoch(void) { return __atomic_load_n(&submit, __ATOMIC_RELAX
 static const Says *says_of(int id) {
     const Says *all = __atomic_load_n(&says, __ATOMIC_ACQUIRE);
     return all && id >= 0 && id < SLOTS ? &all[id] : NULL;
+}
+
+// Never less than it was before. The number is read again because the slot may move in between: the old number with the new place,
+// which may not have changed for long, would be a token from before the last change at the old one.
+static uint64_t token_of(const Says *s) {
+    uint64_t own = __atomic_load_n(&s->registered, __ATOMIC_ACQUIRE);
+    while (own) {
+        uint64_t there = __atomic_load_n(&__atomic_load_n(&s->place, __ATOMIC_ACQUIRE)->changed, __ATOMIC_ACQUIRE);
+        uint64_t again = __atomic_load_n(&s->registered, __ATOMIC_ACQUIRE);
+        if (again == own) return there > own ? there : own;
+        own = again;
+    }
+    return 0;
 }
 
 // An image of ours behind a handle that names no slot (vk_matlayer.h VK_MATL_SUN_ID) was made anew.
@@ -239,17 +258,19 @@ void vk_texture_own_changed(void) {
 uint64_t vk_texture_slot_token(int id) {
     if (id == VK_MATL_SUN_ID) return __atomic_load_n(&own_serial, __ATOMIC_ACQUIRE);
     const Says *s = says_of(id);
-    return s ? __atomic_load_n(&s->token, __ATOMIC_ACQUIRE) : 0;
+    return s ? token_of(s) : 0;
 }
 
 int vk_texture_slot_checked(int id) {
     const Says *s = says_of(id);
-    return s && __atomic_load_n(&s->checked, __ATOMIC_ACQUIRE) == vk_texture_epoch();
+    return s && __atomic_load_n(&s->checked, __ATOMIC_ACQUIRE) == vk_texture_epoch() &&
+           __atomic_load_n(&s->checked_for, __ATOMIC_RELAXED) == token_of(s);
 }
 
 int vk_texture_slot_moves(int id) {
     const Says *s = says_of(id);
-    return s && __atomic_load_n(&s->moves, __ATOMIC_ACQUIRE) == vk_texture_epoch();
+    return s && __atomic_load_n(&s->registered, __ATOMIC_ACQUIRE) &&
+           __atomic_load_n(&__atomic_load_n(&s->place, __ATOMIC_RELAXED)->revived, __ATOMIC_ACQUIRE) == vk_texture_epoch();
 }
 
 // ---------------------------------------------------------------- descriptions
@@ -585,10 +606,8 @@ const VkTexImage *vk_texture_revive(const tex_t *t, uint32_t op) {
     lock();
     Tex *e = tex_find(t);
     if (e && e->age.released) {
-        Place *p = e->place;
         e->revived = (Moment){submit, op};
-        p->revived = submit;
-        for (int id = p->slot; id >= 0; id = blocks[id / BLOCK][id % BLOCK].next) __atomic_store_n(&says[id].moves, submit, __ATOMIC_RELEASE);
+        __atomic_store_n(&e->place->revived, submit, __ATOMIC_RELEASE);
         use_again(e);
     }
     unlock();
@@ -681,14 +700,14 @@ static Tex *resolve(const Slot *s, uint32_t op, view_t *view, uint8_t *has_view)
 const VkTexImage *vk_texture_by_id_locked(int id, view_t *view, int *has_view) {
     Slot *s = slot_at(id);
     if (!s) return NULL;
-    uint32_t op = says[id].moves == submit ? vk_exec_replay_pos() : NOW;
+    uint32_t op = s->place->revived == submit ? vk_exec_replay_pos() : NOW;
     view_t v;
     uint8_t has;
-    Tex *e = op == NOW ? s->shows : NULL;
+    Tex *e = op == NOW && s->shows_for == token_of(&says[id]) ? s->shows : NULL;
     if (e) {
         if (view) *view = has_view ? s->shown : s->view;
         if (has_view) *has_view = view ? s->has_shown : s->has_view;
-        if (says[id].checked == submit) return &e->pub;
+        if (says[id].checked == submit && says[id].checked_for == s->shows_for) return &e->pub;
         refresh_once(e);
     } else {
         uint32_t before = let_go;
@@ -699,7 +718,9 @@ const VkTexImage *vk_texture_by_id_locked(int id, view_t *view, int *has_view) {
         refresh_once(e);
         if (op != NOW || before != let_go) return &e->pub;   // the slot may be another texture's by now
         s->shows = e, s->shown = v, s->has_shown = has;
+        s->shows_for = token_of(&says[id]);
     }
+    __atomic_store_n(&says[id].checked_for, s->shows_for, __ATOMIC_RELAXED);
     __atomic_store_n(&says[id].checked, submit, __ATOMIC_RELEASE);
     return &e->pub;
 }
