@@ -39,6 +39,10 @@ int vk_pass_is_lighting(const VkExec *ex, const VkExecTarget *scene);
 // more targets at a quarter of scene's size, the first RGBA8 and the second, B10G11R11 on layer 0, their diffuse light.
 // Several a frame, all into the same image.
 int vk_pass_is_lamp_light(const VkExec *ex, const VkExecTarget *scene);
+// A pass of the game's light volumes, after the lighting pass: lanterns and fires near the camera blended straight into
+// both layers of the lighting pass's third target amb (three targets and a depth; two such passes a frame at Lookout
+// Landing by night, 28 and 69 draws).
+int vk_pass_is_light_volumes(const VkExec *ex, const VkExecTarget *amb);
 // The pass that writes the mask of the places the game lights as an interior, which its lighting pass reads: one
 // RGBA8 target at an eighth of scene's size and no depth, one a frame between the G-buffer and the lighting pass.
 // Green is 1 inside a house and 0 in the open, with soft edges (seen in frame dumps, 2026-12-18: all of a room in
@@ -89,6 +93,8 @@ typedef struct VkFxDraw {
     uint8_t texture_slot2;
     uint64_t texture3;
     uint8_t texture_slot3;
+    uint64_t texture4;
+    uint8_t texture_slot4;
 } VkFxDraw;
 enum { VK_FX_DRAW_SKIP = 1, VK_FX_DRAW_PASS_END = 2 };   // what a draw hook returns, or 0
 

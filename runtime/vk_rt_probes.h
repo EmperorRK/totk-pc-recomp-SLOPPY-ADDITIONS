@@ -29,6 +29,15 @@ typedef struct {
     VkImageView shadow;           // the game's four shadow cascades as a depth array, or none
     float rec_base;               // where the frame's per-draw material records start
     int cover_casts, has_cells, cutout;
+    // The probes stand in for the game's ambient light (rt_ambient): they keep the sky's light too, and the light of
+    // lamps and fires bounces. The rest is read with it set only.
+    int ambient;
+    VkImageView env, env_amb;     // levels 2 and 3 of the game's environment cube, or none: the sky's light then stays as it was
+    float env_scale;              // the game's factor on the cube (VkFrame.env_scale)
+    VkImageView lamps;            // the game's lamp light image, quarter size, or none
+    VkImageView added;            // the light its light volumes added after that, half size (hwrt_added.comp), or none
+    int lights;                   // the player's placed lights: how many, xyz relative to the camera with the reach
+    float lpos[4][4], lcol[4][4]; // (m) in w; the light with 1 in w when it casts shadows
     const uint32_t *prev_stats;   // the probes' counters of the frame before (RT_PROBE_STATS_BYTES), or NULL
 } VkRtProbeIn;
 

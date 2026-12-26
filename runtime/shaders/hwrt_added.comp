@@ -1,0 +1,19 @@
+#version 460
+// The light the game adds to its ambient target after the lighting pass (runtime/vk_hwrt.c vk_hwrt_lamps_begin and
+// added_finish). Lanterns and fires near the camera are drawn as volumes that blend their light straight into the
+// target hwrt_skylight.frag works on; the quarter-size lamp image does not hold them. Mode 0 keeps the target as it is
+// before the first of those volumes, mode 1 turns that copy into what they added, right before the lighting composite.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_target;            // the ambient target, half size
+layout(set = 0, binding = 1, rgba16f) uniform image2D u_added;      // the same size
+layout(push_constant) uniform AddedPC { ivec4 a; } pc;              // x: the mode
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(u_added)))) return;
+    vec3 now = texelFetch(u_target, p, 0).rgb;
+    if (pc.a.x == 1) now = max(now - imageLoad(u_added, p).rgb, vec3(0.0));
+    imageStore(u_added, p, vec4(now, 1.0));
+}

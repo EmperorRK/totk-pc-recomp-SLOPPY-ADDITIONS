@@ -40,6 +40,10 @@ int  vk_wlight_shadow_list(const VkFrame *fr, float pos[WLIGHT_RT][4], uint32_t 
 // the cosine of the beam's edge in w (-2: all around), cone[i][1][0] the factor of the soft edge. Returns how many; 0
 // with the setting off.
 int  vk_wlight_list(const VkFrame *fr, float pos[WLIGHT_FOG][4], float col[WLIGHT_FOG][4], float cone[WLIGHT_FOG][2][4]);
+// For the bounce light (vk_rt_probes.c): the WLIGHT_RT placed lights nearest to the camera, in view or not. pos[i] is light
+// i in the world relative to the camera with its reach (m) in w, col[i] its light with 1 in w when it casts shadows. A
+// spotlight counts as shining all around. Returns how many; 0 with the setting off.
+int  vk_wlight_bounce_list(const VkFrame *fr, float pos[WLIGHT_RT][4], float col[WLIGHT_RT][4]);
 // input.c, on a fresh press of TOTK_WORLD_LIGHT_KEY or TOTK_WORLD_LIGHT_PAD: sets a light down above the player (at
 // the free camera while that is on), or takes away the one standing there.
 void vk_wlight_hotkey(void);

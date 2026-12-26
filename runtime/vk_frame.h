@@ -37,6 +37,8 @@ enum {
     VK_C9_FOG_HEIGHT = 30, // rgb and opacity of the height fog; its ramp is row 29, its fade-in over distance row 28
     VK_C9_FOG_HEIGHT_COPY = 10,   // rgb: the height fog's colour once more
     VK_C9_FOG_LOW = 68,    // rgb and opacity of a second height layer; its ramp is row 69
+    VK_C9_CAVE_TINT = 81,  // rgb: a factor on a character's ambient light where the environment mask's blue marks a cave,
+                           // w: its strength
     // The environment block (fragment slot 10, c13 in the shader dumps), 0x3a0 bytes on 1.2.1 (vk_frame_env_bytes)
     VK_C13_BYTES = 0x3a0,
     VK_C13_BYTES_143 = 0x370,   // on 1.4.3: three rows less, all of them between rows 39 and 49; rows 0 to 39 are the same
@@ -47,6 +49,9 @@ enum {
                            // second after it
     VK_C13_FAR_AMBIENT = 38,   // rows 38, 39 rgb: the light in the shade far from the camera; near it that light is the
                            // environment cube's times [37].x
+    VK_C13_ENV_SCALE = 37, // x: the lighting pass's factor on the environment cube, its ambient light near the camera
+    VK_C13_CHAR_AMB = 40,  // rgb of rows 40 and 41: a character's ambient light at the top and the bottom of the screen
+                           // (the vertex shader of the composite's character draws blends between them)
     VK_C13_OCC_CURVE = 49, // the curve the lighting shaders put a surface's baked occlusion through (occ_curve)
     VK_C13_OCC_CURVE_143 = 46, // the same row on 1.4.3
     // The block of the frame's clocks and view constants (fragment slot 11, c14), 0x13c0 bytes
@@ -78,6 +83,10 @@ typedef struct VkFrame {
                            // the order it adds them: FOG_NEAR, FOG_FAR, FOG_HEIGHT, each its colour and opacity, then its
                            // ramp over the view distance d: pow(clamp(d * x + y), z), of FOG_HEIGHT
                            // 1 - pow(1 - clamp(d * x + y), z)
+    float env_scale;       // VK_C13_ENV_SCALE; 1 without the block
+    float char_amb[8];     // VK_C13_CHAR_AMB, two rows; char_amb_ok: the block was readable
+    float cave_tint[4];    // VK_C9_CAVE_TINT (light_ok)
+    uint8_t char_amb_ok;
     float shadow_m[64];    // VK_C4_SHADOW, row-major, 16 floats a cascade
     float shadow_split[3]; // VK_C4_SHADOW_SPLIT
 } VkFrame;
@@ -87,7 +96,8 @@ typedef struct VkFrame {
 int vk_frame_read(uint64_t c4, uint64_t c9, VkFrame *f);
 // The size of this game version's environment block
 uint32_t vk_frame_env_bytes(void);
-// The values a frame takes from the environment block (c13, 0 for none): f->occ_curve, f->rain and f->wet.
+// The values a frame takes from the environment block (c13, 0 for none): f->occ_curve, rain, wet, env_scale and
+// char_amb.
 void vk_frame_read_env(uint64_t c13, VkFrame *f);
 // The near plane a shader adds when it turns the linear depth target into metres: view depth = d * (zfar - near) +
 // near (each effect shader's lin_z). znear is the camera block's (VkFrame.znear, 0 when the block was not read: the

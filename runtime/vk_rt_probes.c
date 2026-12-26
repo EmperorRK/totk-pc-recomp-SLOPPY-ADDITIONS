@@ -8,6 +8,10 @@
 //   2. hwrt_probe_trace.comp: every probe shoots PROBE_RAYS rays and writes what each brings back into the ray image;
 //   3. hwrt_probe_blend.comp, mode 1: the rays' distances go into the probes' distance tiles;
 //   4. hwrt_probe_blend.comp, mode 0: the rays' light goes into the irradiance tiles, and the probes' state.
+// With rt_ambient on the probes keep the sky's light as well, beside the bounced light, and the light of lamps and fires
+// bounces: a fifth dispatch, before the others, fades a few slices of the cache that remembers where the game's lamps
+// shine (hwrt_probe_albedo.comp).
+//
 // The pass that scales the game's ambient light (vk_hwrt.c skylight_apply, hwrt_skylight.frag) then reads the probes
 // for every pixel and adds their light to the same target.
 //
@@ -37,6 +41,7 @@
 #define PROBE_IRR 8
 #define PROBE_DIST 16
 #define PROBE_VOX 4
+#define PROBE_LIGHTS 4
 #define TILES_X (PROBE_NX * PROBE_NY)
 #define TILES_Y (PROBE_NZ * PROBE_CASCADES)
 
@@ -50,6 +55,12 @@
 #define PROBE_MEMORY 0.6f
 // The depth bias of the shadow map lookup, the one the light beams use on the same maps (vk_beams.c BEAMS_BIAS)
 #define PROBE_SHADOW_BIAS 0.002f
+// The light of the game's lamps on a place out of the picture fades with this time constant (s), LAMP_SLICES slices of
+// the cache a frame: every slice is visited once in LAMP_SWEEP frames.
+#define LAMP_MEMORY 30.0f
+#define VOX_SLICES (PROBE_NZ * PROBE_VOX * PROBE_CASCADES)
+#define LAMP_SLICES 4
+#define LAMP_SWEEP (VOX_SLICES / LAMP_SLICES)
 // The colour of a surface the colour cache does not know, until the rays have found enough that it does: dry ground
 static const float PROBE_ALBEDO[3] = {0.30f, 0.28f, 0.22f};
 
@@ -63,15 +74,17 @@ typedef struct {
     float vrow[3][4];
     float proj[4], misc[4], alb[4], opt[4], splits[4];
     float sm[64];
+    float env[4], lpos[PROBE_LIGHTS][4], lcol[PROBE_LIGHTS][4];
 } ProbeUbo;
-typedef char probe_ubo_size_check[(sizeof(ProbeUbo) == 560u) ? 1 : -1];
+typedef char probe_ubo_size_check[(sizeof(ProbeUbo) == 704u) ? 1 : -1];
 
 #define UBO_STRIDE 1024u
 #define UBO_SLOTS  8u
 
 // IMG_VOX: the colour cache, a 3D image. IMG_NONE: one texel that stands in for the game's shadow cascades in a
-// frame that has none.
-enum { IMG_RAYS, IMG_IRR, IMG_DIST, IMG_STATE, IMG_VOX, IMG_NONE, IMG_N };
+// frame that has none, IMG_NOCUBE one that stands in for its environment cube. IMG_LVOX: the lamps' light by place, the
+// colour cache's shape.
+enum { IMG_RAYS, IMG_IRR, IMG_DIST, IMG_STATE, IMG_VOX, IMG_LVOX, IMG_NONE, IMG_NOCUBE, IMG_N };
 
 static struct {
     int tried, ok, fresh;
@@ -81,7 +94,7 @@ static struct {
     VkBuffer ubo;
     VmaAllocation ubo_alloc;
     uint8_t *ubo_ptr;
-    uint32_t slot, slot_frame;
+    uint32_t slot, slot_frame, fade_at;   // fade_at: the next slice of IMG_LVOX to fade
     VkDescriptorSetLayout dsl_trace, dsl_blend, dsl_alb;
     VkPipelineLayout l_trace, l_blend, l_alb;
     VkPipeline p_trace, p_blend, p_alb;
@@ -109,9 +122,11 @@ static VkPipeline make_cs(VkCtx *c, VkPipelineLayout lay, const uint32_t *code, 
 
 // Image i: w x h, or w x h x d with a 3D view when d is over 1
 static int make_img(VkCtx *c, int i, VkFormat fmt, uint32_t w, uint32_t h, uint32_t d, VkImageViewType type) {
+    const uint32_t layers = type == VK_IMAGE_VIEW_TYPE_CUBE ? 6u : 1u;
     VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                            .flags = layers == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u,
                             .imageType = d > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D, .format = fmt,
-                            .extent = {w, h, d}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                            .extent = {w, h, d}, .mipLevels = 1, .arrayLayers = layers, .samples = VK_SAMPLE_COUNT_1_BIT,
                             .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
                                      VK_IMAGE_USAGE_TRANSFER_DST_BIT};
@@ -122,13 +137,13 @@ static int make_img(VkCtx *c, int i, VkFormat fmt, uint32_t w, uint32_t h, uint3
     }
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = P.img[i],
                                 .viewType = type, .format = fmt,
-                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, layers}};
     return vkCreateImageView(c->device, &vi, NULL, &P.view[i]) == VK_SUCCESS;
 }
 
 static int make_layout(VkCtx *c, const VkDescriptorType *types, uint32_t n, int with_scene, uint32_t pc_bytes,
                        VkDescriptorSetLayout *dsl, VkPipelineLayout *layout) {
-    VkDescriptorSetLayoutBinding b[12];
+    VkDescriptorSetLayoutBinding b[13];
     for (uint32_t i = 0; i < n; i++)
         b[i] = (VkDescriptorSetLayoutBinding){i, types[i], 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
     VkDescriptorSetLayoutCreateInfo dl = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -148,16 +163,19 @@ static int init(VkCtx *c) {
     P.tried = 1;
     const VkDescriptorType UBO = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, IMG = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                            BUF = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, TEX = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    const VkDescriptorType trace_b[10] = {UBO, IMG, BUF, BUF, BUF, TEX, TEX, TEX, TEX, TEX};
+    const VkDescriptorType trace_b[13] = {UBO, IMG, BUF, BUF, BUF, TEX, TEX, TEX, TEX, TEX, TEX, TEX, TEX};
     const VkDescriptorType blend_b[5] = {UBO, TEX, IMG, IMG, IMG};
-    const VkDescriptorType alb_b[5] = {UBO, TEX, TEX, TEX, IMG};
+    const VkDescriptorType alb_b[8] = {UBO, TEX, TEX, TEX, IMG, TEX, IMG, TEX};
     const VkImageViewType FLAT = VK_IMAGE_VIEW_TYPE_2D;
-    if (!make_img(c, IMG_RAYS, VK_FORMAT_R16G16B16A16_SFLOAT, PROBE_RAYS, PROBE_COUNT * PROBE_CASCADES, 1, FLAT) ||
-        !make_img(c, IMG_IRR, VK_FORMAT_R16G16B16A16_SFLOAT, TILES_X * PROBE_IRR, TILES_Y * PROBE_IRR, 1, FLAT) ||
+    if (!make_img(c, IMG_RAYS, VK_FORMAT_R16G16B16A16_SFLOAT, 2 * PROBE_RAYS, PROBE_COUNT * PROBE_CASCADES, 1, FLAT) ||
+        !make_img(c, IMG_IRR, VK_FORMAT_R16G16B16A16_SFLOAT, 2 * TILES_X * PROBE_IRR, TILES_Y * PROBE_IRR, 1, FLAT) ||
         !make_img(c, IMG_DIST, VK_FORMAT_R16G16_SFLOAT, TILES_X * PROBE_DIST, TILES_Y * PROBE_DIST, 1, FLAT) ||
         !make_img(c, IMG_STATE, VK_FORMAT_R16_SFLOAT, TILES_X, TILES_Y, 1, FLAT) ||
         !make_img(c, IMG_VOX, VK_FORMAT_R8G8B8A8_UNORM, PROBE_NX * PROBE_VOX, PROBE_NY * PROBE_VOX,
                   PROBE_NZ * PROBE_VOX * PROBE_CASCADES, VK_IMAGE_VIEW_TYPE_3D) ||
+        !make_img(c, IMG_LVOX, VK_FORMAT_R16G16B16A16_SFLOAT, PROBE_NX * PROBE_VOX, PROBE_NY * PROBE_VOX, VOX_SLICES,
+                  VK_IMAGE_VIEW_TYPE_3D) ||
+        !make_img(c, IMG_NOCUBE, VK_FORMAT_R16G16B16A16_SFLOAT, 1, 1, 1, VK_IMAGE_VIEW_TYPE_CUBE) ||
         !make_img(c, IMG_NONE, VK_FORMAT_R16_SFLOAT, 1, 1, 1, VK_IMAGE_VIEW_TYPE_2D_ARRAY)) {
         rt_log("vk_rt_probes: the probes' images could not be made; no bounced light");
         return 0;
@@ -173,9 +191,9 @@ static int init(VkCtx *c) {
         return 0;
     }
     P.ubo_ptr = binf.pMappedData;
-    if (!make_layout(c, trace_b, 10, 1, 0, &P.dsl_trace, &P.l_trace) ||
+    if (!make_layout(c, trace_b, 13, 1, 0, &P.dsl_trace, &P.l_trace) ||
         !make_layout(c, blend_b, 5, 0, 4, &P.dsl_blend, &P.l_blend) ||
-        !make_layout(c, alb_b, 5, 0, 16, &P.dsl_alb, &P.l_alb))
+        !make_layout(c, alb_b, 8, 0, 32, &P.dsl_alb, &P.l_alb))
         return 0;
     P.p_trace = make_cs(c, P.l_trace, hwrt_probe_trace_spv, sizeof hwrt_probe_trace_spv);
     P.p_blend = make_cs(c, P.l_blend, hwrt_probe_blend_spv, sizeof hwrt_probe_blend_spv);
@@ -187,9 +205,9 @@ static int init(VkCtx *c) {
     P.fresh = 1;
     P.rng = 0x9E3779B9u;
     memcpy(P.alb, PROBE_ALBEDO, sizeof P.alb);
-    const double mib = ((double)PROBE_RAYS * PROBE_COUNT * PROBE_CASCADES * 8 +
-                        (double)TILES_X * TILES_Y * (PROBE_IRR * PROBE_IRR * 8 + PROBE_DIST * PROBE_DIST * 4 + 2) +
-                        (double)PROBE_COUNT * PROBE_CASCADES * PROBE_VOX * PROBE_VOX * PROBE_VOX * 4) / 1048576.0;
+    const double mib = ((double)PROBE_RAYS * PROBE_COUNT * PROBE_CASCADES * 16 +
+                        (double)TILES_X * TILES_Y * (PROBE_IRR * PROBE_IRR * 16 + PROBE_DIST * PROBE_DIST * 4 + 2) +
+                        (double)PROBE_COUNT * PROBE_CASCADES * PROBE_VOX * PROBE_VOX * PROBE_VOX * 12) / 1048576.0;
     rt_log("vk_rt_probes: %d probes ready (%d grids of %d x %d x %d, %.0f m and %.0f m apart, %d rays a probe a "
            "frame, %.0f MiB)", PROBE_COUNT * PROBE_CASCADES, PROBE_CASCADES, PROBE_NX, PROBE_NY, PROBE_NZ,
            (double)PROBE_SPACING, (double)(PROBE_SPACING * PROBE_COARSER), PROBE_RAYS, mib);
@@ -219,7 +237,7 @@ static void img_barrier(VkCommandBuffer cb, VkImage img, VkImageLayout old_l, Vk
                                .srcAccessMask = sa, .dstStageMask = ds, .dstAccessMask = da, .oldLayout = old_l,
                                .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = img,
-                               .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+                               .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, VK_REMAINING_ARRAY_LAYERS}};
     VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1,
                            .pImageMemoryBarriers = &b};
     vkCmdPipelineBarrier2(cb, &di);
@@ -282,6 +300,11 @@ int vk_rt_probes_update(VkCtx *c, VkCommandBuffer cb, const VkFrame *fr, const V
     u.opt[0] = in->shadow ? 1.0f : 0.0f, u.opt[1] = PROBE_SHADOW_BIAS;
     memcpy(u.splits, fr->shadow_split, sizeof fr->shadow_split);
     memcpy(u.sm, fr->shadow_m, sizeof u.sm);
+    if (in->ambient) {
+        u.env[0] = in->env_scale, u.env[1] = 1.0f, u.env[2] = in->env ? 1.0f : 0.0f, u.env[3] = (float)in->lights;
+        memcpy(u.lpos, in->lpos, sizeof u.lpos);
+        memcpy(u.lcol, in->lcol, sizeof u.lcol);
+    }
     uint32_t slot = P.slot++ % UBO_SLOTS;
     memcpy(P.ubo_ptr + slot * UBO_STRIDE, &u, sizeof u);
     vmaFlushAllocation(c->vma, P.ubo_alloc, slot * UBO_STRIDE, sizeof u);
@@ -296,7 +319,7 @@ int vk_rt_probes_update(VkCtx *c, VkCommandBuffer cb, const VkFrame *fr, const V
     if (P.fresh) {
         // New images hold nothing: zero is "no light gathered" to every reader (hwrt_probe.glsl probe_light_at)
         const VkClearColorValue zero = {{0.0f, 0.0f, 0.0f, 0.0f}};
-        const VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        const VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, VK_REMAINING_ARRAY_LAYERS};
         for (int i = 0; i < IMG_N; i++) {
             img_barrier(cb, P.img[i], VK_IMAGE_LAYOUT_UNDEFINED, ALL, 0, VK_PIPELINE_STAGE_2_CLEAR_BIT,
                         VK_ACCESS_2_TRANSFER_WRITE_BIT);
@@ -305,7 +328,7 @@ int vk_rt_probes_update(VkCtx *c, VkCommandBuffer cb, const VkFrame *fr, const V
         P.fresh = 0;
     }
     VkDescriptorBufferInfo ubo = {P.ubo, slot * UBO_STRIDE, sizeof u};
-    VkWriteDescriptorSet wt[11];
+    VkWriteDescriptorSet wt[13];
     uint32_t n = 0;
 #define W_BUF(bind, type, info) \
     wt[n++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = (bind), \
@@ -315,45 +338,68 @@ int vk_rt_probes_update(VkCtx *c, VkCommandBuffer cb, const VkFrame *fr, const V
                                      .descriptorCount = 1, .descriptorType = (type), .pImageInfo = (info)}
     // 1. The colour cache takes in this frame's picture
     img_barrier(cb, P.img[IMG_VOX], GEN, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS, RW);
+    img_barrier(cb, P.img[IMG_LVOX], GEN, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS, RW);
     if (in->albedo && in->full_w >= 4 && in->full_h >= 4) {
-        VkDescriptorImageInfo ai[4] = {{in->nearest, in->depth, GEN}, {in->nearest, in->albedo, GEN},
+        VkDescriptorImageInfo ai[7] = {{in->nearest, in->depth, GEN}, {in->nearest, in->albedo, GEN},
                                        {in->nearest, in->classes ? in->classes : in->depth, GEN},
-                                       {VK_NULL_HANDLE, P.view[IMG_VOX], GEN}};
+                                       {VK_NULL_HANDLE, P.view[IMG_VOX], GEN},
+                                       {in->lin, in->lamps ? in->lamps : in->depth, GEN},
+                                       {VK_NULL_HANDLE, P.view[IMG_LVOX], GEN},
+                                       {in->lin, in->added ? in->added : in->depth, GEN}};
         W_BUF(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &ubo);
         for (uint32_t i = 0; i < 3; i++) W_IMG(1 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ai[i]);
         W_IMG(4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ai[3]);
+        W_IMG(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ai[4]);
+        W_IMG(6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ai[5]);
+        W_IMG(7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ai[6]);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, P.p_alb);
         rec_push(in->push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, P.l_alb, 0, n, wt);
+        struct { int32_t a[4]; float b[4]; } apc = {{0}, {0}};   // hwrt_probe_albedo.comp ProbeAlbedoPC
+        if (in->ambient) {
+            apc.a[2] = (int32_t)P.fade_at;
+            apc.b[0] = 1.0f, apc.b[1] = expf(-dt * (float)LAMP_SWEEP / LAMP_MEMORY);
+            P.fade_at = (P.fade_at + LAMP_SLICES) % VOX_SLICES;
+            vkCmdPushConstants(cb, P.l_alb, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof apc, &apc);
+            vkCmdDispatch(cb, PROBE_NX * PROBE_VOX / 8, PROBE_NY * PROBE_VOX / 8, LAMP_SLICES);
+            img_barrier(cb, P.img[IMG_LVOX], GEN, CS, RW, CS, RW);
+        }
         // A different pixel of each 4x4 block every frame, all sixteen in turn
         const uint32_t f = P.slot_frame++ & 15u;
-        const int32_t apc[4] = {(int32_t)((f * 5u + 1u) & 3u), (int32_t)(((f >> 2) * 3u + f) & 3u),
-                                (int32_t)in->full_w - 1, (int32_t)in->full_h - 1};
-        vkCmdPushConstants(cb, P.l_alb, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof apc, apc);
+        apc.a[0] = (int32_t)((f * 5u + 1u) & 3u), apc.a[1] = (int32_t)(((f >> 2) * 3u + f) & 3u);
+        apc.a[2] = (int32_t)in->full_w - 1, apc.a[3] = (int32_t)in->full_h - 1;
+        apc.b[0] = 0.0f, apc.b[2] = in->ambient && in->lamps ? 1.0f : 0.0f;
+        apc.b[3] = in->ambient && in->added ? 1.0f : 0.0f;
+        vkCmdPushConstants(cb, P.l_alb, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof apc, &apc);
         vkCmdDispatch(cb, (in->full_w / 4 + 7) / 8, (in->full_h / 4 + 7) / 8, 1);
     }
     // 2. The rays. The probes' images are read as the frame before left them (the light at a hit), the ray image is
     //    written whole.
     for (int i = 0; i < IMG_N; i++)
-        if (i != IMG_VOX)
+        if (i != IMG_VOX && i != IMG_LVOX)
             img_barrier(cb, P.img[i], GEN, ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, CS, i == IMG_RAYS ? WR : RD);
     img_barrier(cb, P.img[IMG_VOX], GEN, CS, RW, CS, RD);
+    img_barrier(cb, P.img[IMG_LVOX], GEN, CS, RW, CS, RD);
     VkDescriptorBufferInfo bufs[3] = {{in->uv_buf, 0, in->uv_bytes}, {in->meta_buf, 0, in->meta_bytes},
                                       {in->stats_buf, 0, in->stats_bytes}};
-    VkDescriptorImageInfo ti[6] = {{VK_NULL_HANDLE, P.view[IMG_RAYS], GEN},
+    VkDescriptorImageInfo ti[9] = {{VK_NULL_HANDLE, P.view[IMG_RAYS], GEN},
                                    {in->lin, P.view[IMG_IRR], GEN},
                                    {in->lin, P.view[IMG_DIST], GEN},
                                    {in->nearest, P.view[IMG_STATE], GEN},
                                    {in->nearest, P.view[IMG_VOX], GEN},
                                    // Without cascades opt.x is 0 and the shader never samples this; the binding
                                    // still needs an array view.
-                                   {in->nearest, in->shadow ? in->shadow : P.view[IMG_NONE], GEN}};
+                                   {in->nearest, in->shadow ? in->shadow : P.view[IMG_NONE], GEN},
+                                   {in->nearest, P.view[IMG_LVOX], GEN},
+                                   // Nor the cube without env.z
+                                   {in->lin, in->env ? in->env : P.view[IMG_NOCUBE], GEN},
+                                   {in->lin, in->env ? in->env_amb : P.view[IMG_NOCUBE], GEN}};
     n = 0;
     W_BUF(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &ubo);
     W_IMG(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ti[0]);
     W_BUF(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[0]);
     W_BUF(3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]);
     W_BUF(4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]);
-    for (uint32_t i = 0; i < 5; i++) W_IMG(5 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ti[1 + i]);
+    for (uint32_t i = 0; i < 8; i++) W_IMG(5 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ti[1 + i]);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, P.p_trace);
     VkDescriptorSet scene[2] = {vk_rt_scene_tlas_set(), vk_rt_mat_set()};
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, P.l_trace, 1, 2, scene, 0, NULL);

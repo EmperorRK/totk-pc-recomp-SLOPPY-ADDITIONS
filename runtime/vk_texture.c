@@ -247,7 +247,7 @@ static uint64_t token_of(const Says *s) {
     return 0;
 }
 
-// An image of ours behind a handle that names no slot (vk_matlayer.h VK_MATL_SUN_ID) was made anew.
+// An image of ours behind a handle that names no slot (vk_matlayer.h VK_MATL_SUN_ID, VK_MATL_AMB_ID) was made anew.
 void vk_texture_own_changed(void) {
     lock();
     __atomic_add_fetch(&own_serial, 1, __ATOMIC_RELEASE);
@@ -256,7 +256,7 @@ void vk_texture_own_changed(void) {
 }
 
 uint64_t vk_texture_slot_token(int id) {
-    if (id == VK_MATL_SUN_ID) return __atomic_load_n(&own_serial, __ATOMIC_ACQUIRE);
+    if (id == VK_MATL_SUN_ID || id == VK_MATL_AMB_ID) return __atomic_load_n(&own_serial, __ATOMIC_ACQUIRE);
     const Says *s = says_of(id);
     return s ? token_of(s) : 0;
 }

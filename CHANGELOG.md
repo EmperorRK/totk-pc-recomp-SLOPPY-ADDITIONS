@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Ray-traced ambient light (new):** a slider under Ray tracing on the Lighting tab (`rt_ambient`) takes the light in the
+  shade from what surrounds the place instead of one colour, for the world and for characters. It is off by default and
+  in no preset, because cards with 8 GB can already run short of memory with ray tracing on.
 - **Ray tracing uses less graphics memory:** turning it off in the menu now gives its memory (about 480 MB) back a
   moment later; before, that took a restart. On a card with little memory to spare it uses smaller buffers, about
   290 MB, so there is more left for textures. In the largest views, far ground may then cast no ray-traced shadow.

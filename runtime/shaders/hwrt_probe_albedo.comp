@@ -7,6 +7,11 @@
 // one voxel may write in the same dispatch and one of them is then lost, which the next frames make up for.
 //
 // Characters are left out: they move, and would leave their colour on the places they pass.
+//
+// While the probes bounce the lamps' light (rt_ambient) the same pixels put the light the game's lamps, torches and
+// fires throw on them into the second cache, which a second kind of dispatch (pc.b.x 1) fades by pc.b.y a visit, a few
+// slices of the volume a frame. What is in the picture is written faster than it fades; what has left it fades over
+// half a minute, so a torch carried out of a room does not light it for good.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -16,13 +21,23 @@ layout(set = 0, binding = 1) uniform sampler2D u_depth;     // the game's linear
 layout(set = 0, binding = 2) uniform sampler2D u_albedo;    // the G-buffer's albedo
 layout(set = 0, binding = 3) uniform sampler2D u_class;     // the G-buffer's object classes (pf.alb.w)
 layout(set = 0, binding = 4, rgba8) uniform image3D u_vox;
+layout(set = 0, binding = 5) uniform sampler2D u_lamps;     // the game's lamp light, quarter size (pc.b.z)
+layout(set = 0, binding = 6, rgba16f) uniform image3D u_lvox;
+layout(set = 0, binding = 7) uniform sampler2D u_added;    // the light volumes' own light, half size (pc.b.w; hwrt_added.comp)
 layout(push_constant) uniform ProbeAlbedoPC {
-    ivec4 a;   // x, y: this frame's pixel of each 4x4 block; z: the G-buffer's width - 1, w: its height - 1
+    ivec4 a;   // x, y: this frame's pixel of each 4x4 block; z: the G-buffer's width - 1, w: its height - 1. Fading: z: the first slice
+    vec4 b;    // x: 1 to fade the lamps' light, y: what a visit leaves of it, z: 1 with the lamp light bound, w: 1 with u_added bound
 } pc;
 
 #include "hwrt_probe.glsl"
 
 void main() {
+    if (pc.b.x > 0.5) {
+        ivec3 q = ivec3(gl_GlobalInvocationID) + ivec3(0, 0, pc.a.z);
+        vec4 v = imageLoad(u_lvox, q);
+        if (max(v.r, max(v.g, v.b)) > 0.0) imageStore(u_lvox, q, vec4(v.rgb * pc.b.y, v.a));
+        return;
+    }
     ivec2 fp = ivec2(gl_GlobalInvocationID.xy) * 4 + pc.a.xy;
     if (fp.x > pc.a.z || fp.y > pc.a.w) return;
     float d = texelFetch(u_depth, fp, 0).x;
@@ -39,6 +54,9 @@ void main() {
                   dot(vec3(pf.vrow[0].y, pf.vrow[1].y, pf.vrow[2].y), pv),
                   dot(vec3(pf.vrow[0].z, pf.vrow[1].z, pf.vrow[2].z), pv));
     vec3 alb = texelFetch(u_albedo, fp, 0).rgb;
+    vec3 lamp = vec3(0.0);
+    if (pc.b.z > 0.5) lamp = clamp(textureLod(u_lamps, (vec2(fp) + 0.5) / vec2(pc.a.zw + 1), 0.0).rgb, 0.0, 1000.0);
+    if (pc.b.w > 0.5) lamp += clamp(textureLod(u_added, (vec2(fp) + 0.5) / vec2(pc.a.zw + 1), 0.0).rgb, 0.0, 1000.0);
     for (int c = 0; c < PROBE_CASCADES; c++) {
         ivec3 w;
         if (!vox_of(c, P, w)) continue;
@@ -47,5 +65,10 @@ void main() {
         vec4 old = imageLoad(u_vox, s);
         vec3 now = abs(old.a - mark) < 0.002 ? mix(old.rgb, alb, 0.1) : alb;
         imageStore(u_vox, s, vec4(now, mark));
+        if (pc.b.z > 0.5 || pc.b.w > 0.5) {
+            float m = floor(mark * 255.0 + 0.5);
+            vec4 ol = imageLoad(u_lvox, s);
+            imageStore(u_lvox, s, vec4(abs(ol.a - m) < 0.5 ? mix(ol.rgb, lamp, 0.1) : lamp, m));
+        }
     }
 }

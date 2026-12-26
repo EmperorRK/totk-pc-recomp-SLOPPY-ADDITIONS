@@ -87,11 +87,12 @@ uint8_t vk_matlayer_map(uint64_t content_id);
 
 // Texture handles whose id (low 20 bits) is at least VK_MATL_OWN_ID name a texture of ours, not a slot of the game's
 // texture pool (vk_texdesc.c): VK_MATL_MAP_ID + n is material map n, VK_MATL_TYPE_ID + t the value of
-// item type t (vk_itemtype.h; ids from 0xffefc to 0xffeff are free), VK_MATL_PICK_ID + l - 1 that of level l of the picked
+// item type t (vk_itemtype.h; ids from 0xffefc to 0xffefe are free), VK_MATL_PICK_ID + l - 1 that of level l of the picked
 // surfaces (vk_itempick.h). VK_MATL_LUT_ID is the live 32x4 RGBA32F profile LUT,
-// VK_MATL_SUN_ID the lighting target's full-size copy with the detailed character shadows (vk_hwrt.c char_frame).
+// VK_MATL_SUN_ID the lighting target's full-size copy with the detailed character shadows (vk_hwrt.c char_frame),
+// VK_MATL_AMB_ID the characters' ambient light from the world light probes (vk_hwrt.c char_ambient).
 enum { VK_MATL_OWN_ID = 0xffee0, VK_MATL_PICK_ID = VK_MATL_OWN_ID, VK_MATL_TYPE_ID = 0xffef0, VK_MATL_MAP_ID = 0xfff00, VK_MATL_MAPS = 254,
-       VK_MATL_LUT_ID = 0xfffff, VK_MATL_SUN_ID = 0xffffe };
+       VK_MATL_LUT_ID = 0xfffff, VK_MATL_SUN_ID = 0xffffe, VK_MATL_AMB_ID = 0xffeff };
 // A survey numbers textures with every mark up to 254 (TOTK_MATL_SURVEY), so the item types stay out of it.
 int vk_matlayer_survey(void);
 // The view and image of own id (including VK_MATL_LUT_ID); 0 when it has none (not loaded, or failed).

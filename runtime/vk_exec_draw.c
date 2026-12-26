@@ -430,11 +430,12 @@ static const GfxShader *recorded_as(const GfxShader *game, const GfxShader *fs) 
 
 // Textures an effect gives a replacement shader. They are bound like the game's own, after the shaders were found (their
 // key must not see them), and the game's come back when the draw is done.
-enum { BORROWED = 3 };
+enum { BORROWED = 4 };
 typedef struct { int slot; uint64_t game; } Borrowed;
 static void borrow(VkExec *ex, const VkFxDraw *fd, Borrowed *b) {
     const struct { uint64_t handle; int64_t slot; } want[BORROWED] = {
-        {fd->texture, fd->texture_slot}, {fd->texture2, fd->texture_slot2}, {fd->texture3, fd->texture_slot3}};
+        {fd->texture, fd->texture_slot}, {fd->texture2, fd->texture_slot2}, {fd->texture3, fd->texture_slot3},
+        {fd->texture4, fd->texture_slot4}};
     for (int i = 0; i < BORROWED; i++) {
         if (!want[i].handle || want[i].slot < 0 || want[i].slot >= 32) continue;
         uint64_t game = ex->tex[NVN_STAGE_FS][want[i].slot];
@@ -580,7 +581,7 @@ static int prepare_with(VkExec *ex, int prim, int32_t count, int restart, Borrow
 // Everything of a draw but its indices and the draw command. 0: it is left out.
 static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     if (ex->render_disabled) return 0;
-    Borrowed b[BORROWED] = {{-1, 0}, {-1, 0}, {-1, 0}};
+    Borrowed b[BORROWED] = {{-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}};
     int ready = prepare_with(ex, prim, count, restart, b);
     give_back(ex, b);
     return ready;

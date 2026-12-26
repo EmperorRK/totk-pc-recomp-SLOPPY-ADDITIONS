@@ -87,6 +87,7 @@ enum {
     VK_JOB_WATER,           // water in the G-buffer before it is lit (vk_water.c)
     VK_JOB_WET_KEEP,        // the normals are kept, for wet surfaces (vk_wet.c)
     VK_JOB_GAME_AO,         // the game's own ambient occlusion is made weaker or stronger (vk_game_ao.c)
+    VK_JOB_SCENE_LAMPS,     // the ambient target is copied before the game's light volumes add to it (vk_scene.c)
 };
 
 // Targets the plan did not meet have no img. "Lighting pass" is the game's deferred one, with its eight targets.

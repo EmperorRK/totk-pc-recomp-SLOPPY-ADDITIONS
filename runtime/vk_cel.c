@@ -435,3 +435,121 @@ const GfxShader *vk_cel_make_variant(const GfxShader *s, const char *res_json) {
     // Case B: Direct-shadow / menu / XLU deferred shaders and forward translucent cel shaders
     return soften_cel_spirv(s, w, words, res_json);
 }
+
+// ---- Characters' ambient light from the ray-traced probes (vk_hwrt.c char_ambient)
+//
+// Every composite shader of a character draw, the game's six and ours, takes the ambient light from vertex output 5 and
+// tints it by the environment mask's blue (texture handle 0x1e). The changed copy samples the texture bound in that
+// mask's place at the start of main, at the picture coordinates of vertex output 0, takes what it holds wherever the
+// shader reads input 5, and sees a mask of zeros: the light there is final. One copy a source shader, kept for good.
+
+enum {
+    SPVA_ENTRY = 15, SPVA_TYPE_VECTOR = 23, SPVA_TYPE_POINTER = 32, SPVA_FUNCTION = 54, SPVA_VARIABLE = 59,
+    SPVA_LOAD = 61, SPVA_ACCESS_CHAIN = 65, SPVA_DECORATE = 71, SPVA_SHUFFLE = 79, SPVA_CONSTRUCT = 80,
+    SPVA_EXTRACT = 81, SPVA_COPY = 83, SPVA_SAMPLE = 87, SPVA_SAMPLE_LOD = 88, SPVA_LABEL = 248,
+    SPVA_INBOUNDS_CHAIN = 66, SPVA_LINE = 8, SPVA_NO_LINE = 317,
+};
+
+static const GfxShader *make_ambient_variant(const GfxShader *s) {
+    const GfxShaderRes *texs = NULL;
+    int nt = gfx_shader_resources(s, GFX_RES_TEX, &texs), mask_b = -1;
+    for (int i = 0; i < nt; i++)
+        if (texs[i].cbuf_slot == -1 && !texs[i].separate && texs[i].handle == 30) mask_b = texs[i].binding;
+    uint64_t n = 0;
+    const uint32_t *w = gfx_shader_spirv(s, &n);
+    if (mask_b < 0 || !w || n < 5 || !w[3] || w[3] > (1u << 20)) return NULL;
+    const uint32_t bound = w[3];
+    enum { K_NONE, K_CHAIN, K_MASK };   // a component of input 5, the loaded mask
+    typedef struct { uint32_t loc1, bind1, konst, kind, comp, pointee; uint8_t is_int; } Id;   // loc1, bind1: + 1
+    Id *id = calloc(bound, sizeof *id);
+    uint32_t *out = malloc((n + 64 + n) * sizeof *out);   // no instruction grows past twice its size
+    const GfxShader *res = NULL;
+    uint32_t f32 = 0, v2 = 0, v4 = 0, zero = 0, amb = 0, ray = 0, mask = 0, mask_t = 0, entry = 0, fn = 0;
+    uint64_t k = 5;
+    int placed = 0, reads = 0, masks = 0;
+    const uint32_t r_ray = bound, r_uv = bound + 1, r_img = bound + 2, r_amb = bound + 3;
+    if (!id || !out) goto done;
+    memcpy(out, w, 5 * sizeof *out);
+    out[3] = bound + 4;
+    for (uint64_t i = 5; i < n;) {
+        const uint32_t op = w[i] & 0xffff, len = w[i] >> 16, *a = w + i + 1;
+        if (!len || i + len > n) goto done;
+        int copy = 1;
+        if (op == SPVA_ENTRY && len >= 4) entry = a[1];
+        else if (op == SPVA_DECORATE && len >= 4 && a[0] < bound) {
+            if (a[1] == 30) id[a[0]].loc1 = a[2] + 1;
+            else if (a[1] == 33) id[a[0]].bind1 = a[2] + 1;
+        } else if (op == SPV_OP_TYPE_FLOAT && len == 3 && a[1] == 32) f32 = a[0];
+        else if (op == SPV_OP_TYPE_INT && a[0] < bound) id[a[0]].is_int = 1;
+        else if (op == SPVA_TYPE_VECTOR && f32 && a[1] == f32) {
+            if (a[2] == 2) v2 = a[0];
+            else if (a[2] == 4) v4 = a[0];
+        }
+        else if (op == SPVA_TYPE_POINTER && len == 4 && a[0] < bound) id[a[0]].pointee = a[2];
+        else if (op == SPV_OP_CONSTANT && len == 4 && a[0] < bound && a[1] < bound) {
+            if (a[0] == f32 && a[2] == 0) zero = a[1];
+            else if (id[a[0]].is_int) id[a[1]].konst = a[2] + 1;
+        } else if (op == SPVA_VARIABLE && len >= 4 && !fn && a[1] < bound && a[0] < bound) {
+            if (a[2] == 1 && id[a[1]].loc1 == 6) amb = a[1];
+            else if (a[2] == 1 && id[a[1]].loc1 == 1) ray = a[1];
+            else if (a[2] == 0 && id[a[1]].bind1 == (uint32_t)mask_b + 1) mask = a[1], mask_t = id[a[0]].pointee;
+        } else if (op == SPVA_FUNCTION && len == 5) fn = a[1];
+        if (fn && fn == entry && !placed && op != SPVA_FUNCTION && op != SPVA_LABEL && op != SPVA_VARIABLE &&
+            op != SPVA_LINE && op != SPVA_NO_LINE) {
+            if (!f32 || !v2 || !v4 || !zero || !amb || !ray || !mask || !mask_t) goto done;
+            const uint32_t ins[] = {4u << 16 | SPVA_LOAD, v4, r_ray, ray,
+                                    7u << 16 | SPVA_SHUFFLE, v2, r_uv, r_ray, r_ray, 0, 1,
+                                    4u << 16 | SPVA_LOAD, mask_t, r_img, mask,
+                                    7u << 16 | SPVA_SAMPLE_LOD, v4, r_amb, r_img, r_uv, 2, zero};
+            memcpy(out + k, ins, sizeof ins);
+            k += sizeof ins / 4;
+            placed = 1;
+        }
+        if (fn && op == SPVA_LOAD && len >= 4 && a[1] < bound) {
+            if (a[2] == amb || (a[2] < bound && id[a[2]].kind == K_CHAIN)) {
+                if (!placed || fn != entry) goto done;
+                const int whole = a[2] == amb;
+                const uint32_t ins[5] = {(whole ? 4u : 5u) << 16 | (whole ? SPVA_COPY : SPVA_EXTRACT), a[0], a[1],
+                                         r_amb, whole ? 0 : id[a[2]].comp};
+                memcpy(out + k, ins, (whole ? 4 : 5) * sizeof *ins);
+                k += whole ? 4 : 5, copy = 0, reads++;
+            } else if (a[2] == mask) {
+                id[a[1]].kind = K_MASK;
+            }
+        } else if (fn && (op == SPVA_ACCESS_CHAIN || op == SPVA_INBOUNDS_CHAIN) && len >= 5 && a[2] == amb) {
+            if (len != 5 || a[1] >= bound || a[3] >= bound || !id[a[3]].konst || id[a[3]].konst > 4) goto done;
+            id[a[1]].kind = K_CHAIN, id[a[1]].comp = id[a[3]].konst - 1, copy = 0;
+        } else if (fn && len >= 5 && a[2] < bound && id[a[2]].kind == K_MASK) {
+            if (op != SPVA_SAMPLE || a[0] != v4) goto done;   // read some way this copy does not know
+            const uint32_t ins[7] = {7u << 16 | SPVA_CONSTRUCT, v4, a[1], zero, zero, zero, zero};
+            memcpy(out + k, ins, sizeof ins);
+            k += 7, copy = 0, masks++;
+        }
+        if (copy) memcpy(out + k, w + i, len * sizeof *out), k += len;
+        i += len;
+    }
+    if (placed && reads && masks) res = gfx_shader_own(out, k, gfx_shader_reflection(s));
+done:
+    free(id), free(out);
+    return res;
+}
+
+const GfxShader *vk_cel_with_ambient(const GfxShader *s) {
+    static struct { const GfxShader *from, *to; } v[24];
+    static int nv;
+    static PlatMutex lock = PLAT_MUTEX_INIT;
+    if (!s) return NULL;
+    const GfxShader *to = NULL;
+    plat_mutex_lock(&lock);
+    int i = 0;
+    while (i < nv && v[i].from != s) i++;
+    if (i < nv) to = v[i].to;
+    else if (nv < (int)(sizeof v / sizeof *v)) {
+        to = make_ambient_variant(s);
+        v[nv].from = s, v[nv++].to = to;
+        rt_log("vk_cel: composite shader #%d %s", nv, to ? "takes the characters' ambient light from the probes"
+                                                        : "has an unknown shape: characters keep the game's ambient light");
+    }
+    plat_mutex_unlock(&lock);
+    return to;
+}

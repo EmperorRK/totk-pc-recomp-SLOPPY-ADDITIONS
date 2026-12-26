@@ -527,6 +527,31 @@ int vk_wlight_list(const VkFrame *fr, float pos[WLIGHT_FOG][4], float col[WLIGHT
     return n;
 }
 
+int vk_wlight_bounce_list(const VkFrame *fr, float pos[WLIGHT_RT][4], float col[WLIGHT_RT][4]) {
+    if (!vk_wlight_wanted() || !fr->ok) return 0;
+    float d2[WLIGHT_MAX], at[WLIGHT_MAX][3];
+    const WLight *w[WLIGHT_MAX];
+    int n = 0, got = 0;
+    plat_mutex_lock(&L.lock);
+    for (int i = 0; i < WLIGHT_MAX; i++) {
+        if (!L.l[i].used) continue;
+        d2[n] = 0.0f;
+        for (int a = 0; a < 3; a++) at[n][a] = L.l[i].pos[a] - fr->cam_world[a], d2[n] += at[n][a] * at[n][a];
+        if (d2[n] <= SEE_RANGE * SEE_RANGE) w[n++] = &L.l[i];
+    }
+    // The WLIGHT_RT nearest, in the order of their slots, as nearest() picks them
+    for (int i = 0; i < n; i++) {
+        int nearer = 0;
+        for (int j = 0; j < n; j++) nearer += d2[j] < d2[i] || (d2[j] == d2[i] && j < i);
+        if (nearer >= WLIGHT_RT) continue;
+        memcpy(pos[got], at[i], sizeof at[i]), pos[got][3] = w[i]->k.reach;
+        light_col(w[i], col[got]);
+        col[got++][3] = w[i]->k.shadows ? 1.0f : 0.0f;
+    }
+    plat_mutex_unlock(&L.lock);
+    return got;
+}
+
 static struct {
     PlatMutex lock;
     int tried, ok, logged;

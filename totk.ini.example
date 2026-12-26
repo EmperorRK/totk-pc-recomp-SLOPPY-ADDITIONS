@@ -885,7 +885,8 @@
 #                                    # bounce light alone, 27=each surface's world normal as its light (x red, y
 #                                    # green, z blue), 28=the bounce light's colour cache: grey where it holds a
 #                                    # surface's colour, magenta where it does not, 29=the detailed character
-#                                    # shadows (hwrt_chars) on characters: red sun, green occlusion (0..29 live)
+#                                    # shadows (hwrt_chars) on characters: red sun, green occlusion,
+#                                    # 30=the probes' sky light (rt_ambient) alone (0..30 live)
 # Hardware RT sun shadows inside the game's sunlight: 1 (default) writes the ray-traced sun shadow into the game's
 # own sun visibility before the game adds up its lighting, so a ray-traced shadow removes direct sunlight only and
 # sky light, lamps and glowing surfaces stay as they are. 0 darkens the finished picture instead, which also dims
@@ -915,6 +916,14 @@
 # strength in percent: 100 is the amount the rays measured, which is subtle in the open because the game's ambient
 # light is strong; up to 300 exaggerates it. 0 (default) turns it off. Needs hwrt on, any mode. Live.
 # rtgi = 0
+# Hardware RT ambient light: the light probes of rtgi take the place of the game's ambient light instead of adding to
+# it. Each place gets the light of the part of the sky it sees, and the light of the game's lamps and fires and of the
+# placed lights bounces as the sun's does, more strongly than in life so it shows. Characters get the light of the place
+# they stand in, where the game gives everyone in the picture the same. The game keeps its own ambient light inside
+# houses and past 96 m. The value is how much of the game's ambient light is replaced, in percent; 0 (default) turns it off.
+# Off by default and in no rt_preset level, because 8 GB cards can already run short of memory with ray tracing on.
+# Turns on what it needs: rt_static_cache, and rtgi when that is 0. Needs hwrt on, any mode. Live.
+# rt_ambient = 0
 # Hardware RT temporal accumulation: blends each pixel's ray-traced shadow and occlusion with what the same
 # surface point had in the frame before, which removes the frame-to-frame noise of a few rays a pixel. On by
 # default; 0 shows each frame's own signal, for comparing. In a slow camera turn ray tracing flickered 18 to 25 %

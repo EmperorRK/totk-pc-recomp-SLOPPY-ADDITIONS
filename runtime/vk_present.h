@@ -76,3 +76,6 @@ int vk_cel_enabled(void);               // TOTK_CEL_SHADING
 const GfxShader *vk_cel_select(const GfxShader *fs);
 int vk_cel_is_composite(const GfxShader *fs);               // it lights characters: the game's shader or one of ours
 const GfxShader *vk_cel_with_marks(const GfxShader *fs);    // the smooth one, with materials. NULL: fs is not that
+// The composite shader fs with its ambient light read from the texture bound in the environment mask's place, per pixel,
+// instead of the vertex shader's one colour. NULL: fs has another shape than the known ones
+const GfxShader *vk_cel_with_ambient(const GfxShader *fs);
