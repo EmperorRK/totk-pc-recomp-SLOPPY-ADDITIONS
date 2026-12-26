@@ -268,6 +268,7 @@ int main() {
     prepare_ok = 1;
     folders_start(); // the production retry button calls this same helper
     check(launches == 2, "explicit retry launches again");
+    await_result(missing);   // the worker's first look, or advance() comes before the time it waits for is set
     missing = 0;
     advance(1000000000ull);
     check(await_result(0), "retry worker publishes completion");
