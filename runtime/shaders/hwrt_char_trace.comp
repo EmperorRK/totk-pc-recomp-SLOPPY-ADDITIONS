@@ -163,11 +163,14 @@ float skin_near(vec3 orig, vec3 dir, vec3 n, float rise, float tmax, vec3 k, boo
         float t = rayQueryGetIntersectionTEXT(rq, false);
         float w = max(smoothstep(k.x, k.y, t * rise), smoothstep(0.6 * tmax, tmax, t));
         uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
-        float same = abs(dot(oct_decode(u_uv.u[tri * 3u].zw), n));
+        vec3 face = oct_decode(u_uv.u[tri * 3u].zw);
+        float same = abs(dot(face, n));
         w = max(w, smoothstep(0.006, 0.02, t) * (1.0 - smoothstep(0.35, 0.75, same)));
         // Where the light only grazes a cheek the ray hardly climbs at all, and the nose's shadow would stop short of the
-        // jaw and leave a bright strip: a hit well beyond the size of a facet counts too
-        w = max(w, smoothstep(0.02, 0.05, t));
+        // jaw and leave a bright strip: a hit well beyond the size of a facet counts too. Not where the limb meets itself,
+        // which would draw a hard edge along a calf: a ray that starts past the terminator comes out of the limb a few
+        // centimetres on, and one that starts just before it runs into a bulge that looks the same way as the skin here
+        if (dot(face, dir) < 0.0) w = max(w, smoothstep(0.02, 0.05, t) * (1.0 - smoothstep(0.80, 0.95, same)));
         if (w <= dark) continue;
         if (alpha_keeps(tri,
                         rayQueryGetIntersectionBarycentricsEXT(rq, false), cutout, false)) dark = w;
@@ -219,6 +222,10 @@ void main() {
             }
             sun = lit / float(rays);
         }
+        // Near the terminator the rays above leave out what the limb hides from itself, and the game's lighting turns soft
+        // there by itself. On skin the light fades with the smooth normal instead, from a fifth of full height down to well
+        // past the terminator: the back of a calf darkens as in the game's own shadow, without the edge of a ray's hit
+        if (skin) sun *= smoothstep(-0.5, 0.2, rise);
         float env = fr.flags.z > 0.5 ? env_lit(P, L, h1 * 2.0 * PI) : -1.0;
         if (env >= 0.0) sun = min(sun, env), known = 1.0;
     }

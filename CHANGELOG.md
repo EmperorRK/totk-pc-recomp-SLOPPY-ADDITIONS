@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Ray tracing, soft shadow on the calf again:** with detailed character shadows on, the back of a bare calf had a hard,
+  wavy shadow edge since 1.9.2, where 1.9.0 was soft. The leg no longer shades itself with a hard edge; the nose and
+  chin shadows are kept.
 - **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
   camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
 
