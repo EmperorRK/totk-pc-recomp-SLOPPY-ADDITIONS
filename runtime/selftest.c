@@ -1,5 +1,5 @@
 // --selftest: the modules in guest memory, the table that finds the function for an address, calls into functions of ours, and
-// the memory calls of the kernel. Without game files, so tools/build_game.py runs it on every build.
+// the memory calls of the kernel. It needs no game files.
 #include "selftest.h"
 #include <stdio.h>
 #include <string.h>

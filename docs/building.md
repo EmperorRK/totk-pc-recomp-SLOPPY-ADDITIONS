@@ -129,13 +129,12 @@ omfs`): no build step reads it, and
    ```
 
    A build into another `--out` (a task build, or a private lift of a patch change with `--gen generated\<ver>-<tag>`)
-   hardlinks the objects of the main build `build\<ver>` and compiles only `runtime/` and the generated files whose
-   compile differs. An object is reused when the main `build.ninja` has the same compiler, flags and rule, the main
-   build is up to date, and every file its compile read according to the main Ninja deps log (the `.c`, the `runtime/`
-   and generated headers, the system headers) has the same bytes in this build's trees and has not changed since the
-   object was written, and neither has the compiler. A lift that changes one patch site then compiles one or two chunks
-   instead of all of them. The build prints `reused N of M generated objects`; `--verbose` lists the others with the
-   reason, and `--full-build` compiles everything.
+   hardlinks the objects of the main build `build\<ver>` and compiles only `runtime/` and the generated files that differ.
+   The main build keeps a recipe of each object in `obj/recipes.json`: the compiler, the flags, and the contents of every
+   file the compile read, by their place in `runtime/` and the generated C. An object is taken when this build's recipe is
+   the same (`tools/build_objects.py`). A lift that changes one patch site then compiles one or two files instead of all of
+   them. The build prints `reused N of M generated objects`; `--verbose` lists the others with the reason, and
+   `--full-build` compiles everything.
    `--patches` builds in the frame-rate, resolution and other patch sets, switchable at run time. The link copies
    `SDL3.dll`, `libiconv-2.dll` and `libopus-0.dll` next to the exe.
    For Xbox and PlayStation button prompts, run `make_romfs_patches.py` twice more for each, with `--prompts xbox`,

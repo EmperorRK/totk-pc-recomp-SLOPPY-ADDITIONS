@@ -2614,7 +2614,7 @@ def runtime_key(ctx):
     clang = '\n'.join(line for line in subprocess.run([str(layout.clang), '--version'], capture_output=True,
                                                        text=True).stdout.splitlines()
                       if not line.startswith(('InstalledDir:', 'Configuration file:')))
-    tools = [layout.tools / n for n in ('build_game.py', 'romfs_index.py', 'check_content.py', 'check_isa.py')]
+    tools = [layout.tools / n for n in ('build_game.py', 'build_file.py', 'build_kit.py', 'build_objects.py', 'build_parts.py', 'romfs_index.py', 'check_content.py', 'check_isa.py')]
     return fingerprint('runtime-1', cpu, layout.runtime_lib_for(cpu), layout.runtime, layout.deps or 'system',
                        layout.sysroot or 'host', *tools, clang, *[d.name for d in layout.dlls])
 

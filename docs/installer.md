@@ -473,7 +473,7 @@ repository's root; the copy in the repository alone does nothing.
   which file is damaged.
 - Unsigned exe: SmartScreen warns on first start, and antivirus heuristics may flag the `totk.exe` the setup builds
   (README, "Antivirus warnings"). Both exes carry version information (`runtime/versioninfo.inc`, version from
-  `tools/build_game.py` `version_header`), since an exe without it scores as more suspicious.
+  `tools/build_parts.py` `version_header`), since an exe without it scores as more suspicious.
 - NSZ and XCZ input (game files compressed by the nsz tool: NCAs stored as NCZ, their sections decrypted and
   compressed with zstd): the check step tells them by their content, not their name (an NSP or XCI holding NCZ files),
   so the file dialog has one filter for all four. It unpacks each into `<temp>/unpacked/<base|update>.nsp`
