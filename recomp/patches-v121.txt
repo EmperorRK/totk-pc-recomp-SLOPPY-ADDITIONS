@@ -62,6 +62,16 @@ site cloth main 495368 39468668 @call:main+472bb50 39468668   # ldrb w8, [x19, #
 # Havok's simulate step goes through the runtime, which runs it in steps of 1/30 s (runtime/cloth_fixed.c).
 site clothstep main 48f828 14000002 150a70ce   # b body -> b main+472bb60
 
+# The paraglider follows the stick by 10% of the way in every update, so above 30 fps Link changed direction faster, about twice
+# as fast at 60 fps. With k = 0.1 and r the update's length in 1/30 s the share becomes k * r / (1 + k / 2 * (r - 1)): k itself
+# at r = 1, and close to 1 - (1 - k)^r at other frame rates. The way ends at Link's present speed plus a step, and the function
+# that adds the step scales it by r. Both together would speed him up too slowly, so that function is handed the steps / r.
+set glide    TOTK_HIGHFPS_FIX    1
+site glide main 1d6edd4 4ea01c02 4ea01c02 f00145e8 f9478508 f9400108 bd400903 1e231842 1e23196b   # mov v2.16b, v0.16b
+#   the same; adrp x8, main+0x462d000; ldr x8, [x8, #0xf08]; ldr x8, [x8]; ldr s3, [x8, #8] (r); fdiv s2, s2, s3; fdiv s11, s11, s3 (move_speed has a site behind it)
+site glide main 1d6ee30 2d448a81 2d448a81 f00145e8 f9478508 f9400108 bd400903 1e2c1004 1e2e1006 1e200884 1e263867 1e270884 1e262884 1e230800 1e241800   # ldp s1, s2, [x20, #0x24]
+#   the same load; r into s3 as above; then the formula on s4 (k)
+
 # Trampolines threw Link less high above 30 fps. The bounce is weakened when 30 / (ratio x slow motion) is over 100,
 # which is meant to detect slow motion and also sees a short frame. Times the ratio, only the slow motion is left.
 site bounce main bda798 bd402900 bd402900 bd403901 1e210800   # ldr s0, [x8, #0x28] -> ldr s0, [x8, #0x28]; ldr s1, [x8, #0x38]; fmul s0, s0, s1
