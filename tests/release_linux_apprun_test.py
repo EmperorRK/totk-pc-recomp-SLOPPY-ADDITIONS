@@ -16,8 +16,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools'))
-from make_release_linux import APPRUN  # noqa: E402
+APPRUN = (ROOT / 'installer' / 'core' / 'AppRun').read_text(encoding='utf-8')
 
 # In the place of the bundled Python: the setup's files come after the player's packages, as totk-release.pth adds them
 PYTHON3 = '''
@@ -26,8 +25,8 @@ mount, *asked = sys.argv[1:]
 site.addsitedir(mount)
 if asked[0] == '-m':
     asked[1:2] = [asked[1], importlib.util.find_spec(asked[1].split('.')[0]).origin]
-names = 'PYTHONDONTWRITEBYTECODE', 'TCL_LIBRARY', 'TK_LIBRARY'
-print(json.dumps({'asked': asked, 'env': [os.environ.get(n) for n in names], 'cwd': os.getcwd()}))
+print(json.dumps({'asked': asked, 'frozen': os.environ.get('PYTHONDONTWRITEBYTECODE'),
+                  'tk': [os.environ.get('TCL_LIBRARY', ''), os.environ.get('TK_LIBRARY', '')]}))
 sys.exit(7)
 '''
 GAME = '#!/bin/sh\npwd\nfor a in "$@"; do echo "<$a>"; done\nexit 9\n'
@@ -95,9 +94,9 @@ def main():
                 need(Path(said['asked'].pop(2)).samefile(mount / 'installer/__init__.py'), f'{args}: takes the player\'s installer')
             need(said['asked'][-len(gets) or len(said['asked']):] == gets and len(said['asked']) == len(gets) + (1 if runs.endswith('.py') else 2),
                  f'{args}: hands on {said["asked"]}')
-            frozen, tcl, tk = said['env']
-            need(frozen == '1', f'{args}: Python would write into the mount')
-            need(same(tcl or '', mount / 'python/lib/tcl9.0') and same(tk or '', mount / 'python/lib/tk9.0'), f'{args}: Tk is looked for in {tcl} and {tk}')
+            need(said['frozen'] == '1', f'{args}: Python would write into the mount')
+            need(all(same(got, mount / 'python/lib' / lib) for got, lib in zip(said['tk'], ('tcl9.0', 'tk9.0'))),
+                 f'{args}: the window library is looked for in {said["tk"]}')
         # --play: the game the setup has built, in its folder; its exit code is the answer
         need(start('--play').returncode == 2, '--play without a game: another exit code than 2')
         put(mount / 'game/totk', GAME)

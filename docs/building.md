@@ -245,9 +245,9 @@ A change to the settings menu (`runtime/ui/`) or the choice of its language (`ru
 `python tests\menu_parts_test.py --out build\menu-parts` (add `--cxx` and `--cc` when Clang is not on PATH): the
 input, the test script, the lists, the texts of the mods, the Amiibo folder and, on Windows, the window messages. It
 opens no window and needs no game.
-HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
-Set `HUD_TEST_ROMFS` to a verified extracted RomFS directory to include a real-archive comparison against the
-pre-port layout generator; all game-derived temporary data stays under `build/`.
+A change to the menus of other screen shapes (`tools/ultrawide_layout.py`) passes `.venv-py314\Scripts\python
+tests\hud_layout_test.py`: where every pane lands on wide and tall screens, on an archive the test makes itself. With
+`HUD_TEST_ROMFS=build\extracted\<ver>\romfs` the same rules are checked on the game's own archive.
 `python tests/romfs_shapes_check.py --cc <clang>` compiles the production folder-selection and preparation helpers
 to check canonical aliases, capped/full fallback, prompt arguments, the missing 16:9 prompts and generation
 deduplication without game files. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
