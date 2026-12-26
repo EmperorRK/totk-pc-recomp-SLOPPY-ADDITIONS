@@ -180,20 +180,24 @@ int main(void) {
 
     vkv_open(), vkv_open();
     CHECK(samplers == 2 && buffers == 2 && !zeros[0] && !zeros[VKV_ZEROS - 1]);
-    static const uint16_t kinds[] = {1, 0x101, 3, 0x103, 4, 5, 0x105, 0x203, 0x303, 2};
-    static const uint8_t dims[] = {0, 4, 1, 5, 2, 3, 6, 1, 5, 1};   // the VkImageViewType each must have
+    static const uint16_t kinds[] = {1, 0x101, 3, 0x103, 4, 5, 0x105, 0x203, 0x303, 2, 0x401, 0x403, 0x503, 0x405, 0x505, 0x603};
+    static const uint8_t dims[] = {0, 4, 1, 5, 2, 3, 6, 1, 5, 1, 0, 1, 5, 3, 6, 1};   // the VkImageViewType each must have
     for (int round = 0; round < 2; round++)
-        for (int k = 0; k < 10; k++)
+        for (int k = 0; k < 16; k++)
             for (int st = 0; st < 2; st++)
                 for (int f = 0; f < 256; f++) {
                     VkImageView a = vkv_no_image(kinds[k], st, (uint8_t)f);
                     const Made *m = &made[(uintptr_t)a - 1];
                     const VkImageCreateInfo *c = &blank[(uintptr_t)m->image - 0x10001];
                     CHECK(m->live && m->s.type == (st && (kinds[k] & 0xff) == 5 ? 5u : dims[k]) && m->s.format == (uint32_t)c->format);
+                    if (k > 9 && st) continue;   // nothing compares a storage image
+                    CHECK(m->s.aspect == (k > 9 ? 2u : 1u) && (k <= 9 || (c->format == VK_FORMAT_D32_SFLOAT && c->usage == VK_IMAGE_USAGE_SAMPLED_BIT)));
+                    CHECK(k > 9 || c->usage == (VK_IMAGE_USAGE_SAMPLED_BIT | (c->samples > 1 ? 0u : (uint32_t)VK_IMAGE_USAGE_STORAGE_BIT)));
                     CHECK((c->samples > 1) == !!(kinds[k] & 0x200) && c->arrayLayers == m->s.layers);
                     CHECK((m->s.type != 3 && m->s.type != 6) || (m->s.layers == 6 && c->flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT));
                     if (st && f == 11 && k < 7) CHECK(c->format == VK_FORMAT_R32_UINT);
                     if (st && f == 39 && k < 7) CHECK(c->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32);
+                    if (k > 9) continue;
                     if (!st || k == 7 || k == 8 || !f || f == 25 || f > 39) CHECK(c->format == VK_FORMAT_R8G8B8A8_UNORM);
                 }
     int was = blanks;

@@ -10,7 +10,7 @@
 #include "vk_rec.h"
 #include "vk_rt_mat.h"
 
-enum { IS_ARRAY = 0x100, IS_MS = 0x200 };   // GfxShaderRes.type
+enum { IS_ARRAY = 0x100, IS_MS = 0x200, IS_SHADOW = 0x400 };   // GfxShaderRes.type
 
 // ---- what a view shows
 
@@ -175,7 +175,7 @@ void vk_exec_image_gone(VkImage image) {
 // ---- stand-ins
 
 typedef struct { VkImage image; VmaAllocation mem; VkImageView view; } Blank;   // view: atomic, 0 until it can be used
-enum { BLANK_2D_MS = VK_IMAGE_VIEW_TYPE_CUBE_ARRAY + 1, BLANK_2D_MS_ARRAY, BLANK_KINDS, FORMATS = 40 };
+enum { BLANK_2D_MS = VK_IMAGE_VIEW_TYPE_CUBE_ARRAY + 1, BLANK_2D_MS_ARRAY, BLANK_KINDS, DEPTH = 40, FORMATS };
 
 VkvNothing vkv_nothing;
 static Blank blank[BLANK_KINDS][FORMATS];
@@ -196,12 +196,14 @@ static const VkFormat formats[FORMATS] = {
     F(R8G8B8A8, UNORM), F(R8G8B8A8, SNORM), F(R8G8B8A8, UINT), F(R8G8B8A8, SINT),
     F(R16G16B16A16, SFLOAT), F(R16G16B16A16, UNORM), F(R16G16B16A16, SNORM), F(R16G16B16A16, UINT), F(R16G16B16A16, SINT),
     F(R32G32B32A32, SFLOAT), F(R32G32B32A32, UINT), F(R32G32B32A32, SINT),
-    F(A2B10G10R10, UNORM_PACK32), F(A2B10G10R10, UINT_PACK32), F(B10G11R11, UFLOAT_PACK32)
+    F(A2B10G10R10, UNORM_PACK32), F(A2B10G10R10, UINT_PACK32), F(B10G11R11, UFLOAT_PACK32),
 #undef F
+    [DEPTH] = VK_FORMAT_D32_SFLOAT,   // none of the translator's: for lookups that compare, which a colour format cannot do
 };
 
 static VkImageView make_blank(Blank *b, int kind, VkFormat format) {
     int ms = kind >= BLANK_2D_MS;
+    VkImageAspectFlags aspect = format == formats[DEPTH] ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     VkImageViewType t = kind == BLANK_2D_MS ? VK_IMAGE_VIEW_TYPE_2D : ms ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : (VkImageViewType)kind;
     int cube = t == VK_IMAGE_VIEW_TYPE_CUBE || t == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
     const VkImageCreateInfo ii = {
@@ -211,9 +213,9 @@ static VkImageView make_blank(Blank *b, int kind, VkFormat format) {
                                                                                         : VK_IMAGE_TYPE_2D,
         .format = format, .extent = {1, 1, 1}, .mipLevels = 1, .arrayLayers = cube ? 6 : 1,
         .samples = ms ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT,
-        .usage = VK_IMAGE_USAGE_SAMPLED_BIT | (ms ? 0 : VK_IMAGE_USAGE_STORAGE_BIT)};
+        .usage = VK_IMAGE_USAGE_SAMPLED_BIT | (ms || format == formats[DEPTH] ? 0 : VK_IMAGE_USAGE_STORAGE_BIT)};
     const VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    const VkvSpec s = {.format = format, .type = t, .aspect = VK_IMAGE_ASPECT_COLOR_BIT, .levels = 1, .layers = ii.arrayLayers,
+    const VkvSpec s = {.format = format, .type = t, .aspect = aspect, .levels = 1, .layers = ii.arrayLayers,
                        .swizzle = {NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_G, NVN_TEXTURE_SWIZZLE_B, NVN_TEXTURE_SWIZZLE_A}};
     VkImageView view;
     if (vmaCreateImage(vk_ctx()->vma, &ii, &ai, &b->image, &b->mem, NULL) != VK_SUCCESS || make_view(b->image, &s, &view) != VK_SUCCESS)
@@ -224,7 +226,7 @@ static VkImageView make_blank(Blank *b, int kind, VkFormat format) {
         .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
         .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = b->image,
-        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, ii.arrayLayers}};
+        .subresourceRange = {aspect, 0, 1, 0, ii.arrayLayers}};
     const VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &bar};
     vkCmdPipelineBarrier2(vk_upload_begin(), &di);
     vk_upload_end();
@@ -235,7 +237,8 @@ VkImageView vkv_no_image(uint16_t type, int storage, uint8_t format) {
     int kind = vkv_type(type);
     if (type & IS_MS) kind = type & IS_ARRAY ? BLANK_2D_MS_ARRAY : BLANK_2D_MS, format = 0;
     else if (storage && (kind == VK_IMAGE_VIEW_TYPE_CUBE || kind == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)) kind = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-    if (!storage || format >= FORMATS || formats[format] == formats[0]) format = 0;
+    if (!storage || format >= DEPTH || formats[format] == formats[0]) format = 0;
+    if (type & IS_SHADOW && !storage && kind != VK_IMAGE_VIEW_TYPE_3D) format = DEPTH;
     Blank *b = &blank[kind][format];
     VkImageView view = __atomic_load_n(&b->view, __ATOMIC_ACQUIRE);
     if (view) return view;
