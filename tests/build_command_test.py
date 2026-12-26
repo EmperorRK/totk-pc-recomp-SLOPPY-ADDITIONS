@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -364,19 +365,35 @@ class WholeBuildTest(Folder):
         self.build(out='home', home='home')
         self.build(out='mine', home='home')
         name = 'gen/main/main_0001.c'
-        self.write({name: GAME[name].replace('2;', '22;')})
+        other = GAME[name].replace('2;', '22;')
+        self.write({name: other})
+        when = (self.dir / name).stat()
         self.assertIn('reused 4 of 5', self.build(out='mine', home='home'))
         self.runs('mine', '1 22 3 4 5 6 7 8')
         self.write({name: GAME[name]})
         self.assertIn('reused 5 of 5', self.build(out='mine', home='home'))
         self.assertEqual(self.compiled, [])
         self.runs('mine')
+        # the other one again with its old date: Ninja remembers making that object, but another lies there now
+        self.write({name: other})
+        os.utime(self.dir / name, ns=(when.st_atime_ns, when.st_mtime_ns))
+        self.build(out='mine', home='home')
+        self.runs('mine', '1 22 3 4 5 6 7 8')
+
+    def test_a_header_that_changes_while_it_is_compiled(self):
+        def change(b):
+            compile_all = b.compile
+            b.compile = lambda: (compile_all(), time.sleep(0.05), self.write({'runtime/cpu.h': '#pragma once\n#define ONE 111\n'}))
+        self.build(out='home', home='home', change=change)
+        self.assertIn('reused 3 of 5', self.build(out='mine', home='home'))
+        self.runs('mine', '111 2 3 4 5 6 7 8')
 
     def test_what_the_main_build_cannot_give(self):
         self.build(out='home', home='home')
         # a header of the lift's own that would now be found before runtime/'s
-        self.write({'gen/cpu.h': '#pragma once\n#define ONE 1\n'})
+        self.write({'gen/cpu.h': '#pragma once\n#define ONE 9\n'})
         self.assertIn('reused 3 of 5', self.build(out='mine', home='home'))
+        self.runs('mine')
         (self.dir / 'gen/cpu.h').unlink()
         # an object that is no longer what the compiler wrote
         o = self.dir / 'home/obj/sdk/sdk_table.o'
@@ -392,12 +409,14 @@ class WholeBuildTest(Folder):
     @unittest.skipUnless(shutil.which('llvm-ar', path=str(Path(CC or '.').parent)), 'no llvm-ar')
     def test_the_library_of_a_release(self):
         lib = self.dir / 'lib' / build_file.LIBRARY
+        self.write({'runtime/alone.c': 'int nobody_calls_it(void) { return 0; }\n'})
         self.build('--make-runtime-lib', out='lib')
-        self.assertEqual(self.compiled, ['hostfn.c', 'main.c'])
+        self.assertEqual(self.compiled, ['alone.c', 'hostfn.c', 'main.c'])
         self.build('--runtime-lib', lib)
         self.assertEqual(len(self.compiled), 7)
         self.assertNotIn('main.c', self.compiled)
         self.runs()
+        self.assertIn(' nobody_calls_it\n', (self.dir / 'game/totk.sym').read_text())
         # a new release with the same dates
         side, st = self.dir / 'runtime/side.c', (self.dir / 'runtime/side.c').stat()
         self.write({'runtime/side.c': '#include "patches.h"\nint side(void) { return OF_ONE_VERSION * 11; }\n'})
