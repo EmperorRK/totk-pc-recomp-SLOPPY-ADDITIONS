@@ -27,7 +27,7 @@ static void file(const char *path) {
         memcpy(&was, a + i, 4), memcpy(&now, b + i, 4);
         if (was == now) continue;
         words++;
-        CHECK(was == HOUSE_BASE && now == HOUSE_ROOMS, "%s: %d -> %d at %#zx", path, was, now, i);
+        CHECK(was == HOUSE_BASE && now == HOUSE_BUILD, "%s: %d -> %d at %#zx", path, was, now, i);
     }
     printf("%s: %d limits, %d words differ\n", path, k, words);
     CHECK(k == 6 && words == k, "%s: %d limits reported, %d words differ, 6 expected", path, k, words);

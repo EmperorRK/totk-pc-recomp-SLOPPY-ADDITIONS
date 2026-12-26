@@ -196,7 +196,7 @@ changes the upgrade requirement after a restart.
 
 Descend and the higher Ultrahand limit are on by default (the limit works on 1.2.1 and 1.4.3). Durability numbers, Hide
 item sparkle and Hide quest hint start off. [Bigger dream home](mods.md#bigger-dream-home)
-gives the house in Tarrey Town 128 rooms and starts off too. **Saves:** Quick save and load (game 1.4.3, with its `F6` / `F7` keys shown in a row that opens Keybinds), and
+gives the house in Tarrey Town 32 rooms and starts off too. **Saves:** Quick save and load (game 1.4.3, with its `F6` / `F7` keys shown in a row that opens Keybinds), and
 *Save commit backups* and *Save boot snapshots*, how many automatic save backups stay in `save-backup` (3 and 10).
 
 | row | what it does |

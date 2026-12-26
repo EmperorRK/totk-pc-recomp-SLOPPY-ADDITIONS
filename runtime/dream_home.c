@@ -1,5 +1,5 @@
-// The larger Dream Home (TOTK_DREAM_HOME, "Bigger dream home"): 128 rooms at the building site in Tarrey Town in place
-// of 15.
+// The larger Dream Home (TOTK_DREAM_HOME, "Bigger dream home"): 32 rooms at the building site in Tarrey Town in place
+// of 15, with room for 128 in the object and in the save.
 //
 // The game keeps the house in one object, the controller of the building site (made at main+0x124cb44 of 1.2.1,
 // main+0x194e684 of 1.4.3; 0x12b8 bytes). It starts with 15 room records of 0xa8 bytes at +0x20 and goes on at +0x9f8
@@ -16,7 +16,7 @@
 // The save counts rooms without the gap, 0 to 127 (slot_of and saved_of): load and save turn the indices over where a
 // connection names its rooms. The room table in the save is made longer by runtime/house_schema.c, and both parts are
 // on together or not at all (dream_home_schema_served): the game does not save a house whose table has another length.
-// The shop has a 15 of its own in its event flow, raised by runtime/house_flow.c.
+// The shop has a 15 of its own in its event flow, raised to 32 by runtime/house_flow.c: more rooms do not survive building.
 #include "dream_home.h"
 
 #include <stdint.h>
@@ -393,7 +393,7 @@ int dream_home_refused(void) { return refused; }
 static int flow_patch(uint8_t *raw, size_t size, void *ctx) {
     (void)ctx;
     int changed = house_flow_patch(raw, size);
-    if (changed > 0) rt_log("dream home: the shop gives out up to %d rooms (%d checks)", HOUSE_ROOMS, changed);
+    if (changed > 0) rt_log("dream home: the shop gives out up to %d rooms (%d checks)", HOUSE_BUILD, changed);
     else rt_log("dream home: %s; the shop keeps the limit it has", changed ? "the shop's event cannot be read"
                                                                           : "no check for 15 rooms in the shop's event");
     return changed > 0;

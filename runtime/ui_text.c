@@ -2610,7 +2610,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_CHEATS] = "Cheats",
     [UI_MENU_TAB_QOL] = "Quality of life",
     [UI_MENU_DREAM_HOME] = "Bigger dream home",
-    [UI_MENU_DREAM_HOME_DESC] = "Your house in Tarrey Town holds 128 rooms instead of 15, and the shop there stocks 99 of most "
+    [UI_MENU_DREAM_HOME_DESC] = "Your house in Tarrey Town holds 32 rooms instead of 15, and the shop there stocks 99 of most "
                                 "rooms. Restart required. Keep this on once you have more than 15 rooms: with it off, the "
                                 "game drops the rest. Leave Ultrahand part unlimited on for large builds.",
     [UI_MENU_DREAM_HOME_REFUSED] = "Off for this start: a mod changes the same game code or the save data of the house, so it "
