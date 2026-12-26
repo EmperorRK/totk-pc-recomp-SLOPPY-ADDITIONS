@@ -85,6 +85,13 @@ site cursor main ec3d9c bd400361 f94002e9 bd400930 1e300800 bd400361   # ldr s1,
 site cursor main 1d48d64 1e2a198c 1e2a198c bd400a90 1e30098c   # fdiv s12, s12, s10 -> fdiv s12, s12, s10; ldr s16, [x20, #8]; fmul s12, s12, s16
 site cursor main 1d484e4 1e200923 1e200923 bd400a90 1e300863   # fmul s3, s9, s0 -> fmul s3, s9, s0; ldr s16, [x20, #8]; fmul s3, s3, s16
 
+# Link swims towards the speed the stick asks for by 17.5% of the way in every update, so above 30 fps he got going faster:
+# about twice as fast at 60 fps. With k = 0.175, r the update's length in 1/30 s and q = k / -ln(1 - k), the share becomes
+# k * r / (q + r * (1 - q)): k itself at r = 1, and close to 1 - (1 - k)^r at other frame rates.
+set swim     TOTK_HIGHFPS_FIX    1
+site swim main 1d877a8 bd44b126 bd44b126 d0014529 f9478529 f9400129 bd400924 52a7ed09 729c3b69 1e270125 1e2e1007 1e2538e7 1e2408e7 1e2528e7 1e2408c6 1e2718c6   # ldr s6, [x9, #0x4b0]
+#   the same load; adrp x9, main+0x462d000; ldr x9, [x9, #0xf08]; ldr x9, [x9]; ldr s, [x9, #8] (r); then the formula, with the result in s6
+
 # Doors that wait for a wheel to turn (issues #330, #984: Riogok, Turakamik, the Wind Temple). The check
 # (ActorCheckRotateModule, main+0x21350c0) calls a wheel turning when it moved more than a fixed angle since the last
 # update, an angle meant for 1/30 s, so above 30 fps no wheel is fast enough. 1.4.3 takes the frame's length into
