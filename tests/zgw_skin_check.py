@@ -261,6 +261,31 @@ class Strokes(unittest.TestCase):
         self.assertTrue((out[:, :40] == 0).all())                               # the background stays black
         self.assertLess(np.abs(out[50:70, 40:60] - (160, 120, 95)).max(), 3)    # no black pulled into the skin
 
+    def test_a_pattern_keeps_its_edge_under_a_stroke(self):
+        import zgw_skin
+        skin = np.zeros((400, 400), np.float32)
+        skin[20:380, 20:380] = 1
+        area = np.zeros((400, 400), np.float32)
+        area[150:250, 60:340] = 1   # strokes found on the plain tone, lying across the pattern's edge
+        plain = np.full((400, 400, 3), 120, np.float32) * skin[..., None]
+        plain[195:203, 80:320] -= 8
+        got, patterned = zgw_skin.clean_colour(plain, area, [], skin)
+        self.assertFalse(patterned)
+        self.assertTrue(np.array_equal(got, zgw_skin.fill(plain, area, skin=skin)))
+
+        clean = np.full((400, 400, 3), 200, np.float32)
+        clean[:, 200:] = 32
+        clean[:, 199:201] = (150, 150, 150), (80, 80, 80)   # the soft edge as drawn
+        clean *= skin[..., None]
+        drawn = clean.copy()
+        drawn[195:203, 80:320] -= 8
+        got, patterned = zgw_skin.clean_colour(drawn, area, [], skin)
+        self.assertTrue(patterned)
+        self.assertTrue(np.array_equal(got[:, 198:202], drawn[:, 198:202]))   # the edge is untouched
+        away = np.ones((400, 400), bool)
+        away[:, 196:204] = False
+        self.assertLess(np.abs(got - clean)[away].max(), 1)                   # and the stroke is gone on both colours
+
     def test_finds_the_blush_hatching(self):
         import zgw_skin
         face = np.full((512, 512, 4), 255, np.uint8)

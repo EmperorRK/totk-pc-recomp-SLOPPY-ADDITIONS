@@ -89,19 +89,15 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Bigger dream home, fixed:** the shop now stops at 32 rooms instead of 128. Above that the game stopped at "I'm done",
+  or lost rooms (`dream_home`).
+- **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
+  while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
+- **ZGW's two-colored skin, fixed:** with cel shading off, Zelda's dark and light patterned skin had blurry grey spots
+  down the back, under the breasts and at the collarbones. The pattern is sharp again. The update makes the skin again.
 - **Ray tracing, soft shadow on the calf again:** with detailed character shadows on, the back of a bare calf had a hard,
   wavy shadow edge since 1.9.2, where 1.9.0 was soft. The leg no longer shades itself with a hard edge; the nose and
   chin shadows are kept.
-- **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
-  camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
-- **Bigger dream home, fixed:** the shop now stops at 32 rooms instead of 128. Above that the game stopped at "I'm done",
-  or lost rooms (`dream_home`).
-
-- **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
-  while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
-||||||| parent of b8dac2b12 (Raise the game data's queue of Vector3 array writes for a dream home of 128 rooms)
-- **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
-  camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
 
 ## 1.9.2 — 2026-12-25
 
@@ -136,7 +132,6 @@ Highlights:
   `water_foam`, `water_glow`), both off by default. Foam gathers where the water meets the shore and around rocks, posts and
   legs, and waves glow when the sun stands behind them. With *Finer waves* on, water far away also sparkles less.
   ([details](docs/graphics-suite.md#realistic-water))
-||||||| parent of 6fbb37268 (A waiting save held open by another program no longer hides the newer one)
 - **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
   45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
 - **SMAA with DLAA:** the SMAA cost note no longer says to keep DLAA off. The two work together: SMAA smooths the edges DLAA
