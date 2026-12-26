@@ -25,7 +25,7 @@
 #include "host.h"
 #include "ov.h"
 #include "platform/platform.h"
-#include "resolution.h"
+#include "resolution_own.h"
 #include "ui_text.h"
 
 // ---- the part of the patch page this file writes; recomp/patches.py lists who has the rest

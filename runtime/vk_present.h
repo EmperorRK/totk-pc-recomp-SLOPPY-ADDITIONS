@@ -1,6 +1,7 @@
 // The picture's way to the window, and what is done to it there. On threads of our own. Included through vk.h.
 #pragma once
 #include "gfx.h"
+#include "png.h"
 #include "vk_device.h"
 
 // ---- presents (gfx_present.c)
@@ -75,6 +76,3 @@ int vk_cel_enabled(void);               // TOTK_CEL_SHADING
 const GfxShader *vk_cel_select(const GfxShader *fs);
 int vk_cel_is_composite(const GfxShader *fs);               // it lights characters: the game's shader or one of ours
 const GfxShader *vk_cel_with_marks(const GfxShader *fs);    // the smooth one, with materials. NULL: fs is not that
-
-int rt_write_png_try(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);    // boot.c. 0: it could not
-void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);       // then the game stops

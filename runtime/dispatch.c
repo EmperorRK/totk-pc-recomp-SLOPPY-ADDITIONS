@@ -1,340 +1,271 @@
-// Indirect-branch dispatch: guest address -> lifted function, O(1).
+// Jumps to addresses that are known at run time only (dispatch.h).
 //
-// Layout of the table: one uint32_t slot per 4-byte guest instruction over [lo, hi), where lo is the lowest function
-// start of any module and hi is past the highest. A slot is 0 when no function starts there, else the host function's
-// address minus `anchor` (an address just below the lowest host function), so 4 bytes are enough as long as all lifted
-// code lies within 4 GiB, which a single PE image guarantees. Memory: 4 bytes per 4 guest bytes, i.e. the size of the
-// guest range covered. The gaps between code ranges (rodata, data, bss, alignment) are reserved but never written, so
-// the OS never backs them with RAM; resident memory is about the total .text size of the modules.
-//
-// The table is filled once by rt_dispatch_init and then made read-only, so any number of threads read it without
-// locks or per-thread caches. Host (HLE) functions at addresses outside the modules live in a small hash table that
-// is also fixed at init; they are looked up only after the flat table misses.
+// The lifted functions are found in one table over the code of all modules, with four bytes for each instruction: 0 where no
+// function starts, else how far the C function lies behind an address just below the first of them. The memory between the
+// modules' code is never touched, so it costs address space only. The table is written once and read-only from then on.
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 #include "dispatch.h"
 #include "host.h"
 #include "loadwin.h"
 #include "platform/platform.h"
 #include "pltdirect.h"
 
-#include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-
-#define TABLE_SPAN_LIMIT (1ull << 30)   // guest bytes covered by the table, and its size in bytes
-#define HOST_CAP 8192                   // host function registry, power of two
-#define MAX_MODULES 16
-
-// Hot data read by every rt_dispatch: one cache line.
-static struct __attribute__((aligned(64))) {
-    const uint32_t *slot;
-    uintptr_t anchor;
-    uint64_t lo;
-    uint64_t slots;
-} D;
-
 const char RT_ABI_NAME(RT_LIFTED_ABI) = 1;
 
-static const RtModule *g_mods[MAX_MODULES];   // sorted by base
-static int g_nmods;
-static bool g_ready;
-static uint64_t g_table_bytes, g_functions;
+static struct __attribute__((aligned(64))) {   // all that a jump reads
+    const uint32_t *offsets;
+    uintptr_t code;
+    uint64_t first, slots;                     // the address of slot 0, and how many there are; none until the table is built
+} table;
+static uint64_t function_count;
 
-static struct { uint64_t addr; GuestFn fn; } g_host[HOST_CAP];
-static uint64_t g_nhost;
+enum { MOST_MODULES = 16 };
+static const RtModule *modules[MOST_MODULES];
+static int module_count;
 
-// TOTK_KWORK (rt_kwork): the host-function window (hostfn.c hostfn_register: RT_HOSTFN_BASE + 16 * i for slots
-// 0..n-1, every one registered to hostfn_entry) is found by a range check instead of host_lookup's hash. Guest calls to
-// the window take dispatch_slow about 0.6 million times a second in 1.4.3 play. bytes: the length of the run of
-// registered addresses from RT_HOSTFN_BASE that share one function, 0 with the switch off.
-static struct __attribute__((aligned(64))) {
-    uint64_t bytes;
-    GuestFn fn;
-    int mode;
-} W;
-
-void rt_fatal(const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    char why[512];   // the message for the loading window (loadwin.h lw_fatal)
-    va_list aq;
-    va_copy(aq, ap);
-    vsnprintf(why, sizeof why, fmt, aq);
-    va_end(aq);
-    rt_log_raw("FATAL: ", 7);
-    rt_vlogf(fmt, ap);
-    rt_log_raw("\n", 1);
-    va_end(ap);
-    // A failed allocation (malloc, realloc, VirtualAlloc) means the commit limit was reached: this line tells a leak of
-    // ours (process private bytes near the limit) from a machine short of page file.
-    double proc, used, limit;
-    plat_commit_info(&proc, &used, &limit);
-    rt_log("fatal: memory commit: this process %.0f MB, the system %.0f of %.0f MB", proc, used, limit);
-    kern_free_cores_note();
-    fflush(stdout);
-    fflush(stderr);
-    lw_fatal(why);   // before the game window: the loading window shows the report until the player closes it
-    _Exit(70);
-}
-
-static const RtModule *module_at(uint64_t pc) {
-    for (int i = 0; i < g_nmods; i++)
-        if (pc - g_mods[i]->base < g_mods[i]->size) return g_mods[i];
+static const RtModule *module_of(uint64_t pc) {
+    for (int i = 0; i < module_count; i++)
+        if (pc - modules[i]->base < modules[i]->size) return modules[i];
     return NULL;
 }
 
 const char *rt_guest_name(uint64_t pc, char *buf, int size) {
-    const RtModule *m = module_at(pc);
-    if (m) snprintf(buf, size, "%#llx (%s+%#llx)", (unsigned long long)pc, m->name, (unsigned long long)(pc - m->base));
-    else snprintf(buf, size, "%#llx", (unsigned long long)pc);
+    const RtModule *m = module_of(pc);
+    int n = snprintf(buf, (size_t)size, "%#llx", (unsigned long long)pc);
+    if (m && n < size) snprintf(buf + n, (size_t)(size - n), " (%s+%#llx)", m->name, (unsigned long long)(pc - m->base));
     return buf;
 }
 
-static uint64_t host_hash(uint64_t addr) { return (addr >> 2) * 0x9E3779B97F4A7C15ull >> 51; }   // 13 bits
+// The slot of an address. One that is not a multiple of 4 gets its low bits on top, and so does not look like any slot.
+static inline uint64_t slot_of(uint64_t pc) {
+    uint64_t at = pc - table.first;
+    return at >> 2 | at << 62;
+}
 
-static GuestFn host_lookup(uint64_t addr) {
-    for (uint64_t h = host_hash(addr), n = 0; n < HOST_CAP; h = (h + 1) & (HOST_CAP - 1), n++) {
-        if (g_host[h].addr == addr) return g_host[h].fn;
-        if (!g_host[h].addr) return NULL;
-    }
+// ---------------------------------------------------------------- hooks
+
+// They stand on a page or two, so a page has a function for every instruction address on it
+enum { HOOK_PAGE = 0x1000, MOST_HOOK_PAGES = 8 };
+static struct { uint64_t at; GuestFn fn[HOOK_PAGE / 4]; } hook_pages[MOST_HOOK_PAGES];
+static int hook_page_count;
+
+static GuestFn hook_at(uint64_t pc) {
+    for (int i = 0; i < hook_page_count; i++)
+        if (pc - hook_pages[i].at < HOOK_PAGE) return pc & 3 ? NULL : hook_pages[i].fn[pc % HOOK_PAGE / 4];
     return NULL;
 }
 
 void rt_register_host(uint64_t addr, GuestFn fn) {
-    if (g_ready) rt_fatal("rt_register_host(%#llx) after rt_dispatch_init", (unsigned long long)addr);
-    if (!addr || (addr & 3) || !fn) rt_fatal("rt_register_host: bad entry %#llx", (unsigned long long)addr);
-    if (g_nhost >= HOST_CAP / 2) rt_fatal("rt_register_host: more than %d host functions", HOST_CAP / 2);
-    uint64_t h = host_hash(addr);
-    while (g_host[h].addr && g_host[h].addr != addr) h = (h + 1) & (HOST_CAP - 1);
-    if (g_host[h].addr) rt_fatal("rt_register_host: %#llx registered twice", (unsigned long long)addr);
-    g_host[h].addr = addr;
-    g_host[h].fn = fn;
-    g_nhost++;
+    const char *wrong = table.slots ? "it comes too late" : !fn ? "it has no function" : addr & 3 || !addr ? "no address of code" :
+                        addr - RT_HOSTFN_BASE < RT_HOSTFN_SIZE ? "the address is for host functions" :
+                        hook_at(addr) ? "there is one already" : NULL;
+    if (wrong) rt_fatal("hook at %#llx: %s", (unsigned long long)addr, wrong);
+    uint64_t page = addr & ~(HOOK_PAGE - 1ull);
+    int i = 0;
+    while (i < hook_page_count && hook_pages[i].at != page) i++;
+    if (i == MOST_HOOK_PAGES) rt_fatal("hook at %#llx: hooks on more than %d pages", (unsigned long long)addr, MOST_HOOK_PAGES);
+    if (i == hook_page_count) hook_pages[hook_page_count++].at = page;
+    hook_pages[i].fn[addr % HOOK_PAGE / 4] = fn;
 }
 
-static void *table_alloc(uint64_t bytes) {
-    return plat_mem_alloc(bytes);   // zero pages, backed on first write
+// ---------------------------------------------------------------- the table
+
+static int by_base(const void *a, const void *b) {
+    uint64_t x = (*(const RtModule *const *)a)->base, y = (*(const RtModule *const *)b)->base;
+    return (x > y) - (x < y);
 }
 
-static void table_seal(void *p, uint64_t bytes) {
-    if (!plat_mem_protect((uint64_t)(uintptr_t)p, bytes, PLAT_PROT_READ)) rt_fatal("dispatch: sealing the table failed");
+typedef struct { uint64_t low, high; } Span;   // both of them in it
+static void widen(Span *s, uint64_t value) {
+    if (value < s->low) s->low = value;
+    if (value > s->high) s->high = value;
+}
+
+// Fatal if a function of the module cannot be right; else adds its guest and host addresses to the spans
+static void check_functions(const RtModule *m, Span *guest, Span *host) {
+    uint64_t next = m->base;
+    for (uint64_t i = 0; i < m->count; i++) {
+        uint64_t a = m->addrs[i];
+        const char *wrong = a & 3 ? "is between two instructions" : a - m->base >= m->size ? "is outside the module" :
+                            a < next ? "does not follow the one before" : !m->fns[i] ? "has no function" : NULL;
+        if (wrong) rt_fatal("dispatch: %s, start %llu: %#llx %s", m->name, (unsigned long long)i, (unsigned long long)a, wrong);
+        next = a + 4;
+        widen(guest, a);
+        widen(host, (uintptr_t)m->fns[i]);
+    }
 }
 
 void rt_dispatch_init(const RtModule *mods, int count) {
-    if (g_ready) rt_fatal("rt_dispatch_init called twice");
-    if (count <= 0 || count > MAX_MODULES) rt_fatal("rt_dispatch_init: %d modules", count);
+    enum { MOST_MIB = 1024 };
+    if (table.slots) rt_fatal("dispatch: a second table");
+    if (count < 1 || count > MOST_MODULES) rt_fatal("dispatch: %d modules", count);
+    for (int i = 0; i < count; i++) modules[i] = &mods[i];
+    module_count = count;
+    qsort(modules, (size_t)count, sizeof *modules, by_base);
 
-    // Modules by base, checked for overlap.
+    Span guest = {UINT64_MAX, 0}, host = {UINT64_MAX, 0};
     for (int i = 0; i < count; i++) {
-        int j = g_nmods++;
-        while (j > 0 && g_mods[j - 1]->base > mods[i].base) { g_mods[j] = g_mods[j - 1]; j--; }
-        g_mods[j] = &mods[i];
+        if (i && modules[i]->base - modules[i - 1]->base < modules[i - 1]->size)
+            rt_fatal("dispatch: %s and %s overlap", modules[i - 1]->name, modules[i]->name);
+        check_functions(modules[i], &guest, &host);
+        function_count += modules[i]->count;
     }
-    for (int i = 1; i < g_nmods; i++)
-        if (g_mods[i - 1]->base + g_mods[i - 1]->size > g_mods[i]->base)
-            rt_fatal("dispatch: modules %s and %s overlap", g_mods[i - 1]->name, g_mods[i]->name);
-
-    // Function tables: sorted, aligned, inside their module. Range of guest starts and of host functions.
-    uint64_t lo = UINT64_MAX, hi = 0;
-    uintptr_t host_lo = UINTPTR_MAX, host_hi = 0;
-    for (int i = 0; i < g_nmods; i++) {
-        const RtModule *m = g_mods[i];
-        for (uint64_t k = 0; k < m->count; k++) {
-            uint64_t a = m->addrs[k];
-            uintptr_t f = (uintptr_t)m->fns[k];
-            if ((a & 3) || a - m->base >= m->size)
-                rt_fatal("dispatch: %s_fn_addrs[%llu] = %#llx is misaligned or outside the module", m->name,
-                         (unsigned long long)k, (unsigned long long)a);
-            if (k && a <= m->addrs[k - 1])
-                rt_fatal("dispatch: %s_fn_addrs is not strictly ascending at [%llu] = %#llx", m->name,
-                         (unsigned long long)k, (unsigned long long)a);
-            if (!f) rt_fatal("dispatch: %s_fn_ptrs[%llu] is NULL", m->name, (unsigned long long)k);
-            if (f < host_lo) host_lo = f;
-            if (f > host_hi) host_hi = f;
+    if (!function_count) rt_fatal("dispatch: the modules have no functions");
+    uint64_t slots = (guest.high - guest.low) / 4 + 1;
+    if (slots > (MOST_MIB << 20) / 4) rt_fatal("dispatch: the code spans %llu MiB", (unsigned long long)(slots >> 18));
+    uintptr_t code = (uintptr_t)host.low - 1;   // so that no function is at 0
+    if (host.high - code > UINT32_MAX) rt_fatal("dispatch: the lifted code spans more than 4 GiB");
+    for (int i = 0; i < hook_page_count; i++)
+        for (uint64_t k = 0; k < HOOK_PAGE; k += 4) {
+            const RtModule *m = hook_pages[i].fn[k / 4] ? module_of(hook_pages[i].at + k) : NULL;
+            if (m) rt_fatal("dispatch: the hook at %#llx is inside %s", (unsigned long long)(hook_pages[i].at + k), m->name);
         }
-        if (m->count) {
-            if (m->addrs[0] < lo) lo = m->addrs[0];
-            if (m->addrs[m->count - 1] + 4 > hi) hi = m->addrs[m->count - 1] + 4;
-        }
-    }
-    if (hi <= lo) rt_fatal("dispatch: no functions in any module");
-    if (hi - lo > TABLE_SPAN_LIMIT)
-        rt_fatal("dispatch: modules span %#llx guest bytes, over the %#llx the flat table allows",
-                 (unsigned long long)(hi - lo), TABLE_SPAN_LIMIT);
-    uintptr_t anchor = (host_lo & ~(uintptr_t)15) - 16;
-    if (host_hi - anchor > UINT32_MAX)
-        rt_fatal("dispatch: lifted code spans %#llx host bytes; slots hold 32-bit offsets (4 GiB)",
-                 (unsigned long long)(host_hi - anchor));
 
-    for (uint64_t h = 0; h < HOST_CAP; h++)
-        if (g_host[h].addr && module_at(g_host[h].addr))
-            rt_fatal("dispatch: host function at %#llx lies inside module %s", (unsigned long long)g_host[h].addr,
-                     module_at(g_host[h].addr)->name);
+    uint32_t *offsets = plat_mem_alloc(slots * 4);   // zeroes
+    if (!offsets) rt_fatal("dispatch: no memory for %llu slots", (unsigned long long)slots);
+    for (int i = 0; i < count; i++)
+        for (uint64_t k = 0; k < modules[i]->count; k++)
+            offsets[(modules[i]->addrs[k] - guest.low) / 4] = (uint32_t)((uintptr_t)modules[i]->fns[k] - code);
+    if (!plat_mem_protect((uintptr_t)offsets, slots * 4, PLAT_PROT_READ)) rt_fatal("dispatch: cannot make the table read-only");
+    table.offsets = offsets;
+    table.code = code;
+    table.first = guest.low;
+    table.slots = slots;
+}
 
-    uint64_t slots = (hi - lo) >> 2, bytes = (slots * 4 + 0xFFFF) & ~0xFFFFull;
-    uint32_t *slot = table_alloc(bytes);
-    if (!slot) rt_fatal("dispatch: cannot allocate a %llu-byte table", (unsigned long long)bytes);
-    for (int i = 0; i < g_nmods; i++) {
-        const RtModule *m = g_mods[i];
-        for (uint64_t k = 0; k < m->count; k++)
-            slot[(m->addrs[k] - lo) >> 2] = (uint32_t)((uintptr_t)m->fns[k] - anchor);
-        g_functions += m->count;
-    }
-    table_seal(slot, bytes);
-
-    g_table_bytes = bytes;
-    D.slot = slot;
-    D.anchor = anchor;
-    D.lo = lo;
-    D.slots = slots;
-    W.mode = rt_kwork();
-    GuestFn wf = W.mode ? host_lookup(RT_HOSTFN_BASE) : NULL;
-    uint64_t wn = 0;
-    if (wf)
-        while (wn < RT_HOSTFN_SIZE / 16 && host_lookup(RT_HOSTFN_BASE + 16 * wn) == wf) wn++;
-    W.fn = wf;
-    W.bytes = 16 * wn;
-    __atomic_store_n(&g_ready, true, __ATOMIC_RELEASE);
+RtDispatchStats rt_dispatch_stats(void) {
+    return (RtDispatchStats){table.first, table.first + 4 * table.slots, table.slots, 4 * table.slots, function_count};
 }
 
 const void *rt_dispatch_lookup(uint64_t pc) {
-    uint64_t i = __builtin_rotateright64(pc - D.lo, 2);   // a misaligned pc lands far above D.slots
-    if (i < D.slots && D.slot[i]) return (const void *)(D.anchor + D.slot[i]);
-    return g_ready ? (const void *)host_lookup(pc) : NULL;
+    uint64_t slot = slot_of(pc);
+    if (slot < table.slots && table.offsets[slot]) return (const void *)(table.code + table.offsets[slot]);
+    return pc - RT_HOSTFN_BASE < RT_HOSTFN_SIZE ? hostfn_code(pc) : (const void *)hook_at(pc);
 }
 
-__attribute__((noinline, noreturn, cold)) static void dispatch_fail(Cpu *c) {
-    char at[64], lr[64];
-    uint64_t pc = c->pc;
-    if (!g_ready) rt_fatal("rt_dispatch to %#llx before rt_dispatch_init", (unsigned long long)pc);
-    const char *why = (pc & 3) ? "misaligned address"
-                    : module_at(pc) ? "not a function start"
-                    : "outside every module, no host function registered";
-    rt_fatal("rt_dispatch: no function at guest pc %s: %s (lr %s)", rt_guest_name(pc, at, sizeof at), why,
-             rt_guest_name(c->x[30], lr, sizeof lr));
-}
-
-// TOTK_KWORK=ab: the window in the B blocks, the hash in the A blocks. Out of line, so the rt_ab call gives
-// dispatch_slow no larger frame.
-__attribute__((noinline)) static void dispatch_window_ab(Cpu *c) {
-    if (rt_ab()) __attribute__((musttail)) return W.fn(c);
-    GuestFn f = host_lookup(c->pc);
-    if (!f) dispatch_fail(c);
-    __attribute__((musttail)) return f(c);
-}
-
-// Host functions, and the fatal error. A separate tail call keeps the fast path below free of a stack frame. The host
-// function itself is a plain call: it has the platform's calling convention, this one that of lifted code.
-__attribute__((noinline)) static void RT_LIFTED dispatch_slow(CpuB *cb) {
-    Cpu *c = rt_cpu(cb);
-    uint64_t k = c->pc - RT_HOSTFN_BASE;   // W: what host_lookup returns for these addresses
-    if (k < W.bytes && !(k & 15)) {
-        if (W.mode == 2) dispatch_window_ab(c);
-        else W.fn(c);
-        return;
-    }
-    GuestFn f = g_ready ? host_lookup(c->pc) : NULL;
-    // A jump through a register to the return address in x30 that is no function start: a return written as br.
-    // Every bl is a C call here, so the caller waits in its C frame at exactly that address: returning from the
-    // chain of tail calls that ended in this dispatch lands there. Ultimate Ascend's register-saving helper (its new
-    // code at main+24FD828 of 1.2.1, tools/exefs_patches.py new_code) ends in `add sp, sp, #0x320; br x16` with
-    // x16 its caller's x30.
-    if (!f && c->pc == c->x[30] && module_at(c->pc)) return;
-    if (!f) dispatch_fail(c);
-    f(c);
-}
-
-// A pending preempt request at an indirect call (a safe point: the guest state is all in Cpu). Out of line, so
-// rt_dispatch keeps no stack frame.
-static __attribute__((noinline)) void RT_LIFTED dispatch_preempt(CpuB *cb) {
-    kern_checkpoint();
-    __attribute__((musttail)) return rt_dispatch(cb);
-}
-
-// Jump to the guest address in c->pc. Always a tail call, so chains of indirect jumps keep the host stack flat. A
-// pending preempt request costs two loads and a branch to check.
-void RT_LIFTED rt_dispatch(CpuB *cb) {
-    Cpu *c = rt_cpu(cb);
-    if (__builtin_expect(c->thread && kern_preempt_pending(c->thread), 0))
-        __attribute__((musttail)) return dispatch_preempt(cb);
-    uint64_t i = __builtin_rotateright64(c->pc - D.lo, 2);
-    uint32_t off = i < D.slots ? D.slot[i] : 0;
-    if (__builtin_expect(!off, 0)) __attribute__((musttail)) return dispatch_slow(cb);
-    LiftedFn f = (LiftedFn)(D.anchor + off);
-    __attribute__((musttail)) return f(cb);
-}
-
-// A PLT stub bound at lift time (pltdirect.h RT_PLT_DIRECT) loaded a GOT word that is neither its bound function nor
-// a host-function window slot: a GOT slot a plugin init or a cheat rewrote, or a symbol the generator resolved
-// otherwise than runtime/loader.c. Correct through rt_dispatch, only slower; the first few are logged with the GOT
-// slot (x16 after the stub's add) and the word, so a resolution gap of recomp/discover.py plt_bindings shows in any log.
-__attribute__((noinline, cold)) static void plt_miss_log(const Cpu *c) {
-    char got[64], to[64];
-    rt_log("plt-direct: a bound PLT stub loaded another address: GOT %s holds %s",
-           rt_guest_name(c->x[16], got, sizeof got), rt_guest_name(c->pc, to, sizeof to));
-}
-
-void RT_LIFTED rt_plt_miss(CpuB *cb) {
-    static int logged;
-    if (__atomic_load_n(&logged, __ATOMIC_RELAXED) < 16 && __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED) < 16)
-        plt_miss_log(rt_cpu(cb));
-    __attribute__((musttail)) return rt_dispatch(cb);
-}
-
-// The module ldr_load loaded for m (same name and base), or NULL: a mod plugin the loader left out, or no load at all
-// (a probe), so its GOT is not mapped.
-static const RtLoaded *loaded_as(const RtModule *m) {
-    for (int i = 0; i < ldr_count(); i++) {
-        const RtLoaded *l = ldr_module(i);
-        if (l->base == m->base && !strcmp(l->name, m->name)) return l;
-    }
-    return NULL;
-}
-
-void rt_plt_check(void) {
-    for (int i = 0; i < g_nmods; i++) {
-        const RtModule *m = g_mods[i];
-        const RtLoaded *l = m->plt_bound_count ? loaded_as(m) : NULL;
-        if (!l) continue;
-        uint64_t bound = 0, host = 0, other = 0;
-        for (uint64_t k = 0; k < m->plt_bound_count; k++) {
-            uint64_t slot = m->plt_bound[2 * k], fn = m->plt_bound[2 * k + 1], off = slot - l->base;
-            if ((slot & 7) || off >= l->size || l->size - off < 8) {
-                other++;
-                continue;
-            }
-            uint64_t v = LD64(slot);
-            if (v == fn) bound++;
-            else if (v - RT_PLT_HOSTFN_BASE < RT_PLT_HOSTFN_SLOTS) host++;
-            else if (other++ < 4) {
-                char a[64], b[64], c[64];
-                rt_log("plt-direct: %s: GOT %s holds %s, the lift bound %s", m->name, rt_guest_name(slot, a, sizeof a),
-                       rt_guest_name(v, b, sizeof b), rt_guest_name(fn, c, sizeof c));
-            }
-        }
-        rt_log("plt-direct: %s: %llu stubs bound at lift time; GOT holds the bound function %llu, a host function %llu, "
-               "another word %llu", m->name, (unsigned long long)m->plt_bound_count, (unsigned long long)bound,
-               (unsigned long long)host, (unsigned long long)other);
-    }
-}
-
-// The plugin trace (plugin_init.c, TOTK_PLUGIN_TRACE): the slot of the function start a runs fn from now on. Once per
-// traced function, before the game's code runs; the hot path stays as it is. 0 when a is no function start of the
-// table or fn lies out of the reach of a slot's 32-bit offset. A PLT stub bound at lift time (pltdirect.h) reaches its
-// function without the slot, so its calls are not rerouted; the traced plugin seeds are reached through rt_dispatch.
 int rt_dispatch_reroute(uint64_t a, LiftedFn fn) {
-    uint64_t i = (a - D.lo) >> 2;
-    if (!g_ready || (a & 3) || a < D.lo || i >= D.slots || !D.slot[i]) return 0;
-    uintptr_t f = (uintptr_t)fn;
-    if (f <= D.anchor || f - D.anchor > UINT32_MAX) return 0;
-    uint64_t page = (uint64_t)(uintptr_t)&D.slot[i] & ~0xFFFull;
+    uint64_t slot = slot_of(a), offset = (uintptr_t)fn - table.code;
+    if (slot >= table.slots || !table.offsets[slot] || !offset || offset > UINT32_MAX) return 0;
+    uint32_t *entry = (uint32_t *)&table.offsets[slot];
+    uint64_t page = (uintptr_t)entry & ~0xfffull;
     if (!plat_mem_protect(page, 0x1000, PLAT_PROT_RW)) return 0;
-    ((uint32_t *)D.slot)[i] = (uint32_t)(f - D.anchor);   // the table is sealed read-only, unsealed above
+    *entry = (uint32_t)offset;
     plat_mem_protect(page, 0x1000, PLAT_PROT_READ);
     return 1;
 }
 
-RtDispatchStats rt_dispatch_stats(void) {
-    return (RtDispatchStats){D.lo, D.lo + D.slots * 4, D.slots, g_table_bytes, g_functions, g_nhost};
+// ---------------------------------------------------------------- jumps
+
+__attribute__((noinline, noreturn, cold)) static void nowhere(const Cpu *c) {
+    char to[96], from[96];
+    const char *why = !table.slots ? "nothing is loaded yet" : c->pc & 3 ? "between two instructions" :
+                      module_of(c->pc) ? "not a function start" : "outside of all modules";
+    // tools/exefs_plugins.py reads this message (MID_CALL)
+    rt_fatal("no function at guest pc %s: %s (lr %s)", rt_guest_name(c->pc, to, sizeof to), why, rt_guest_name(c->x[30], from, sizeof from));
+}
+
+// No lifted function starts there. Host functions are called, not jumped to: they have the calling convention of the platform.
+__attribute__((noinline)) static void RT_LIFTED jump_elsewhere(CpuB *cb) {
+    Cpu *c = rt_cpu(cb);
+    if (c->pc - RT_HOSTFN_BASE < RT_HOSTFN_SIZE) {
+        hostfn_enter(c);
+        return;
+    }
+    GuestFn hook = hook_at(c->pc);
+    if (hook) {
+        hook(c);
+        return;
+    }
+    // Some hand-written code returns by a jump through a register that holds its caller's x30 (Ultimate Ascend, main+24FD828 of
+    // 1.2.1). Calls are C calls and the jumps since then were tail calls, so a C return gets there.
+    if (c->pc != c->x[30] || !module_of(c->pc)) nowhere(c);
+}
+
+// The kernel wants the thread's core for another one. Here all of its state is in *c, so this is a place to give it up.
+__attribute__((noinline)) static void RT_LIFTED yield_and_jump(CpuB *cb) {
+    kern_checkpoint();
+    __attribute__((musttail)) return rt_dispatch(cb);
+}
+
+// Only tail calls, so that a chain of jumps does not grow the stack; and nothing here needs a stack frame.
+void RT_LIFTED rt_dispatch(CpuB *cb) {
+    Cpu *c = rt_cpu(cb);
+    if (__builtin_expect(c->thread && kern_preempt_pending(c->thread), 0)) __attribute__((musttail)) return yield_and_jump(cb);
+    uint64_t slot = slot_of(c->pc);
+    uint32_t offset = __builtin_expect(slot < table.slots, 1) ? table.offsets[slot] : 0;
+    if (__builtin_expect(!offset, 0)) __attribute__((musttail)) return jump_elsewhere(cb);
+    __attribute__((musttail)) return ((LiftedFn)(table.code + offset))(cb);
+}
+
+// ---------------------------------------------------------------- PLT stubs that call their function directly
+
+// The stub found something else in its GOT slot than the generator expected (pltdirect.h): a plugin or a cheat wrote there, or
+// recomp/discover.py plt_bindings and loader.c resolve do not agree. The jump is right all the same. The slot is in x16.
+void RT_LIFTED rt_plt_miss(CpuB *cb) {
+    enum { MOST_LINES = 16 };
+    static int lines;
+    if (__atomic_load_n(&lines, __ATOMIC_RELAXED) < MOST_LINES && __atomic_fetch_add(&lines, 1, __ATOMIC_RELAXED) < MOST_LINES) {
+        char slot[96], word[96];
+        const Cpu *c = rt_cpu(cb);
+        rt_log("plt-direct: a stub found %s in the GOT slot %s", rt_guest_name(c->pc, word, sizeof word),
+               rt_guest_name(c->x[16], slot, sizeof slot));
+    }
+    __attribute__((musttail)) return rt_dispatch(cb);
+}
+
+static int is_loaded(const RtModule *m) {   // not if its mod changed since the build, nor in most probes
+    for (int i = 0; i < ldr_count(); i++)
+        if (ldr_module(i)->base == m->base && !strcmp(ldr_module(i)->name, m->name)) return 1;
+    return 0;
+}
+
+void rt_plt_check(void) {
+    for (int i = 0; i < module_count; i++) {
+        const RtModule *m = modules[i];
+        if (!m->plt_bound_count || !is_loaded(m)) continue;
+        enum { AS_BOUND, HOST, OTHER };
+        uint64_t count[3] = {0};
+        for (const uint64_t *pair = m->plt_bound; pair < m->plt_bound + 2 * m->plt_bound_count; pair += 2) {
+            uint64_t at = pair[0] - m->base;
+            int readable = !(at & 7) && at < m->size && m->size - at >= 8;
+            uint64_t word = readable ? *(const uint64_t *)(uintptr_t)pair[0] : 0;
+            int kind = readable && word == pair[1] ? AS_BOUND : word - RT_PLT_HOSTFN_BASE < RT_PLT_HOSTFN_SLOTS ? HOST : OTHER;
+            if (count[kind]++ >= 4 || kind != OTHER || !readable) continue;
+            char slot[96], found[96], expected[96];
+            rt_log("plt-direct: %s: the GOT slot %s holds %s, the generator expected %s", m->name,
+                   rt_guest_name(pair[0], slot, sizeof slot), rt_guest_name(word, found, sizeof found),
+                   rt_guest_name(pair[1], expected, sizeof expected));
+        }
+        rt_log("plt-direct: %s: %llu stubs bound at lift time; GOT holds the bound function %llu, a host function %llu, "
+               "another word %llu", m->name, (unsigned long long)m->plt_bound_count, (unsigned long long)count[AS_BOUND],
+               (unsigned long long)count[HOST], (unsigned long long)count[OTHER]);
+    }
+}
+
+// ---------------------------------------------------------------- the end
+
+// Exit code 70. The report goes to the log first, then to the player, whose window may stay open for as long as they like.
+void rt_fatal(const char *fmt, ...) {
+    char why[512];
+    va_list arguments;
+    va_start(arguments, fmt);
+    va_list again;
+    va_copy(again, arguments);
+    vsnprintf(why, sizeof why, fmt, again);
+    va_end(again);
+    rt_log_raw("FATAL: ", 7);
+    rt_vlogf(fmt, arguments);
+    rt_log_raw("\n", 1);
+    va_end(arguments);
+    double ours, all, most;   // MB; when memory ran out, this tells whether it was us
+    plat_commit_info(&ours, &all, &most);
+    rt_log("fatal: memory in use: %.0f MB by this process, %.0f of %.0f MB by all", ours, all, most);
+    kern_free_cores_note();
+    fflush(NULL);
+    lw_fatal(why);
+    _Exit(70);
 }

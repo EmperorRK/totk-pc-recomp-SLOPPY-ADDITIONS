@@ -1,37 +1,18 @@
-"""Build and run tests/tbl_check.c: runtime/simd.h's TBL/TBX against the byte loop, exhaustively over index bytes.
+"""TBL and TBX of runtime/simd_int.h with every index in every lane (tests/tbl_check.c).
 
-Builds for x86-64-v3 and v2 (the PSHUFB form) and plain x86-64 (the byte loop, which has no SSSE3), at -O0 and -O1,
-each with and without RT_VLOCALS.
-
-Usage: tbl_check.py
+Usage: tbl_check.py [--cc CLANG]
+Eight builds: for x86-64-v3 and v2, not optimised and as the lifted code is, with the registers in the Cpu and in C locals.
 """
-import os
-import subprocess
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tests' / 'diff'))
-from common import MSYS_BIN, compiler  # noqa: E402
+from c_programs import ROOT, arguments, build_and_run
 
 
 def main():
-    work = ROOT / 'build' / 'test' / 'tbl'
-    work.mkdir(parents=True, exist_ok=True)
-    exe = work / ('tbl_check.exe' if os.name == 'nt' else 'tbl_check')
-    env = dict(os.environ)
-    if os.name == 'nt' and MSYS_BIN.exists():
-        env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
-    for march in ('x86-64-v3', 'x86-64-v2', 'x86-64'):
-        for opt in ('-O0', '-O1'):
-            for vl in ([], ['-DRT_VLOCALS=1']):
-                subprocess.check_call([compiler(), opt, f'-march={march}', '-fno-strict-aliasing', *vl,
-                                       '-I', str(ROOT / 'runtime'), str(ROOT / 'tests' / 'tbl_check.c'),
-                                       '-o', str(exe)], env=env)
-                print(march, opt, 'vlocals' if vl else 'plain', end=': ', flush=True)
-                if subprocess.run([str(exe)], env=env).returncode:
-                    return 1
-    return 0
+    a = arguments(__doc__).parse_args()
+    ways = {f'{level} {opt} {place}': [f'-march=x86-64-{level}', opt, *flags]
+            for level in ('v3', 'v2') for opt in ('-O0', '-O1') for place, flags in (('Cpu', []), ('locals', ['-DRT_VLOCALS']))}
+    return build_and_run(a.cc, ways, [ROOT / 'tests/tbl_check.c', ROOT / 'runtime/simd_lib.c'])
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-// Comparing two ways of doing something within one run (host.h rt_ab, rt_knob, RT_KNOB_ON), and two switches that are
+// Comparing two ways of doing something within one run (host.h rt_ab, rt_knob, RT_KNOB_ON), and a switch that is
 // only there to be compared.
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,23 +36,6 @@ int rt_knob(const char *name, const char *def) {
     if (!v || !*v) v = def;
     if (!strcmp(v, "ab")) return 2;
     return strcmp(v, "0") != 0;
-}
-
-// ---- TOTK_KWORK: less work on the game's threads for the same results. kernel.c looks at a lock's waiters instead of
-// every thread, and dispatch.c finds host functions by index instead of by hash.
-static int kwork;
-
-static void kwork_read(void *unused) {
-    (void)unused;
-    static const char *const how[] = {"off", "on", "in the B blocks (TOTK_AB)"};
-    kwork = rt_knob("KWORK", "0");
-    rt_log("kwork: lock waiter list, host-function index %s (TOTK_KWORK)", how[kwork]);
-}
-
-int rt_kwork(void) {
-    static PlatOnce once = PLAT_ONCE_INIT;
-    plat_once(&once, kwork_read, NULL);
-    return kwork;
 }
 
 // ---- TOTK_ONE_PER_CORE: the process keeps one logical processor of each core, so that two busy threads never share

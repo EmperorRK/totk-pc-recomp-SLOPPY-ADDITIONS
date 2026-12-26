@@ -4,7 +4,7 @@ events(path) walks a log once and yields (kind, frame, record) in log order. The
 
   window         an interval line of runtime/perf.c perf_present: the frames since the previous one
   gpu            the line after it with GPU time, waits and memory
-  sched          the head of a scheduler report (runtime/kernel.c); `thread` and `wait` are its rows
+  sched          the head of a scheduler report (runtime/kern_trace.c); `thread` and `wait` are its rows
   period         a one-minute or exit frame-time report
   text           a line to pass on as it is: the memory class, the lines of tools/run_game.py
 

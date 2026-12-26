@@ -82,7 +82,7 @@ typedef struct {
     const char *serves;         // the game's call that our function answers, or NULL
 } Place;
 
-// The translated code is one block (kernel.c ap_init sees to it), its functions in any order. What comes behind the start of
+// The translated code is one block (kern_interrupt.c interrupt_setup sees to it), its functions in any order. What comes behind the start of
 // the last one is taken for ours, which can only be wrong inside that one.
 static uint64_t translated(uintptr_t pc, uintptr_t *start) {
     static RtModule mods[MODULES];

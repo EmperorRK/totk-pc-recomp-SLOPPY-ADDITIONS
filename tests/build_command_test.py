@@ -94,8 +94,8 @@ class KitTest(Folder):
         for flag in ('-fno-strict-aliasing', '-march=x86-64-v3', '-DRT_LIFTED_ABI=2'):
             self.assertIn(flag, gen.split())
             self.assertIn(flag, rt.split())
-        self.assertEqual(('-DRT_FPFORM' in gen, '-DRT_FPNATIVE' in gen, 'RT_ONLINE' in rt, '-DRT_CPU_LEVEL=3' in rt), (True, True, False, True))
-        kit, gen, rt, link = self.flags(True, cpu='v2', online=True, gen_o2=True, fpform=False, fpnative=False)
+        self.assertEqual(('-DRT_FPNATIVE' in gen, 'RT_ONLINE' in rt, '-DRT_CPU_LEVEL=3' in rt), (True, False, True))
+        kit, gen, rt, link = self.flags(True, cpu='v2', online=True, gen_o2=True, fpnative=False)
         self.assertEqual(gen.split()[0], '-O2')
         self.assertEqual(('RT_FP' in gen, '-DRT_ONLINE=1' in rt, '-DRT_CPU_LEVEL=2' in rt, '-march=x86-64-v2' in gen), (False, True, True, True))
         self.assertIn('--stack,16777216', link)     # the threads of the game run on fibers of the main one's size

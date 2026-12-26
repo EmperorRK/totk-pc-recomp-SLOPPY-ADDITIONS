@@ -15,7 +15,7 @@
 #include "host.h"
 #include "mods.h"
 #include "platform/platform.h"
-#include "resolution.h"
+#include "resolution_own.h"
 
 #define TABLE_PATH "System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs"
 #define TABLE_MOST (64u << 20)   // far above the shipped table's 9 KB; a larger one is damaged

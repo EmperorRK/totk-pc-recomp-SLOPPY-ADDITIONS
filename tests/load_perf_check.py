@@ -25,7 +25,7 @@ static void ov_zstd_totals(uint64_t *a, uint64_t *b, uint64_t *c) { *a = *b = *c
 static void finish(uint64_t end, Counters c) { ended = end; result = c; }
 static const char *value;
 static const char *cfg_get(const char *key) { (void)key; return value; }
-#define LIMIT_MIN_HZ 30
+#define FRAME_LIMIT_LOW 30
 """
 TEST = r"""
 static void tick(uint64_t ms, int f, int h) {
@@ -68,7 +68,7 @@ def main():
     code = (HARNESS.replace("PRODUCTION_COUNTERS", load[load.index("#define POLL_MS"):load.index("static Counters sample")]) +
             load[load.index("static Counters sample"):load.index("static void finish")] +
             load[load.index("void loadtime_frame"):] +
-            rate[rate.index("static double loading_limit"):rate.index("uint64_t frame_step_cap_ns")] + TEST)
+            rate[rate.index("static double loading_limit"):rate.index("double frame_speed(void)")] + TEST)
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as d:
         src = Path(d) / "check.c"

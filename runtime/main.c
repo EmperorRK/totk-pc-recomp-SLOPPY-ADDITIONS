@@ -13,7 +13,7 @@ static RtConfig config;
 const RtConfig *rt_config(void) { return &config; }
 
 static void processor_settings(void) {
-    // The game's short waits (kernel.c block_inner) are whole milliseconds; the system's usual tick is 15.6 of them
+    // The game's short waits (kern_wait.c begin_wait) are whole milliseconds; the system's usual tick is 15.6 of them
     if (cfg_bool("TOTK_TIMER_1MS")) plat_timer_1ms();
     int full = plat_power_full();               // -1: this system has no such thing
     if (full >= 0) rt_log("power: %s", full ? "OS power throttling off (EcoQoS, timer resolution in the background)" : "OS power throttling: the opt-out was refused");

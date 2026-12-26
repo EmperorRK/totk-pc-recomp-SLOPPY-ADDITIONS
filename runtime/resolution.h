@@ -1,45 +1,72 @@
-// What the three files behind the game's resolution share. resolution.c turns the settings into sizes and hands them to
-// the game, heap_growth.c works out how much larger the game's heaps get for them and what of it the game can take, and
-// heap_table.c reads and edits the table the game takes its heap sizes from.
+// The size of the picture (resolution.c), and the room in the game's heaps that this and other settings need.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct { unsigned w, h; } ResSize;
+#include "cpu.h"
 
-// The sizes the game ships with.
-#define RES_OUT ((ResSize){1920, 1080})
-#define RES_SCENE ((ResSize){1600, 900})
-#define RES_SHADOW 960   // the sun's shadow map
+// ---- the picture
+void res_init(void);                                    // after rt_patches_init
+void res_present(Cpu *c);                               // between two frames: a new size takes effect
+void res_sizes(unsigned output[2], unsigned scene[2]);  // in effect; the scene is drawn smaller and scaled up with DLSS or FSR
+void res_wanted(unsigned output[2]);                    // from the settings
+void res_asked(unsigned output[2]);                     // the same, also if there is no layout for that shape, which makes it 16:9
+int res_is_16x9(unsigned w, unsigned h);                // near enough
+int res_wants_wide_overlay(const unsigned output[2]);   // another shape, in a version where the camera can follow
+int romfs_shaped_ready(unsigned w, unsigned h);         // there are layouts for this shape (rom_folders.c)
+int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h);   // and with the buttons of another controller
+void res_fov_live(void);                                // TOTK_FOV and TOTK_DYNAMIC_RES, when settings change
+void res_dynres_live(void);
+int res_dlss_mode(const char *mode);                    // TOTK_DLSS while the game runs
+float res_dlss_lod_bias(void);                          // sharper textures for a scene that is scaled up; 0 or less
+int res_dlss_dll(void);                                 // the libraries are there: DLSS, and AMD's two for FSR 4
+int res_ffx_dlls(void);
+void res_fn_hit(uint64_t function, uint64_t x0);        // the renderer's own object, seen at the start (guest_calls.c)
 
-// ---- heap_growth.c
-enum {   // the heaps this port knows by size, as shipped, in KiB
-    HEAP_TARGETS_KIB = 113664,   // "DynamicTextureAllocatorMem": the render targets of output, scene and sun shadow
-    HEAP_GRASS_KIB = 9318,
-    HEAP_TEXTURE_KIB = 506880,   // "TextureHeap" of 1.2.1 and 1.4.3: what a mod's own table is measured against
-    HEAP_ACTORS_KIB = 385024,    // "ActorInstanceHeap" of 1.4.3
+// ---- heaps. The game fixes their sizes in a table (HeapDef), which rom_made.c serves with larger ones. "kib" is what a heap gets,
+// ---- "bytes" what the application's memory needs for that, in steps of 2 MiB.
+uint64_t res_heap_extra_kib(void), res_heap_extra_bytes(void);                 // textures
+uint64_t res_grass_heap_extra_kib(void), res_grass_heap_extra_bytes(void);     // TOTK_GRASS_RANGE
+uint32_t res_grass_cut_px(void);                                               // and the side of its map of cut grass
+uint64_t res_actor_heap_extra_kib(void), res_actor_heap_extra_bytes(void);     // actors, for draw distance and other players
+uint64_t res_coop_pool_extra_bytes(void);                                      // memory for other players
+uint64_t res_tex_heap_extra_bytes(void);                // TOTK_TEX_HEAP_EXTRA_MB: what the texture heap grows by
+uint64_t res_tex_heap_pool_bytes(void);                 // and what that needs, ZGW's part included
+int res_tex_heap_low_memory(void);                      // texture packs want more than this PC can spare
+enum {                                                  // why the texture heap got less than it was to get
+    RES_TEX_FULL,        // it did not
+    RES_TEX_BUDGET,      // resolution, shadows and grass left less
+    RES_TEX_SLIDER,      // and that is less than a texture pack asks for
+    RES_TEX_POOL32,      // 1.1.0 has 4 GiB in all, and the texture loader of 1.2.1 counts no further
+    RES_TEX_LIMIT,       // the game takes no more
+    RES_TEX_MEMORY,      // the PC has no more (heap_guard.c)
 };
-#define HEAP_TEXTURE_SLIDER_MB 16384u   // the most TOTK_TEX_HEAP_EXTRA_MB takes
+int res_tex_heap_status(uint64_t *asked_kib, uint64_t *given_kib);
+int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n, int *actors_grown);   // the table with larger heaps
+void res_heapdef_served(void);
+int res_heapdef_tex_grown(const void *in, size_t n);    // someone's table: a texture pack's, which makes that heap larger
+int res_heapdef_plain(const void *in, size_t n);        // or one that does not
+uint64_t res_heapdef_file_tex_grow_kib(const char *romfs);   // by how much the one in this folder does
 
-// The most pixels a scene may have next to this output and shadow map before the render target heap gets too large.
-double heap_scene_pixels(ResSize out, unsigned shadow);
-// Settles every growth for the sizes, once, before anything asks for one: scene is the largest the run can ask for.
-// Returns the shadow map size that fits (0: the game's own), which is at most the one given.
-unsigned heap_growth_settle(ResSize out, ResSize scene, unsigned shadow);
-int heap_grass_percent(void);      // TOTK_GRASS_RANGE as granted
-int heap_texture_far(void);        // the texture heap outgrows the reach of the game's own pool placement
+// ---- draw distance (draw_distance.c)
+uint64_t draw_distance_actor_heap_extra_kib(void), draw_distance_actor_heap_extra_bytes(void);
+int draw_distance_pack_build(const char *path, int is_actor, const void *in, size_t n, const void *dictionary, size_t dictionary_n, void **out,
+                             size_t *out_n);
+int draw_distance_patch_actor_table(void *data, size_t n, int preset);   // for its probe
+int draw_distance_patch_lod_pack(void *data, size_t n, int preset);
 
-// ---- heap_table.c: Product.Nin_NX_NVN.HeapDef.byml.zs
-typedef struct {
-    uint8_t *raw;     // the unpacked table, malloc'd
-    size_t size;
-    uint32_t heaps;   // its dictionary of heaps
-} HeapTable;
+// ---- mods with much content (mod_heaps.c)
+typedef struct { const char *heap; uint32_t kib; } ModHeapRoom;
+const ModHeapRoom *mod_heaps_rooms(int *n);
+uint64_t mod_heaps_extra_kib(void), mod_heaps_extra_bytes(void);
+int mod_heaps_learn(const char *heap);                  // the game crashed after this one was full: more at the next start
+int mod_heaps_restbl_learned(void (*raise)(const char *resource, int count, void *argument), void *argument);   // the same for resources
+const char *mod_heaps_learned_file(void);
 
-// Unpacks packed[0..n); 0 when it is no such table. The log names the reason, if there is one to name, and what
-// follows from it.
-int heap_table_open(HeapTable *t, const void *packed, size_t n, const char *follows);
-int32_t *heap_table_size(const HeapTable *t, const char *heap);   // its size in KiB, in place; NULL when it has none
-void *heap_table_pack(const HeapTable *t, size_t *n);             // malloc'd; NULL on failure
-void heap_table_close(HeapTable *t);
-uint64_t heap_table_mods_kib(void);   // the most an enabled mod's own table grows the texture heap; reads them all
+// ---- watching them
+void heap_watch_init(void);                             // heap_watch.c: which ones were full
+void heap_watch_crash_report(void);
+void heap_meter_frame(void);                            // heap_meter.c: how full the texture heap is
+int heap_meter_tex(uint64_t *used, uint64_t *peak, uint64_t *size);   // 0 if not known (yet)
+void heap_meter_log(uint64_t frame);
+void heap_meter_tree(uint64_t heap);                    // TOTK_HEAP_TREE=1

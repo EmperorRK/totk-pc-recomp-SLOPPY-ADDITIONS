@@ -33,9 +33,8 @@ const char *rt_replace_unseen(int i);                 // build_game.py: why the 
 enum { RT_REPLACE_LIFTED, RT_REPLACE_OURS, RT_REPLACE_BOTH };
 extern uint8_t rt_replace_on[];
 
-// More than 0 while everything the thread calls runs lifted (rt_replace_lifted). In cpu.h's unused word 344.
-#define RT_REPLACE_DEPTH(c) ((c)->_pad0)
-_Static_assert(offsetof(Cpu, _pad0) == 344, "the Cpu's unused word");
+// More than 0 while everything the thread calls runs lifted (rt_replace_lifted).
+#define RT_REPLACE_DEPTH(c) ((c)->replace_depth)
 
 // In a bridge: anything but a plain call of our function
 #define RT_REPLACE_OTHER(c, n) ((rt_replace_on[n] != RT_REPLACE_OURS) | (RT_REPLACE_DEPTH(c) != 0))

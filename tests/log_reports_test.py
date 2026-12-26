@@ -3,7 +3,7 @@
     python tests/log_reports_test.py [--runs N] [--seed S]
 
 A run is a list of windows whose figures this test makes up and keeps. Its log is printed with the format strings found
-in the runtime's own source (perf.c, kernel.c), so a changed log line that the tools no longer understand
+in the runtime's own source (perf.c, kern_trace.c), so a changed log line that the tools no longer understand
 fails here. What the tools then say has to agree with the figures, to the digits the log carries. Between the lines
 stands what else a log holds; some logs lack the fields that older builds did not write. Standard library only.
 """
@@ -47,7 +47,7 @@ class Formats:
         return found.pop()
 
 
-PERF, KERNEL = Formats('perf.c'), Formats('kernel.c')
+PERF, KERNEL = Formats('perf.c'), Formats('kern_trace.c')
 wrong = []
 
 
@@ -103,7 +103,7 @@ def make_threads(r):
 
 
 def sched_lines(frame, threads):
-    yield KERNEL['sched: frame %u'] % (frame, *(1,) * 11, '')
+    yield KERNEL['sched: frame %u'] % (frame, *(1,) * 10, '')
     for t in threads:
         states = ''.join(KERNEL[' %s %.0f%%'] % pair for pair in zip(STATES, t['states']))
         yield KERNEL['sched: %s%#x p%d'] % ('render ' if t['render'] else '', t['handle'], t['prio'], t['mask'], states, t['cpu'],

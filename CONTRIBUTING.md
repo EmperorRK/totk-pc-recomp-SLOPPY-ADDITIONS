@@ -60,7 +60,7 @@ Run every row that matches your diff and list the results in the description. Co
 | You changed | Run |
 |---|---|
 | anything | `python tools/check_content.py --staged`; `build\<ver>\totk.exe --selftest` |
-| `recomp/`, `runtime/cpu.h`, `runtime/simd.h` | the differential tests against Unicorn: `tests\diff\lift.py`, `simd.py`, `atomic.py`, `func.py`, `tests\flags_check.py`, `tests\excl_mt.py`; the same with a `--cpu v2` build |
+| `recomp/`, `runtime/cpu.h`, `runtime/simd.h` | the differential tests against Unicorn: `tests\diff\lift.py`, `simd.py`, `atomic.py`, `func.py`, `tests\flags_check.py`, `tests\fp_ops_check.py`, `tests\excl_mt.py`; the same with a `--cpu v2` build |
 | `recomp/jumptables.py` | `tests\jumptables_check.py`: 0 disagreements on 1.2.1 and 1.4.3 |
 | `runtime/` | `--probe-kernel`, `--probe-vkexec`, `--probe-nvn-tex`, `--probe-shader`, plus the probe for the file you touched (`totk.exe --help` lists them) |
 | `tools/tkformats/Xlink*.cs`, `tools/tkmerge/LinkTables.cs` (sound and effect tables) | `dotnet run --project tests/xlink_check -- <game file> [<mod file>...]` for `SLink2` and for `ELink2` |

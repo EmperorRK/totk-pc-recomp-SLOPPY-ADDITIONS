@@ -16,7 +16,7 @@
 #include "mods.h"
 #include "ov.h"
 #include "platform/platform.h"
-#include "resolution.h"
+#include "resolution_own.h"
 #include "ui_text.h"
 
 static int failed;

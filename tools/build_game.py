@@ -94,8 +94,8 @@ def options():
     # To compare builds of one lift
     switch('--gen-o2', 'the lifted code at -O2, as with a profile')
     add('--lifted-abi', type=int, choices=(0, 1, 2), default=LIFTED_ABI, help='how lifted functions call each other (runtime/cpu.h)')
-    for name, says in (('--fpform', 'cheaper forms of the floating point checks with the same results'), ('--fpnative', 'no check of results where the processor gives the same')):
-        add(name, action=argparse.BooleanOptionalAction, default=True, help=f'{says} (runtime/simd_fp.h)')
+    add('--fpnative', action=argparse.BooleanOptionalAction, default=True,
+        help='no check of floating point results where the processor gives the same (runtime/simd_fp.h)')
     return ap.parse_args()
 
 

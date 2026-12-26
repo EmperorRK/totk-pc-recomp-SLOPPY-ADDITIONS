@@ -24,7 +24,7 @@
 #include "host.h"
 #include "mods.h"
 #include "platform/platform.h"
-#include "resolution.h"
+#include "resolution_own.h"
 
 #define NAME_GRASS "\xe8\x8d\x89"   // 草
 #define NAME_WORLD "\xe3\x82\xb2\xe3\x83\xbc\xe3\x83\xa0\xe3\x82\xb0\xe3\x83\xa9\xe3\x83\x95\xe3\x82\xa3\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9"   // ゲームグラフィックス, which "TextureHeap" is cut from

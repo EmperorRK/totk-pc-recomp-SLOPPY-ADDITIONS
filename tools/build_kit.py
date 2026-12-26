@@ -49,11 +49,11 @@ def program(name, folder=None):
 
 
 class Kit:
-    """options (tools/build_game.py's): cpu, lifted_abi, fpform, fpnative, online, gen_o2, pgo, toolchain, deps, ninja, sysroot,
+    """options (tools/build_game.py's): cpu, lifted_abi, fpnative, online, gen_o2, pgo, toolchain, deps, ninja, sysroot,
     portable. What is not given has the default. folder: the build's own, for --pgo gen."""
 
     def __init__(self, folder=None, windows=WINDOWS, **options):
-        o = {'cpu': 'v3', 'lifted_abi': LIFTED_ABI, 'fpform': True, 'fpnative': True, **options}.get
+        o = {'cpu': 'v3', 'lifted_abi': LIFTED_ABI, 'fpnative': True, **options}.get
         self.windows, self.portable = windows, bool(o('portable'))
         self.bin = (o('toolchain') / 'bin').resolve() if o('toolchain') else None      # of an LLVM folder that is not the system's
         self.clang, self.ar = program('clang', self.bin), program('llvm-ar', self.bin)
@@ -77,7 +77,7 @@ class Kit:
         self.rt += [f'-DRT_CPU_LEVEL={o("cpu")[1:]}', *abi, *(['-DRT_ONLINE=1'] if o('online') else [])]
         if o('pgo'):
             self._profile(o('pgo'), folder)
-        self.gen += ['-DRT_FPFORM'] * bool(o('fpform')) + ['-DRT_FPNATIVE'] * bool(o('fpnative'))     # runtime/simd_fp.h
+        self.gen += ['-DRT_FPNATIVE'] * bool(o('fpnative'))     # runtime/simd_fp.h
         if self.portable and self.bin and windows:
             self._own_folders()
         if o('sysroot') and not windows:    # then the game needs no newer C library than that one's

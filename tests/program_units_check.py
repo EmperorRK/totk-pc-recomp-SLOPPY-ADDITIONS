@@ -28,7 +28,7 @@ UNITS = {
     'logfile':     (['logfile.c'], [[], ['timed'], ['none'], ['full'], ['stderr'], ['refuse']], []),
     'crash':       (['crash.c'], [[]], []),
     'guest_calls': (['guest_calls.c', 'sha256.c'], [[]], []),
-    'selftest':    (['memory.c', 'dispatch.c', 'hostfn.c', *PLATFORM], [[]], LIBS),
+    'selftest':    (['memory.c', 'mem_map.c', 'mem_pages.c', 'mem_kernel.c', 'dispatch.c', 'hostfn.c', *PLATFORM], [[]], LIBS),
 }
 if not WINDOWS:
     del UNITS['crash']          # its made up memory and threads are Windows'

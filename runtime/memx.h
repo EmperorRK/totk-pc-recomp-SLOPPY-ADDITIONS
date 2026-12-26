@@ -1,11 +1,12 @@
-// Inline equality compares and copies for the replay's per-draw paths (TOTK_MEMX=0|1|check, default 1).
-// ucrtbase's memcmp walks 8 bytes a step with a call around it, and the replay compares and copies a few hundred
-// bytes at a time thousands of times a frame (pipeline states, shader answers, descriptor signatures): MX_EQ and
-// MX_CPY do the same work with 32-byte loads in the caller, so a constant size unrolls and a variable one loops
-// without a call. MX_EQ answers only equal or not, never an order. MX_CPY is memcpy: source and destination never
-// overlap. 1: the inline forms. 0: memcmp/memcpy as before. check: memcmp/memcpy, and every MX_EQ also runs the
-// inline compare and logs a different answer (vk_memx_bad). The mode is read once per process (vk_memx_init); calls
-// before that take the off path.
+// Comparing and copying a few hundred bytes without a call. The replay does both thousands of times a frame, with
+// pipeline states, shader answers and descriptor signatures, where the C library's functions spend more on getting started
+// than on the work.
+//
+//   MX_EQ(a, b, n), MX_NE    whether n bytes are the same; not which side is greater
+//   MX_CPY(to, from, n)      memcpy: the two do not overlap
+//
+// TOTK_MEMX (vk_memx_init): 1 is this file's code, the default. 0 is the C library's. check takes the C library's answer,
+// compares this file's with it and has vk_memx_bad log a difference. Before vk_memx_init it is the C library.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -15,106 +16,85 @@ extern int vk_memx_mode;   // -1 before vk_memx_init, 0 off, 1 on, 2 check
 void vk_memx_init(void);
 void vk_memx_bad(const char *file, int line, size_t n);
 
-typedef uint64_t mx_v4 __attribute__((vector_size(32), aligned(1)));
-typedef uint64_t mx_v2 __attribute__((vector_size(16), aligned(1)));
+#define MEMX_INLINE static inline __attribute__((always_inline))
 
-static inline __attribute__((always_inline)) mx_v4 mx_ld4(const uint8_t *p) {
-    mx_v4 v;
-    __builtin_memcpy(&v, p, 32);
-    return v;
+typedef uint64_t MemxBlock32 __attribute__((vector_size(32), aligned(1), may_alias));
+typedef uint64_t MemxBlock16 __attribute__((vector_size(16), aligned(1), may_alias));
+typedef uint64_t __attribute__((aligned(1), may_alias)) MemxBlock8;
+typedef uint32_t __attribute__((aligned(1), may_alias)) MemxBlock4;
+typedef uint16_t __attribute__((aligned(1), may_alias)) MemxBlock2;
+typedef uint8_t MemxBlock1;
+
+// A length is done with the largest blocks it holds, one from the start and one that ends at its end. They overlap where the
+// length is less than two of them, so nothing is left over and no loop over single bytes is needed. Where n is a constant,
+// one case remains.
+#define MEMX_SMALL(n, ends)                             \
+    if ((n) >= 32) ends(MemxBlock32, __builtin_reduce_or) \
+    if ((n) >= 16) ends(MemxBlock16, __builtin_reduce_or) \
+    if ((n) >= 8) ends(MemxBlock8, )                    \
+    if ((n) >= 4) ends(MemxBlock4, )                    \
+    if ((n) >= 2) ends(MemxBlock2, )                    \
+    if ((n) >= 1) ends(MemxBlock1, )
+#define MEMX_AT(T, p, at) (*(T *)((p) + (at)))
+#define MEMX_LAST(T, n) ((n) - sizeof(T))
+
+// Whether the four blocks at these offsets are the same on both sides, with one branch for all
+MEMX_INLINE int memx_same4(const char *a, const char *b, size_t i, size_t j, size_t k, size_t l) {
+#define DIFFER(at) (MEMX_AT(const MemxBlock32, a, at) ^ MEMX_AT(const MemxBlock32, b, at))
+    return __builtin_reduce_or(DIFFER(i) | DIFFER(j) | DIFFER(k) | DIFFER(l)) == 0;
+#undef DIFFER
 }
 
-static inline __attribute__((always_inline)) mx_v2 mx_ld2(const uint8_t *p) {
-    mx_v2 v;
-    __builtin_memcpy(&v, p, 16);
-    return v;
-}
-
-static inline __attribute__((always_inline)) uint64_t mx_ld1(const uint8_t *p) {
-    uint64_t v;
-    __builtin_memcpy(&v, p, 8);
-    return v;
-}
-
-static inline __attribute__((always_inline)) uint32_t mx_ldw(const uint8_t *p) {
-    uint32_t v;
-    __builtin_memcpy(&v, p, 4);
-    return v;
-}
-
-// 1 when the n bytes at a and b are equal. Sizes of 32 and up compare in 128-byte steps with one branch each, the
-// last partial step as an overlapping 32-byte load from the end; smaller sizes take two overlapping loads.
-static inline __attribute__((always_inline)) int mx_eq(const void *a, const void *b, size_t n) {
-    const uint8_t *p = a, *q = b;
-    if (n >= 32) {
-        size_t i = 0;
-        for (; i + 128 <= n; i += 128) {
-            mx_v4 d = (mx_ld4(p + i) ^ mx_ld4(q + i)) | (mx_ld4(p + i + 32) ^ mx_ld4(q + i + 32)) |
-                      (mx_ld4(p + i + 64) ^ mx_ld4(q + i + 64)) | (mx_ld4(p + i + 96) ^ mx_ld4(q + i + 96));
-            if (d[0] | d[1] | d[2] | d[3]) return 0;
-        }
-        mx_v4 d = {0, 0, 0, 0};
-        for (; i + 32 <= n; i += 32) d |= mx_ld4(p + i) ^ mx_ld4(q + i);
-        if (i < n) d |= mx_ld4(p + n - 32) ^ mx_ld4(q + n - 32);
-        return !(d[0] | d[1] | d[2] | d[3]);
+MEMX_INLINE int memx_same(const void *one, const void *other, size_t n) {
+    const char *a = one, *b = other;
+    if (n > 64) {
+        if (n < 128) return memx_same4(a, b, 0, 32, n - 64, n - 32);
+        for (size_t at = 0; at < n - 128; at += 128)
+            if (!memx_same4(a, b, at, at + 32, at + 64, at + 96)) return 0;
+        return memx_same4(a, b, n - 128, n - 96, n - 64, n - 32);
     }
-    if (n >= 16) {
-        mx_v2 d = (mx_ld2(p) ^ mx_ld2(q)) | (mx_ld2(p + n - 16) ^ mx_ld2(q + n - 16));
-        return !(d[0] | d[1]);
-    }
-    if (n >= 8) return !((mx_ld1(p) ^ mx_ld1(q)) | (mx_ld1(p + n - 8) ^ mx_ld1(q + n - 8)));
-    if (n >= 4) return !((mx_ldw(p) ^ mx_ldw(q)) | (mx_ldw(p + n - 4) ^ mx_ldw(q + n - 4)));
-    for (size_t i = 0; i < n; i++)
-        if (p[i] != q[i]) return 0;
+#define SAME_ENDS(T, any)                                                                                       \
+    return any((MEMX_AT(const T, a, 0) ^ MEMX_AT(const T, b, 0)) |                                              \
+               (MEMX_AT(const T, a, MEMX_LAST(T, n)) ^ MEMX_AT(const T, b, MEMX_LAST(T, n)))) == 0;
+    MEMX_SMALL(n, SAME_ENDS)
+#undef SAME_ENDS
     return 1;
 }
 
-// memcpy of n bytes between buffers that do not overlap: 32-byte moves, the last partial one overlapping the one
-// before it (it rewrites bytes it already wrote with the same values).
-static inline __attribute__((always_inline)) void mx_cpy(void *d, const void *s, size_t n) {
-    uint8_t *p = d;
-    const uint8_t *q = s;
-    if (n >= 32) {
-        mx_v4 last = mx_ld4(q + n - 32);
-        for (size_t i = 0; i + 32 <= n; i += 32) {
-            __asm__("" : "+r"(p));   // opaque to the loop-idiom pass, which would turn the loop back into a memcpy call
-            mx_v4 v = mx_ld4(q + i);
-            __builtin_memcpy(p + i, &v, 32);
+MEMX_INLINE void memx_copy(void *to_, const void *from_, size_t n) {
+    char *to = to_;
+    const char *from = from_;
+    if (n > 64) {
+        const MemxBlock32 before_last = MEMX_AT(const MemxBlock32, from, n - 64), last = MEMX_AT(const MemxBlock32, from, n - 32);
+        for (size_t at = 0; at < n - 64; at += 64) {
+            __asm__("" : "+r"(to));   // clang would see a memcpy in the loop, and call it
+            const MemxBlock32 x = MEMX_AT(const MemxBlock32, from, at), y = MEMX_AT(const MemxBlock32, from, at + 32);
+            MEMX_AT(MemxBlock32, to, at) = x, MEMX_AT(MemxBlock32, to, at + 32) = y;
         }
-        __builtin_memcpy(p + n - 32, &last, 32);
+        MEMX_AT(MemxBlock32, to, n - 64) = before_last, MEMX_AT(MemxBlock32, to, n - 32) = last;
         return;
     }
-    if (n >= 16) {
-        mx_v2 x = mx_ld2(q), y = mx_ld2(q + n - 16);
-        __builtin_memcpy(p, &x, 16), __builtin_memcpy(p + n - 16, &y, 16);
-        return;
+#define COPY_ENDS(T, any)                                                                                       \
+    {                                                                                                           \
+        const T first = MEMX_AT(const T, from, 0), last = MEMX_AT(const T, from, MEMX_LAST(T, n));              \
+        MEMX_AT(T, to, 0) = first, MEMX_AT(T, to, MEMX_LAST(T, n)) = last;                                      \
+        return;                                                                                                 \
     }
-    if (n >= 8) {
-        uint64_t x = mx_ld1(q), y = mx_ld1(q + n - 8);
-        __builtin_memcpy(p, &x, 8), __builtin_memcpy(p + n - 8, &y, 8);
-        return;
-    }
-    if (n >= 4) {
-        uint32_t x = mx_ldw(q), y = mx_ldw(q + n - 4);
-        __builtin_memcpy(p, &x, 4), __builtin_memcpy(p + n - 4, &y, 4);
-        return;
-    }
-    for (size_t i = 0; i < n; i++) p[i] = q[i];
+    MEMX_SMALL(n, COPY_ENDS)
+#undef COPY_ENDS
 }
 
-static inline __attribute__((always_inline)) int mx_eq_at(const void *a, const void *b, size_t n, const char *file,
-                                                          int line) {
-    if (vk_memx_mode == 1) return mx_eq(a, b, n);
-    int r = !memcmp(a, b, n);
-    if (vk_memx_mode == 2 && mx_eq(a, b, n) != r) vk_memx_bad(file, line, n);
-    return r;
+MEMX_INLINE int memx_same_by_mode(const void *a, const void *b, size_t n, const char *file, int line) {
+    if (vk_memx_mode == 1) return memx_same(a, b, n);
+    int same = memcmp(a, b, n) == 0;
+    if (vk_memx_mode == 2 && memx_same(a, b, n) != same) vk_memx_bad(file, line, n);
+    return same;
+}
+MEMX_INLINE void memx_copy_by_mode(void *to, const void *from, size_t n) {
+    if (vk_memx_mode == 1) memx_copy(to, from, n);
+    else memcpy(to, from, n);
 }
 
-static inline __attribute__((always_inline)) void mx_cpy_sw(void *d, const void *s, size_t n) {
-    if (vk_memx_mode == 1) mx_cpy(d, s, n);
-    else memcpy(d, s, n);
-}
-
-#define MX_EQ(a, b, n) mx_eq_at((a), (b), (n), __FILE__, __LINE__)
+#define MX_EQ(a, b, n) memx_same_by_mode(a, b, n, __FILE__, __LINE__)
 #define MX_NE(a, b, n) (!MX_EQ(a, b, n))
-#define MX_CPY(d, s, n) mx_cpy_sw((d), (s), (n))
+#define MX_CPY(to, from, n) memx_copy_by_mode(to, from, n)

@@ -84,14 +84,13 @@ omfs`): no build step reads it, and
    .venv\Scripts\python tools\build_game.py --version <ver>
    ```
 
-   Two bit-identical speedups are on by default: `gen.py` binds each PLT stub of a game module to
+   Two speedups are on by default: `gen.py` binds each PLT stub of a game module to
    the function its symbol resolves to, so a call through the PLT skips `rt_dispatch` while the GOT holds that
-   function (`runtime/pltdirect.h`; at boot `rt_plt_check` logs a `plt-direct:` line per module), and `build_game.py`
-   compiles the generated code with `RT_FPFORM`, cheaper exact forms of the FP result check and FPCR tests
-   (`runtime/simd_fp.h`). `build_game.py` also compiles with `RT_FPNATIVE` by default, skipping the FP result check for
-   IEEE add, sub, mul, nmul, div, abd, sqrt and madd (relying on host IEEE NaN bit patterns and round-to-nearest
-   `FPCR.RMode`, while keeping `FMINMAX`, `MULX`, `RECPS` and `RSQRTS` exact). `gen.py --no-plt-direct`,
-   `build_game.py --no-fpform` and `build_game.py --no-fpnative` turn them off for A/B builds.
+   function (`runtime/pltdirect.h`; at boot `rt_plt_check` logs a `plt-direct:` line per module), with the same
+   results, and `build_game.py` compiles with `RT_FPNATIVE`, which skips the check of FP results
+   (`runtime/simd_fp.h`) for add, sub, mul, nmul, div, abd, sqrt and madd: the host's answers are Arm's there but for the
+   bits of NaNs and results at the edge of the tiny ones, under the rounding mode the game uses. `gen.py --no-plt-direct`
+   and `build_game.py --no-fpnative` turn them off for A/B builds.
    `build_game.py --lifted-abi 0` compiles the same generated C with the calls between lifted functions as they were
    before `RT_LIFTED_ABI` (`runtime/cpu.h`), `1` with the new pointer but the platform's calling convention.
 
@@ -282,7 +281,7 @@ of the chunk text goes into `chunk_key` with a case there. On game files, a lift
 folder and a `--no-cache` lift into an empty one give the same files apart from `manifest.json` and
 `lift_cache.json`.
 
-The lifter (`recomp/`) and the CPU headers (`runtime/cpu.h`, `runtime/simd.h`) are checked against Unicorn. Every lifter
+The lifter (`recomp/`) and the CPU headers (`runtime/cpu*.h`, `runtime/simd*.h`) are checked against Unicorn. Every lifter
 change passes these, all run with `.venv`:
 
 | Test | Checks | Game files |
@@ -292,14 +291,24 @@ change passes these, all run with `.venv`:
 | `tests\diff\atomic.py` | exclusive load/store sequences and ARMv8.1 atomics | no |
 | `tests\diff\func.py` | whole functions as the generator emits them, loops, jump tables and calls included (calls go to a stub that checks the registers at the call) | yes |
 | `tests\diff\symexec.py` | the symbolic execution behind the jump tables (`recomp/symexec.py`), every rule in random sequences | no |
-| `tests\flags_check.py` | the function-local flag helpers of `runtime\cpu.h` against its packed ones | no |
-| `tests\fpslim_check.py` | the scalar and vector FP ops of `runtime\simd_fp.h` against those of an earlier commit (`--base`, read from git), bit for bit under every FPCR.FZ/DN/RMode | no |
-| `tests\fpform_check.py` | the `RT_FPFORM` forms of the FP helpers (on in every `build_game.py` build) against the plain ones (`--no-fpform`), bit for bit, under every FPCR.FZ/DN/RMode, at -O1 and -O2; the s2d form relies on the CPU reading a denormal as zero under MXCSR.DAZ, so run it once on each CPU family | no |
-| `tests\excl_mt.py` | the exclusive monitor helpers under contention and a value change by another thread, on several threads; ABA (X->Y->X) is reported as the known limit of the compare-and-swap monitor, not checked | no |
+| `tests\flags_check.py` | the flag, carry, division and bit helpers of `runtime\cpu_int.h` against the definitions of the Arm manual, and with planted faults | no |
+| `tests\fp_ops_check.py` | the scalar and vector FP operations of `runtime\simd_fp.h` against exact results rounded once, in whole numbers, under every FPCR.FZ/DN/RMode; also as the game is built (`RT_FPNATIVE`), and for `--cpu v2` | no |
+| `tests\fcmp_cond_check.py` | lifted FCMP and FCMPE with every condition behind them (`recomp/flags.py` `fcmp_cond`) against the order of the two numbers | no |
+| `tests\tbl_check.py` | TBL and TBX with every index in every lane, with the registers in the Cpu and in C locals | no |
+| `tests\fma_check.py` | `runtime\fma.c`, the software FMA of a `--cpu v2` build, against the CPU's own instruction in every rounding mode with DAZ and FTZ on and off, and with planted faults | no |
+| `tests\nso_check.py` | the reader of NSO files and its LZ4 (`runtime\nso.c`), on whole, cut and damaged data, against a byte-by-byte model, and with planted faults | no |
+| `tests\dispatch_check.py` | jumps through registers and calls between host and guest (`runtime\dispatch.c`, `runtime\hostfn.c`) on made-up modules, wrong tables and jumps, and with planted faults | no |
+| `tests\memory_check.py` | the guest's memory (`runtime\memory.c`, `runtime\mem_*.c`): random memory SVCs against a model of every page, blocks that freeze while threads write, the pool, and with planted faults | no |
+| `tests\kernel_check.py` | the kernel (`runtime\kernel.c`, `kern_*.c`) on real threads: order and priorities of waits, time-outs, events, handles, cores, interruptions with all registers, lent priorities, fibers, many threads at once; versions with a planted fault have to fail |
+| `tests\frame_rate_check.py` | the frame limit with each setting that changes it, the game's step and clocks, Link's place, PNG files and `TOTK_SHOTS` series, for all three versions; versions with a planted fault have to fail |
+| `tests\svc_check.py` | the table of SVCs (`runtime\svc.c`): which part serves each one and with which arguments, the results, the SVCs that end the game with a message; versions with a planted fault have to fail |
+| `tests\memx_check.py` | the inline compares and copies of the replay (`runtime\memx.h`) against the C library, for every length up to 700 bytes, and with planted faults | no |
+| `tests\patch_switch_check.py` | the switches of the code patch sets (`runtime\patches.c`), with random commands against a model, and with planted faults | no |
+| `tests\excl_mt.py` | exclusive loads and stores of every size: their rules one by one, then counters, a lock and the ARMv8.1 minima and maxima on several threads; that a value changed and changed back goes unnoticed is reported as the known limit of the compare-and-swap monitor, not judged | no |
 | `tests\jumptables_check.py` | `recomp/jumptables.py` against a Unicorn oracle; must report 0 disagreements, on 1.4.3 too | yes |
 
 A `--cpu v2` build passes the same differential tests with `--cflags=-march=x86-64-v2`; they compile `runtime/fma.c`
-too, so they check the software fma the v2 build links rather than the C runtime's.
+and `runtime/simd_lib.c` too, so they check the software fma the v2 build links rather than the C runtime's.
 
 Runtime probes, each a mode of `totk.exe` (`totk.exe --help` lists them): `--probe-kernel`,
 `--probe-vkexec`, `--probe-nvn-tex` and `--probe-shader` cover most runtime changes. `--probe-shader` and the draw

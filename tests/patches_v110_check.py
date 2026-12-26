@@ -5,7 +5,7 @@ on and off from random registers, next to Unicorn on the words of the table (tes
 site also has to keep its contract below: these registers and bytes change, to these values, and no others. The patch
 page, the guest's frame time object and the buffer the registers point into hold different numbers in every case.
 
-Then runtime/patches.c, frame_rate.c and cfg.c run together with the table, for each way to set the switches of the frame rate.
+Then runtime/patches.c, frame_rate.c, frame_step.c and cfg.c run together with the table, for each way to set the switches of the frame rate.
 
 With the game's files, the table's original words, the places its comments and docs/patches-v110.md rely on, and the
 document's hashes of the code around some sites are compared too.
@@ -424,6 +424,7 @@ void garment_init(const void *step) { (void)step; }
 void garment_loose_set(void) {}
 void inv_cam_live(void) {}
 void cloth_fixed_init(void) {}
+double gfx_window_refresh_hz(void) { return 60; }
 int main(void) {
     memset(test_page, 0x5a, sizeof test_page);
     rt_patches_init();
@@ -444,7 +445,7 @@ def switches(table, folder):
                     patches.header_text(table, 'made by a test'))
     header = header.replace('#pragma once', '#pragma once\n#include <stdint.h>')
     write_layout(MODULES, folder)
-    exe = build(folder, 'switches', ['patches.c', 'frame_rate.c', 'cfg.c', 'cfg_ini.c', 'cfg_device.c', 'cfg_table.c'], SWITCHES,
+    exe = build(folder, 'switches', ['patches.c', 'frame_rate.c', 'frame_step.c', 'cfg.c', 'cfg_ini.c', 'cfg_device.c', 'cfg_table.c'], SWITCHES,
                 {'patches.h': header, 'layout.h': (folder / 'layout.h').read_text(encoding='utf-8')})
     clean = {k: v for k, v in os.environ.items() if not k.startswith('TOTK_')}
     bad = []

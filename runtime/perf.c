@@ -281,7 +281,7 @@ void perf_present(uint64_t frame) {
     static PerfSums taken;   // the totals at the present before
     static uint64_t last;
     prof_render_tid = plat_thread_id();
-    if (rt_trace & RT_TRACE_SCHED) kern_sched_report(frame);
+    kern_present(frame);
     PerfFrame f = {.number = frame, .now = kern_now_ns()};
     if (last) f.interval = f.now - last;
     last = f.now;
@@ -297,7 +297,6 @@ void perf_present(uint64_t frame) {
     if (RELAXED(&overlay_mode)) perfmon_frame(&f);
     bench_frame(frame, f.now, f.interval, f.of.wait);
     problem_report_frame(frame, f.now, f.interval, f.of.wait);
-    kern_core_diag_frame(frame, f.interval);
     if (flight_on) flight_frame(&f);
     if (trace) window_frame(&f, b);
 }
