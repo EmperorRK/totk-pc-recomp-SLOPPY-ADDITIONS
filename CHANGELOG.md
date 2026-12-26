@@ -89,6 +89,8 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Bigger dream home, fixed:** the shop now stops at 32 rooms instead of 128. Above that the game stopped at "I'm done",
+  or lost rooms (`dream_home`).
 - **ZGW's two-colored skin, fixed:** with cel shading off, Zelda's dark and light patterned skin had blurry grey spots
   down the back, under the breasts and at the collarbones. The pattern is sharp again. The update makes the skin again.
 - **Placed lights, much more of them:** up to 32 lights instead of four, on a page of their own (*F1 › Graphics › Placed

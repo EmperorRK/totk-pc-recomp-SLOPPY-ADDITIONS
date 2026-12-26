@@ -861,7 +861,7 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_QOL] = "Komfort",
     [UI_MENU_TAB_TEXPACKS] = "Texturpakete",
     [UI_MENU_DREAM_HOME] = "Größeres Traumhaus",
-    [UI_MENU_DREAM_HOME_DESC] = "Dein Haus in Terry Town bietet 128 Räume statt 15, und der Laden dort führt 99 der meisten Räume. Neustart erforderlich. Lass dies an, sobald du mehr als 15 Räume hast: Wenn es aus ist, verwirft das Spiel den Rest. Lass Ultrahand-Bauteile unbegrenzt für große Bauten an.",
+    [UI_MENU_DREAM_HOME_DESC] = "Dein Haus in Terry Town bietet 32 Räume statt 15, und der Laden dort führt 99 der meisten Räume. Neustart erforderlich. Lass dies an, sobald du mehr als 15 Räume hast: Wenn es aus ist, verwirft das Spiel den Rest. Lass Ultrahand-Bauteile unbegrenzt für große Bauten an.",
     [UI_MENU_QOL_ULTRAHAND] = "Ultrahand-Bauteile unbegrenzt",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand nimmt weiter Teile über 21 hinaus an; die Grenze ist weg (128 Teile). Aus ist das Original, in dem das 22. Teil abgelehnt wird. Über ~40 ist ungetestet.",
     [UI_MENU_CHEATS_NONE] = "Keine Cheats für diese Spielversion. Die Cheats eines Mods sind eine "
@@ -4321,7 +4321,7 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_QOL] = "Confort",
     [UI_MENU_TAB_TEXPACKS] = "Packs de textures",
     [UI_MENU_DREAM_HOME] = "Maison de rêve agrandie",
-    [UI_MENU_DREAM_HOME_DESC] = "Votre maison à Tarrey Town compte 128 pièces au lieu de 15 et la boutique y propose 99 exemplaires de la plupart des pièces. Redémarrage requis. Gardez ceci activé dès que vous avez plus de 15 pièces : désactivé, le jeu supprime le reste. Laissez les pièces d'Emprise illimitées activées pour les grandes constructions.",
+    [UI_MENU_DREAM_HOME_DESC] = "Votre maison à Tarrey Town compte 32 pièces au lieu de 15 et la boutique y propose 99 exemplaires de la plupart des pièces. Redémarrage requis. Gardez ceci activé dès que vous avez plus de 15 pièces : désactivé, le jeu supprime le reste. Laissez les pièces d'Emprise illimitées activées pour les grandes constructions.",
     [UI_MENU_QOL_ULTRAHAND] = "Pièces Ultrahand illimitées",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "L'Ultrahand accepte des pièces au-delà de 21 ; la limite a disparu (128 pièces). Désactivé = l'original, où la 22e pièce est refusée. Au-delà de ~40 non testé.",
     [UI_MENU_CHEATS_NONE] = "Aucun code de triche pour cette version du jeu. Les codes d'un mod sont un fichier de "

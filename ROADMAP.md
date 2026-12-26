@@ -37,7 +37,7 @@ These settings are on the **Game** tab; time, weather and the spawner are on its
 | **Durability numbers on 1.4.3** | The hovered weapon's, bow's or shield's remaining uses on the quick select, on game 1.4.3 too (1.2.1 has them since 1.3.3). | Done: shipped |
 | **Better inventory** | [Try armor on](docs/settings-gallery.md#try-on-armor) before equipping it, [move and stretch the panels](docs/settings-gallery.md#inventory-layout), a [camera](docs/settings-gallery.md#inventory-camera) that frames the item under the cursor, and poses. | Partly done: trying armor on and the layout editor shipped in 1.8.0. Poses are still planned. |
 | **Ascend upgrades** | The other half of the Ultimate Ascend mod: a larger Ascend search range and ascending through the Depths ceiling. | Later: after Descend |
-| **More rooms in a house** | [Bigger dream home](docs/mods.md#bigger-dream-home): 128 rooms in Tarrey Town instead of 15. | Done: ships in 1.9.0 |
+| **More rooms in a house** | [Bigger dream home](docs/mods.md#bigger-dream-home): 32 rooms in Tarrey Town instead of 15. | Done: ships in 1.9.0 |
 | **Custom map pins** | More map pins, with a colour per label. | Later: needs the same save test |
 | [Actor spawner](docs/spawner.md) | Spawn enemies, weapons, food, Zonai devices and more in front of Link. | Done: shipped in 1.8.0 (PR #359) |
 | [Quick fast travel](docs/settings-gallery.md#quick-fast-travel) | Shorter animations when Link leaves and arrives. | Done: shipped in 1.8.0 (PR #354) |
