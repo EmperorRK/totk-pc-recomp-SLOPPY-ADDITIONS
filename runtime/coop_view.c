@@ -30,7 +30,7 @@ typedef struct {
 } Copy;
 
 static PlatMutex lock = PLAT_MUTEX_INIT;
-static struct { float view_proj[4][4], eye[3]; uint64_t at; } camera;
+static struct { float view_proj[4][4], eye[3], ahead[3]; uint64_t at; } camera;
 static struct { float scale[2], move[2]; int known; } window;   // window fraction = move + scale * clip
 static struct { float world[POINTS][3]; int n; uint64_t at; } asked;
 static struct { float world[POINTS][3]; uint8_t hidden[POINTS]; int n; uint64_t at; } result;
@@ -82,7 +82,7 @@ void coop_view_draw(VkExec *ex) {
     memcpy(camera.view_proj, b->row[VK_C4_VIEW_PROJ], sizeof camera.view_proj);
     // the view is a turn, then a move: the eye is the move turned back
     const float (*v)[4] = (const float (*)[4])b->row[VK_C4_VIEW];
-    for (int i = 0; i < 3; i++) camera.eye[i] = -(v[0][i] * v[0][3] + v[1][i] * v[1][3] + v[2][i] * v[2][3]);
+    for (int i = 0; i < 3; i++) camera.eye[i] = -(v[0][i] * v[0][3] + v[1][i] * v[1][3] + v[2][i] * v[2][3]), camera.ahead[i] = -v[2][i];
     camera.at = plat_now_ms();
     plat_mutex_unlock(&lock);
 }
@@ -106,6 +106,14 @@ int gfx_world_to_screen(const float world[3], float out[2], float *dist) {
     if (ok) clip_of(camera.view_proj, world, c), ok = c[3] > 0.01f;                  // else it is behind the camera
     for (int i = 0; ok && i < 2; i++) out[i] = window.move[i] + window.scale[i] * c[i] / c[3];
     if (ok && dist) *dist = hypotf(hypotf(world[0] - camera.eye[0], world[1] - camera.eye[1]), world[2] - camera.eye[2]);
+    plat_mutex_unlock(&lock);
+    return ok;
+}
+
+int gfx_camera_view(float eye[3], float ahead[3]) {
+    plat_mutex_lock(&lock);
+    int ok = camera.at && plat_now_ms() - camera.at < CAMERA_MS;
+    if (ok) memcpy(eye, camera.eye, sizeof camera.eye), memcpy(ahead, camera.ahead, sizeof camera.ahead);
     plat_mutex_unlock(&lock);
     return ok;
 }

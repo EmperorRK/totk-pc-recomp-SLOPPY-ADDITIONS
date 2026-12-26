@@ -685,17 +685,27 @@
 # water_foam = 0                     # foam along the shore and around what stands in the water
 # water_glow = 0                     # sunlight through the waves between you and the sun
 # water_debug = 0                    # 1 = light through the water before and now, and its depth; 2 = the caustics alone; 3 = foam, glow, roughness
-# Placed lights: up to four lights set down in the world with world_light_key (F3) or world_light_pad, each above the
-# character at the moment of the press (at the free camera while that is on). A press while standing at a light
-# takes it away; a fifth replaces the oldest.
+# Placed lights: up to 32 lights set down in the world with world_light_key (F3), world_light_pad or the menu, each above
+# the character at the moment of the press (at the free camera while that is on). A press while standing at a light
+# takes it away; one more than 32 replaces the oldest.
 # They stay where they were placed and are kept in world-lights.txt beside totk.exe. 0 hides them and turns the key
-# off. The four keys below are those of the next light placed; a light keeps what it was placed with.
+# off. The keys below are the look of the light selected in the menu, or of the next one placed when none is.
 # world_lights = 1
-# world_light_color = warm           # warm, white, cool, red, green, blue or purple
-# world_light_brightness = 100       # percent, 10 to 400; at 100 the ground under the light is about sunlit
-# world_light_radius = 10            # how far it shines, in metres, 2 to 30
+# world_light_shape = lamp           # lamp shines all around, spot in a beam
+# Any color as "#RRGGBB"; warm, white, cool, red, green, blue and purple work too.
+# world_light_color = "#FFE5BF"
+# world_light_brightness = 100       # percent, 5 to 1000; at 100 the ground under the light is about sunlit
+# world_light_radius = 10            # how far it shines, in metres, 1 to 100
 # world_light_shadows = 1            # short shadows behind what is on screen; with hardware ray tracing on (hwrt),
-#                                    # real shadows as far as the light reaches too (hwrt_lights)
+#                                    # real shadows as far as the light reaches too, for the four nearest (hwrt_lights)
+# world_light_glow = 1               # 1 = a small glowing ball shows where the light is
+# world_light_cone = 60              # a spotlight's beam from edge to edge, in degrees, 5 to 170
+# world_light_softness = 40          # how soft the beam's edge is, percent: 0 sharp, 100 fades from the middle out
+# world_light_follow = 0             # 1 = the beam stays on the character
+# world_light_heading = 0            # where the beam points on the map: 0 north, 90 east, 180 south, 270 west
+# world_light_tilt = -90             # -90 straight down, 0 level, 90 straight up
+# world_light_aim = camera           # where a new spotlight points: camera (where it looks), down, character or keep
+#                                    # (world_light_heading and world_light_tilt as they are)
 # world_lights_debug = 0             # 1 = the lights alone
 # Particles in the air around the camera, each an amount in percent (0 = off, up to 200). particles_when: auto follows
 # the time, the weather and the place (fireflies on dry nights, butterflies on dry days, leaves where trees grow,
@@ -711,9 +721,9 @@
 # characters) while it rains and for a while after. Both follow particles_when. Live.
 # rain_lens = 0
 # rain_drips = 0
-# Placed particles: up to eight spots in the world that give off particles, set down with emitter_key, emitter_pad or
-# the menu's button at Link's feet (at the free camera while that is on). A press at a spot takes it away; a ninth
-# replaces the oldest. They are kept in world-emitters.txt beside totk.exe. 0 hides them and turns the key off. The
+# Placed particles: up to 32 spots in the world that give off particles, set down with emitter_key, emitter_pad or
+# the menu's button at Link's feet (at the free camera while that is on). A press at a spot takes it away; one
+# more than 32 replaces the oldest. They are kept in world-emitters.txt beside totk.exe. 0 hides them and turns the key off. The
 # three keys below are those of the next spot placed. Live.
 # emitters = 0
 # emitter_kind = fireflies           # fireflies, butterflies, leaves, embers, snow or sparkles

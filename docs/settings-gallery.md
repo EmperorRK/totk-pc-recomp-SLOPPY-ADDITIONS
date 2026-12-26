@@ -11,7 +11,7 @@ picture to open it at full resolution. Hardware and installed files can change w
 
 **[Start](#start)**
 
-**[Graphics](#graphics)** · [Screen](#screen) · [Frame rate](#frame-rate) · [Image quality](#image-quality) · [Cel shading](#cel-shading) · [Lighting](#lighting) · [Ray tracing](#ray-tracing) · [Sky and weather](#sky-and-weather) · [Particles](#particles) · [Effects](#effects) · [Color](#color) · [Look presets](#look-presets) · [Shader manager](#shader-manager)
+**[Graphics](#graphics)** · [Screen](#screen) · [Frame rate](#frame-rate) · [Image quality](#image-quality) · [Cel shading](#cel-shading) · [Lighting](#lighting) · [Placed lights](#placed-lights) · [Ray tracing](#ray-tracing) · [Sky and weather](#sky-and-weather) · [Particles](#particles) · [Effects](#effects) · [Color](#color) · [Look presets](#look-presets) · [Shader manager](#shader-manager)
 
 **[Game](#game)** · [Quality of life](#quality-of-life) · [Teleport](#teleport) · [Gear](#gear) · [Inventory](#inventory) · [HUD](#hud) · [Saves](#saves) · [Cheats](#cheats) · [Amiibo](#amiibo) · [Autobuild](#autobuild) · [Actors](#actors)
 
@@ -94,19 +94,24 @@ Turn the game's cel shading off and tune how skin, hair, cloth, leather, metal, 
 
 [![Lighting page](images/tabs/lighting.png)](images/tabs/lighting.png)
 
-Shadows, ambient occlusion, bounce light, reflections, placed lights and Radiant armor. [Rows and defaults](settings-menu/graphics.md#lighting)
+Shadows, ambient occlusion, bounce light, reflections and Radiant armor. [Rows and defaults](settings-menu/graphics.md#lighting)
 
-#### Placed lights
+### Placed lights
 
-[![Placed lights with colour, brightness, reach and shadow controls](images/focus/placed-lights.png)](images/focus/placed-lights.png)
+[![Placed lights page](images/tabs/placed-lights.png)](images/tabs/placed-lights.png)
 
-1. Under **F1 → Graphics → Lighting → Placed lights**, choose the next light's colour, brightness, reach and shadows.
-2. Press **F3** to place it above Link. For a floating light, fly the free camera to the spot and press **F3**.
-   The menu row **Place or remove a light here** does the same thing.
-3. Move away to see the result. To change that light, return to its position, press **F3** to remove it,
-   change the settings and place it again.
+[![The color field and the settings of a selected spotlight](images/focus/placed-lights.png)](images/focus/placed-lights.png)
 
-Lights survive restarts. A fifth replaces the oldest. Switch **Placed lights** off to hide them temporarily
+Lamps and spotlights you set down in the world. [Rows and defaults](settings-menu/graphics.md#placed-lights)
+
+1. Press **F3** to place a light above Link. For a floating light, fly the free camera to the spot and press **F3**.
+   The row **Place a light here** does the same.
+2. Open **F1 → Graphics → Placed lights**. The new light is selected: change its colour, brightness, reach and shape and
+   watch it change. **Light to change** selects another one, which blinks.
+3. For a spotlight, set **Light shape** to **Spotlight** and use **Point where the camera looks**, **Point at the
+   character** or **Follow the character**. With the free camera, look at what you want lit before you press **F3**.
+
+Up to 32 lights survive restarts; one more replaces the oldest. Switch **Placed lights** off to hide them temporarily
 or choose **Remove all placed lights** to clear them. [Change the shortcut](#place-light-shortcut)
 
 ### Ray tracing

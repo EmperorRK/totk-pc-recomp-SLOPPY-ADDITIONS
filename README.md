@@ -343,8 +343,8 @@ Choose **Off** to see the game behind the menu again. [See the controls](docs/se
 ### Lighting and colour
 
 **Place a light with F3.** Stand where you want the light or move the free camera there for a floating
-light. Press **F3** again at that spot to remove it. Lights stay in place after a restart. Choose the next
-light’s colour, brightness, reach and shadows under [Graphics → Lighting → Placed lights](docs/settings-gallery.md#placed-lights).
+light. Press **F3** again at that spot to remove it. Lights stay in place after a restart. Up to 32 fit. Change a
+light’s colour, brightness and reach, or make it a spotlight and aim it, under [Graphics → Placed lights](docs/settings-gallery.md#placed-lights).
 
 Open **F1 → Graphics → Sky and weather**. Try **Sun rays** looking toward the sun through trees, or **Light beams**
 to see shafts of light even with the sun outside the frame. **Motion blur** on **Effects** softens the passing scenery when
@@ -448,7 +448,7 @@ row you selected.
 | Tab | Pages |
 |---|---|
 | Start | the recommended preset, common settings and everything you changed |
-| Graphics | Screen, Frame rate, Image quality, Cel shading, Lighting, Ray tracing, Sky and weather, Particles, Effects, Color, Look presets, Shader manager |
+| Graphics | Screen, Frame rate, Image quality, Cel shading, Lighting, Placed lights, Ray tracing, Sky and weather, Particles, Effects, Color, Look presets, Shader manager |
 | Game | Quality of life, Teleport, Gear, Inventory, HUD, Saves, Cheats, Amiibo, Autobuild, Actors |
 | Controls | Controller, Motion and rumble, Mouse, Wheels and map, Keybinds |
 | Camera | Game camera, Free camera, Camera paths, Photos, Poses |

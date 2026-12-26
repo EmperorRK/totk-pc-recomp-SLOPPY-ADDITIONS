@@ -330,7 +330,7 @@ Each has its own amount, 0 (off, the default) to 200 %, on the **Particles** pag
   and fade against the scene's depth. They are drawn before the bloom, so fireflies and embers glow.
 - **DLSS and FSR:** each particle writes its own motion into the motion vectors, from its exact place a frame before.
   Drops on the lens are drawn after the upscaler, since they stand still on the screen.
-- **Placed particles** (`emitters = 1`, off by default): up to eight spots that give off fireflies, butterflies, leaves,
+- **Placed particles** (`emitters = 1`, off by default): up to 32 spots that give off fireflies, butterflies, leaves,
   embers, snow or sparkles (`emitter_kind`), set down with the *Place particles key* (`emitter_key`), a gamepad combo
   (`emitter_pad`) or the menu's row, at Link's feet or at the free camera. A press at a spot takes it away. Amount
   (`emitter_amount`, 10 to 300 %) and reach (`emitter_radius`, 1 to 20 m) are those of the settings when it is placed.
@@ -343,22 +343,34 @@ Each has its own amount, 0 (off, the default) to 200 %, on the **Particles** pag
 
 [See the Lighting controls](settings-gallery.md#placed-lights) · [Keyboard and controller shortcuts](controls.md)
 
-To hide the lights temporarily, turn off **Graphics → Lighting → Placed lights**. This also disables the placement
+To hide the lights temporarily, turn off **Graphics → Placed lights → Placed lights**. This also disables the placement
 shortcut. Turn it back on to restore the saved lights.
 
-Up to four point lights the player sets down in the world (`runtime/vk_wlight.c`, `runtime/shaders/wlight.comp`).
+Up to 32 lamps and spotlights the player sets down in the world (`runtime/vk_wlight.c`, `runtime/shaders/wlight.comp`).
 They are anchored to the world: a light keeps its position while the player and the camera move, and the list is
 written to `world-lights.txt` beside `totk.exe`, so the lights are there again after a restart.
 
 - **Placing:** the *Place light key* (`world_light_key`, F3 by default) or its gamepad combo (`world_light_pad`,
   `none` by default) sets a light 2.5 m above the character's feet. A press within 2.5 m of a light's foot point
-  takes that one away instead; with four placed, a new one replaces the oldest. While the free camera is on, the
+  takes that one away instead; with all 32 placed, a new one replaces the oldest. While the free camera is on, the
   camera stands in for the character: the light goes where the camera is, and a press with the camera within 2.5 m
-  of a light takes that one away. The menu's *Place or remove a light here* row does the same as the key, and
-  *Remove all placed lights* empties the list.
-- **Each light keeps its own** colour (`world_light_color`: warm, white, cool, red, green, blue, purple), brightness
-  (`world_light_brightness`, 10 to 400 %), reach (`world_light_radius`, 2 to 30 m) and shadow choice
-  (`world_light_shadows`), taken from the settings at the moment it is placed.
+  of a light takes that one away. The menu's *Place a light here* row always sets one down, also close to
+  another, and *Remove all placed lights* empties the list.
+- **Changing a light:** a light just placed is selected, and *Light to change* selects any other; the chosen one blinks.
+  The settings then hold that light's look and every change goes to it at once. *Next light* selects none: the settings
+  are then the next one's.
+- **Each light keeps its own** colour (`world_light_color`, `#RRGGBB` or the colour field), brightness
+  (`world_light_brightness`, 5 to 1000 %), reach (`world_light_radius`, 1 to 100 m), shadows (`world_light_shadows`) and
+  whether the light itself shows as a glowing ball (`world_light_glow`).
+- **Spotlights** (`world_light_shape = spot`) shine in a beam of 5 to 170 degrees (`world_light_cone`) with a sharp or
+  soft edge (`world_light_softness`). A new one points where `world_light_aim` says: the way the camera looks (the
+  default), straight down, at the character, or as set. *Point where the camera looks* and *Point at the character*
+  turn the selected one, *Compass direction* (`world_light_heading`) and *Light tilt* (`world_light_tilt`) set it by
+  hand, and *Follow the character* (`world_light_follow`) keeps the beam on the character. In the
+  [volumetric fog](#volumetric-fog) the beam itself shows, fading out within 4 m of the camera so a light placed at the
+  free camera does not fill the picture.
+- **Position:** the selected light moves sideways, up and down, and closer or away in steps of 10 cm, or comes to the
+  character or the free camera with *Bring the light here*. *Copy the light* sets an equal one a metre beside it.
 - **Shading:** one compute pass in the scene stage, after the ambient occlusion and before the reflections. Each
   pixel's light falls off with the square of the distance and reaches zero at the light's reach. The surface comes
   from the G-buffer: albedo, the shading normal, and the material bits the game's own lighting reads. A light shows
@@ -377,16 +389,18 @@ written to `world-lights.txt` beside `totk.exe`, so the lights are there again a
 - **Ray-traced shadows:** with [hardware ray tracing](#hardware-ray-tracing-experimental) on (`hwrt`, any mode) and
   `hwrt_lights = 1` (the default, live), a light that casts shadows gets real ones too. The trace sends one ray
   from each surface point within the light's reach to the light, through the same scene the sun's rays use, and
-  leaves the answer in a half-size image, a channel a light (`hwrt_trace.comp` `u_lvis`). The pass filters it over
+  leaves the answer in a half-size image, a channel a light (`hwrt_trace.comp` `u_lvis`). It has four channels, so
+  the four lights nearest to the camera get them and the others keep the short shadows above. The pass filters it over
   5x5 of those pixels with a depth weight and takes the darker of it and the march above. These shadows reach as
   far as the light does, and a character or a pillar casts one whether or not the caster is in the picture, as
   long as the rays hold it (see the limits of the captured scene there). The edge is hard, softened by the filter
   over a few pixels. A light placed in the same frame as the trace gets its ray-traced shadows a frame later.
-- **On:** *Placed lights* on the **Lighting** tab, key `world_lights` (on by default; nothing runs until a light is
+- **On:** the **Graphics → Placed lights** page, key `world_lights` (on by default; nothing runs until a light is
   placed). `world_lights_debug = 1` shows the lights alone.
-- **Cost:** one compute pass at the scene's size: about 0.05 ms a frame with one light and up to 0.16 ms with four
-  on an RTX 4090 at a 1600x900 scene (the pipeline profiler's *Placed lights* row). Nothing runs while no light is
-  placed.
+- **Cost:** one compute pass at the scene's size (the pipeline profiler's *Placed lights* row). With 32 lights set out in
+  a grid 4 to 5 m apart, each reaching 12 m, on an RTX 4090: 0.17 ms a frame at a 1600x900 scene and 0.58 ms at 3200x1800.
+  In the volumetric fog the glow of the nearest eight adds up to 0.2 ms at 3200x1800. It grows with the lights that overlap in a
+  pixel: a light out of reach costs a distance test. Nothing runs while no light is placed.
 - **Caveats:** the pass runs before the game draws its water surface, particles and other transparents, so those
   are not lit. A light is not stopped by a wall the depth on screen does not show: its reach is the only limit
   there. The game's own bloom is made from the scene with the lights in it, so a bright light blooms. On sunlit
@@ -709,7 +723,7 @@ is too coarse for.
   0.3 ms of GPU time a frame at any strength above 0 (RTX 4090, village and palm grove by day: the probes' rays
   and blends take 0.29 and 0.33 ms; the frame's GPU time went from 4.61 to 4.70 ms and from 4.20 to 4.62 ms);
   nothing at 0.
-- **Placed lights** (`hwrt_lights`, on by default, live): the trace also answers, for up to four
+- **Placed lights** (`hwrt_lights`, on by default, live): the trace also answers, for the four nearest
   [placed lights](#placed-lights) that cast shadows, whether each light reaches a surface point: one ray a light for
   the pixels within its reach and turned toward it. The lights' own pass reads the answer.
 - **Detailed character shadows** (`hwrt_chars`, off by default, live; `hwrt_char_trace.comp`, `hwrt_char_filter.comp`,
@@ -852,7 +866,7 @@ the HeapDef, so the range itself is the only lever there is.
 | Volumetric fog | `vfog` `vfog_height` `vfog_start` `vfog_sun` `vfog_lamps` `vfog_tint` `vfog_hue` `vfog_debug` |
 | Cloud shadows | `cloud_shadows` |
 | Sky and environment colour | `sky_brightness` `sky_saturation` `sky_tint` `sky_hue` `env_brightness` `env_saturation` `env_tint` `env_hue` |
-| Placed lights | `world_lights` `world_light_color` `world_light_brightness` `world_light_radius` `world_light_shadows` `world_light_key` `world_light_pad` `world_lights_debug` |
+| Placed lights | `world_lights` `world_light_color` `world_light_brightness` `world_light_radius` `world_light_shadows` `world_light_glow` `world_light_shape` `world_light_cone` `world_light_softness` `world_light_follow` `world_light_heading` `world_light_tilt` `world_light_aim` `world_light_key` `world_light_pad` `world_lights_debug` |
 | Particles | `particles_when` `particles_fireflies` `particles_butterflies` `particles_leaves` `particles_ash` `particles_snow` `rain_lens` `rain_drips` |
 | Placed particles | `emitters` `emitter_kind` `emitter_amount` `emitter_radius` `emitter_key` `emitter_pad` |
 | Camera motion blur | `motion_blur` `motion_blur_debug` |
