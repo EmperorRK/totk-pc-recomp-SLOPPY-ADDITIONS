@@ -1,336 +1,250 @@
-// The Win32 back end of the keyboard and the mouse (input_wsys.h; input.c merges them with the gamepad): Win32 virtual
-// keys to the key ids of input_map.h, the mouse camera's raw motion (raw input, WM_INPUT) and the cursor capture.
-// Keys and their map: docs/controls.md.
+// Keyboard and mouse of the Windows window (input_wsys.h). Keys and buttons are asked for when somebody wants to know;
+// movement and the wheel come as raw input, before Windows applies its pointer speed; the window's messages say when to
+// hold the mouse and when to let go.
 #include <windows.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
 
 #include "cfg.h"
-#include "host.h"
 #include "coop_chat.h"
-#include "input.h"
-#include "input_win.h"
-#include "input_map.h"
-#include "input_wsys.h"
 #include "gameplay_tweaks.h"
-#include "nvn_api.h"
+#include "host.h"
+#include "input.h"
+#include "input_map.h"
+#include "input_win.h"
+#include "input_wsys.h"
 #include "ui/menu.h"
-#include "vk.h"
 
-// Win32 virtual key of a key id (the one place that knows them), 0 for an id without a key.
-static int key_vk(int key) {
-    if (key >= KEY_A && key <= KEY_Z) return 'A' + (key - KEY_A);
-    if (key >= KEY_0 && key <= KEY_9) return '0' + (key - KEY_0);
-    if (key >= KEY_NUM0 && key <= KEY_NUM9) return VK_NUMPAD0 + (key - KEY_NUM0);
-    switch (key) {
-    case KEY_SPACE: return VK_SPACE;
-    case KEY_TAB: return VK_TAB;
-    case KEY_LSHIFT: return VK_LSHIFT;
-    case KEY_LCTRL: return VK_LCONTROL;
-    case KEY_UP: return VK_UP;
-    case KEY_DOWN: return VK_DOWN;
-    case KEY_LEFT: return VK_LEFT;
-    case KEY_RIGHT: return VK_RIGHT;
-    case KEY_MOUSE_L: return VK_LBUTTON;
-    case KEY_MOUSE_R: return VK_RBUTTON;
-    case KEY_MOUSE_M: return VK_MBUTTON;
-    case KEY_MOUSE_X1: return VK_XBUTTON1;
-    case KEY_MOUSE_X2: return VK_XBUTTON2;
-    case KEY_ENTER: return VK_RETURN;
-    case KEY_BACKSPACE: return VK_BACK;
-    case KEY_RSHIFT: return VK_RSHIFT;
-    case KEY_RCTRL: return VK_RCONTROL;
-    case KEY_LALT: return VK_LMENU;
-    case KEY_CAPSLOCK: return VK_CAPITAL;
-    case KEY_INSERT: return VK_INSERT;
-    case KEY_DELETE: return VK_DELETE;
-    case KEY_HOME: return VK_HOME;
-    case KEY_END: return VK_END;
-    case KEY_PAGEUP: return VK_PRIOR;
-    case KEY_PAGEDOWN: return VK_NEXT;
-    case KEY_F2: return VK_F2;
-    case KEY_F3: return VK_F3;
-    case KEY_F4: return VK_F4;
-    case KEY_F5: return VK_F5;
-    case KEY_F6: return VK_F6;
-    case KEY_F7: return VK_F7;
-    case KEY_F9: return VK_F9;
-    case KEY_F12: return VK_F12;
-    case KEY_NUM_ADD: return VK_ADD;
-    case KEY_NUM_SUB: return VK_SUBTRACT;
-    case KEY_NUM_MUL: return VK_MULTIPLY;
-    case KEY_NUM_DIV: return VK_DIVIDE;
-    case KEY_NUM_DECIMAL: return VK_DECIMAL;
-    case KEY_MINUS: return VK_OEM_MINUS;
-    case KEY_EQUALS: return VK_OEM_PLUS;
-    case KEY_LBRACKET: return VK_OEM_4;
-    case KEY_RBRACKET: return VK_OEM_6;
-    case KEY_SEMICOLON: return VK_OEM_1;
-    case KEY_APOSTROPHE: return VK_OEM_7;
-    case KEY_COMMA: return VK_OEM_COMMA;
-    case KEY_PERIOD: return VK_OEM_PERIOD;
-    case KEY_SLASH: return VK_OEM_2;
-    case KEY_BACKSLASH: return VK_OEM_5;
-    case KEY_GRAVE: return VK_OEM_3;
-    }
-    return 0;
+// ---- keys ----
+
+// Windows' code of each key, apart from the letters and digits, which are their own characters.
+static const uint8_t codes[KEY_COUNT] = {
+    [KEY_SPACE] = VK_SPACE, [KEY_TAB] = VK_TAB, [KEY_ENTER] = VK_RETURN, [KEY_BACKSPACE] = VK_BACK,
+    [KEY_LSHIFT] = VK_LSHIFT, [KEY_RSHIFT] = VK_RSHIFT, [KEY_LCTRL] = VK_LCONTROL, [KEY_RCTRL] = VK_RCONTROL,
+    [KEY_LALT] = VK_LMENU, [KEY_CAPSLOCK] = VK_CAPITAL,
+    [KEY_UP] = VK_UP, [KEY_DOWN] = VK_DOWN, [KEY_LEFT] = VK_LEFT, [KEY_RIGHT] = VK_RIGHT,
+    [KEY_INSERT] = VK_INSERT, [KEY_DELETE] = VK_DELETE, [KEY_HOME] = VK_HOME, [KEY_END] = VK_END,
+    [KEY_PAGEUP] = VK_PRIOR, [KEY_PAGEDOWN] = VK_NEXT,
+    [KEY_MOUSE_L] = VK_LBUTTON, [KEY_MOUSE_R] = VK_RBUTTON, [KEY_MOUSE_M] = VK_MBUTTON,
+    [KEY_MOUSE_X1] = VK_XBUTTON1, [KEY_MOUSE_X2] = VK_XBUTTON2,
+    [KEY_F2] = VK_F2, [KEY_F3] = VK_F3, [KEY_F4] = VK_F4, [KEY_F5] = VK_F5, [KEY_F6] = VK_F6, [KEY_F7] = VK_F7,
+    [KEY_F9] = VK_F9, [KEY_F12] = VK_F12,
+    [KEY_NUM_ADD] = VK_ADD, [KEY_NUM_SUB] = VK_SUBTRACT, [KEY_NUM_MUL] = VK_MULTIPLY, [KEY_NUM_DIV] = VK_DIVIDE,
+    [KEY_NUM_DECIMAL] = VK_DECIMAL,
+    // Windows names these by what a US keyboard has there.
+    [KEY_MINUS] = VK_OEM_MINUS, [KEY_EQUALS] = VK_OEM_PLUS, [KEY_COMMA] = VK_OEM_COMMA, [KEY_PERIOD] = VK_OEM_PERIOD,
+    [KEY_SEMICOLON] = VK_OEM_1, [KEY_SLASH] = VK_OEM_2, [KEY_GRAVE] = VK_OEM_3, [KEY_LBRACKET] = VK_OEM_4,
+    [KEY_BACKSLASH] = VK_OEM_5, [KEY_RBRACKET] = VK_OEM_6, [KEY_APOSTROPHE] = VK_OEM_7,
+};
+
+static int code_of(int key) {
+    if (key >= KEY_A && key <= KEY_Z) return 'A' + key - KEY_A;
+    if (key >= KEY_0 && key <= KEY_9) return '0' + key - KEY_0;
+    if (key >= KEY_NUM0 && key <= KEY_NUM9) return VK_NUMPAD0 + key - KEY_NUM0;
+    return key > KEY_NONE && key < KEY_COUNT ? codes[key] : 0;
 }
+
+static int code_down(int code) { return code && GetAsyncKeyState(code) < 0; }
+
+int ikb_down(int key) { return code_down(code_of(key)); }
+int ikb_escape(void) { return code_down(VK_ESCAPE); }
+
+int ikb_foreground(void) {
+    HWND window = gfx_window_handle();
+    return window && GetForegroundWindow() == window;
+}
+
+int input_flight_key(void) { return ikb_foreground() && code_down(VK_F8); }
 
 uint32_t input_key_char(int key) {
     if (key < KEY_MINUS || key > KEY_GRAVE) return 0;
-    return MapVirtualKeyW((UINT)key_vk(key), MAPVK_VK_TO_CHAR) & 0x7fffffffu;   // the top bit marks a dead key
+    return MapVirtualKeyW((UINT)code_of(key), MAPVK_VK_TO_CHAR) & 0x7fffffff;   // without the mark of an accent key
 }
 
-// ---- mouse camera: raw motion accumulated by the window thread, one stick sample per presented frame
-static volatile LONG mouse_dx, mouse_dy;   // raw counts since the last frame sample
-static volatile LONG mouse_travel;          // raw counts moved in total, captured or not (ikb_mouse_travel)
-static volatile LONG mouse_wheel;           // wheel turned while captured or over the window, in WHEEL_DELTA units
-                                           // (ikb_wheel_take)
-static volatile LONG cur_captured;         // cursor hidden and confined to the client area
-static volatile LONG capture_generation;   // a capture transition the input poll must see even after focus returns
-static volatile LONG cur_active;           // WM_ACTIVATEAPP: the window's application is active
-// Bits: CUR_REL, Esc, a click on the title bar or border or TOTK_CURSOR_KEY: until a client click (or, for the cursor
-// key, its next press); CUR_ESC, set with CUR_REL by Esc (not when it was already set): closing the menu gives the
-// capture back. One word, changed by one CAS.
-enum { CUR_REL = 1, CUR_ESC = 2 };
-static volatile LONG cur_rel;
-static void cur_rel_update(LONG (*f)(LONG)) {
-    LONG o, n;
-    do { o = cur_rel; n = f(o); } while (n != o && InterlockedCompareExchange(&cur_rel, n, o) != o);
-}
-static LONG rel_esc(LONG o) { return o & CUR_REL ? o : CUR_REL | CUR_ESC; }
-static LONG rel_key(LONG o) { return o & CUR_REL ? 0 : CUR_REL; }   // TOTK_CURSOR_KEY: free the cursor, or capture it
-static LONG rel_title(LONG o) { (void)o; return CUR_REL; }
-static LONG rel_clear(LONG o) { (void)o; return 0; }
-static LONG rel_menu_closed(LONG o) { return o & CUR_ESC ? 0 : o; }
-static volatile LONG cur_suspend;          // F11 or a modal size or move loop under way
-static SRWLOCK cur_lock = SRWLOCK_INIT;    // serialises cursor_update (window thread, input_block callers)
-// Hide the cursor and confine it to the client area while the window is focused, not suspended, not behind a text entry
-// or the menu, and the mouse camera is on; release it otherwise. Safe from any thread.
-static void cursor_update(HWND h) {
-    AcquireSRWLockExclusive(&cur_lock);
-    int want = h && cur_active && !(cur_rel & CUR_REL) && !cur_suspend && input_cursor_allowed() &&
-               GetForegroundWindow() == h && !IsIconic(h);
-    RECT r;
-    POINT tl = {0, 0};
-    int clipped = 0;
-    if (want && GetClientRect(h, &r) && ClientToScreen(h, &tl)) {
-        RECT clip = {tl.x, tl.y, tl.x + r.right, tl.y + r.bottom};
-        clipped = ClipCursor(&clip);
-    }
-    if (clipped) {
-        if (!cur_captured) {
-            InterlockedExchange(&mouse_dx, 0);
-            InterlockedExchange(&mouse_dy, 0);
-            InterlockedIncrement(&capture_generation);
-        }
-        InterlockedExchange(&cur_captured, 1);
-    } else {
-        if (cur_captured) ClipCursor(NULL);
-        InterlockedExchange(&cur_captured, 0);
-    }
-    if (!cur_captured) gameplay_tweaks_reset();
-    ReleaseSRWLockExclusive(&cur_lock);
+// The code a key message is about. Shift, Control and Alt come as one code for both sides; the key's place on the
+// keyboard tells which it is.
+static int message_code(WPARAM w, LPARAM l) {
+    if (w != VK_SHIFT && w != VK_CONTROL && w != VK_MENU) return (int)w;
+    UINT place = (l >> 16 & 0xff) | (l & 1 << 24 ? 0xe000 : 0);
+    return (int)MapVirtualKeyW(place, MAPVK_VSC_TO_VK_EX);
 }
 
-// The pointer shown over the client area while the cursor is not captured (cursor_art.c), 32 pixels at 96 DPI and
-// larger with the window's DPI; made again when the DPI changes. Window thread. NULL when Windows refuses it: the
-// window class's arrow stays.
-static HCURSOR art_cursor(HWND h) {
-    static HCURSOR cur;
-    static UINT made_dpi;
-    UINT dpi = GetDpiForWindow(h);
-    if (!dpi) dpi = USER_DEFAULT_SCREEN_DPI;
-    if (cur && dpi == made_dpi) return cur;
-    int size = MulDiv(32, (int)dpi, USER_DEFAULT_SCREEN_DPI), hot;
-    size = size < 32 ? 32 : size > 128 ? 128 : size;
-    BITMAPV5HEADER bh = {.bV5Size = sizeof bh, .bV5Width = size, .bV5Height = -size, .bV5Planes = 1, .bV5BitCount = 32,
-                         .bV5Compression = BI_BITFIELDS, .bV5RedMask = 0xff0000, .bV5GreenMask = 0xff00,
-                         .bV5BlueMask = 0xff, .bV5AlphaMask = 0xff000000u};
-    void *bits = NULL;
-    HDC dc = GetDC(NULL);
-    HBITMAP color = CreateDIBSection(dc, (BITMAPINFO *)&bh, DIB_RGB_COLORS, &bits, NULL, 0);
-    ReleaseDC(NULL, dc);
-    HBITMAP mask = CreateBitmap(size, size, 1, 1, NULL);
-    HCURSOR made = NULL;
-    if (color && mask && bits) {
-        cursor_art(bits, size, &hot);
-        ICONINFO ii = {.fIcon = FALSE, .xHotspot = (DWORD)hot, .yHotspot = (DWORD)hot, .hbmMask = mask,
-                       .hbmColor = color};
-        made = (HCURSOR)CreateIconIndirect(&ii);
+static int is_cursor_key(int code) { return code && code == code_of(input_cursor_key()) && !menu_is_open(); }
+
+// ---- holding the mouse ----
+
+static volatile LONG program_active, pushed_aside;   // WM_ACTIVATEAPP; the window is being moved, sized or switched
+static SRWLOCK hold_lock = SRWLOCK_INIT;
+
+// Holds the mouse if everything speaks for it, else lets it go. Any thread. Done again while it is held already:
+// Windows forgets the limits when another window comes forward, and the window may have moved.
+static void hold_or_free(HWND window) {
+    AcquireSRWLockExclusive(&hold_lock);
+    RECT area;
+    int hold = window && program_active && !pushed_aside && !mouse_wished_free() && input_cursor_allowed() &&
+               GetForegroundWindow() == window && !IsIconic(window) && GetClientRect(window, &area);
+    if (hold) {
+        POINT corner = {0, 0};
+        hold = ClientToScreen(window, &corner) && OffsetRect(&area, corner.x, corner.y) && ClipCursor(&area);
     }
-    if (color) DeleteObject(color);
-    if (mask) DeleteObject(mask);
-    if (!made) return cur;   // the old size, or NULL
-    cur = made, made_dpi = dpi;   // the old one may still be on screen: kept (a DPI change is rare)
-    return cur;
+    if (!hold && ikb_captured()) ClipCursor(NULL);
+    mouse_is_held(hold);
+    ReleaseSRWLockExclusive(&hold_lock);
 }
 
-int input_cursor_released(void) { return (cur_rel & CUR_REL) != 0; }
+void ikb_cursor_update(void) { hold_or_free(gfx_window_handle()); }
 
 void input_cursor_suspend(int on) {
-    InterlockedExchange(&cur_suspend, on != 0);
-    cursor_update(gfx_window_handle());
+    InterlockedExchange(&pushed_aside, on != 0);
+    ikb_cursor_update();
 }
 
-// Window procedure hook (gfx_window_win.c calls it first). Returns 1 with *res set when the message is fully handled.
-int input_window_msg(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *res) {
-    switch (m) {
+// The pointer over the window's picture, in its pixels. 0 when it is elsewhere.
+static int pointer_in(HWND window, RECT *area, POINT *at) {
+    return window && GetForegroundWindow() == window && GetClientRect(window, area) && GetCursorPos(at) &&
+           ScreenToClient(window, at) && PtInRect(area, *at);
+}
+
+int ikb_pointer(float *nx, float *ny) {
+    RECT area;
+    POINT at;
+    if (!pointer_in(gfx_window_handle(), &area, &at)) return 0;
+    *nx = (float)at.x / (float)area.right;
+    *ny = (float)at.y / (float)area.bottom;
+    return 1;
+}
+
+void ikb_pointer_set(float nx, float ny) {
+    HWND window = gfx_window_handle();
+    RECT area;
+    if (!ikb_foreground() || !GetClientRect(window, &area)) return;
+    POINT at = {(LONG)(nx * (float)area.right), (LONG)(ny * (float)area.bottom)};
+    if (ClientToScreen(window, &at)) SetCursorPos(at.x, at.y);
+}
+
+// ---- the port's own pointer (pointer_image) ----
+
+static HCURSOR pointer_make(int size) {
+    BITMAPV5HEADER kind = {.bV5Size = sizeof kind, .bV5Width = size, .bV5Height = -size /* top row first */, .bV5Planes = 1,
+                           .bV5BitCount = 32, .bV5Compression = BI_BITFIELDS, .bV5AlphaMask = 0xff000000, .bV5RedMask = 0xff0000,
+                           .bV5GreenMask = 0xff00, .bV5BlueMask = 0xff};
+    void *pixels = NULL;
+    int hot = 0;
+    HDC screen = GetDC(NULL);
+    ICONINFO icon = {.fIcon = FALSE, .hbmColor = CreateDIBSection(screen, (BITMAPINFO *)&kind, DIB_RGB_COLORS, &pixels, NULL, 0),
+                     .hbmMask = CreateBitmap(size, size, 1, 1, NULL)};   // Windows wants one, and goes by the alpha
+    ReleaseDC(NULL, screen);
+    HCURSOR made = NULL;
+    if (icon.hbmColor && icon.hbmMask) {
+        cursor_art(pixels, size, &hot);
+        icon.xHotspot = icon.yHotspot = (DWORD)hot;
+        made = CreateIconIndirect(&icon);
+    }
+    if (icon.hbmColor) DeleteObject(icon.hbmColor);
+    if (icon.hbmMask) DeleteObject(icon.hbmMask);
+    return made;
+}
+
+// For the screen the window is on; NULL when Windows would not make it. One that was made for another screen is not
+// destroyed, as it may be on screen right now.
+static HCURSOR pointer_for(HWND window) {
+    static HCURSOR pointer;
+    static int pointer_size;
+    UINT dots = GetDpiForWindow(window);
+    int size = cursor_art_size(dots ? dots / 96.0 : 1);
+    if (size != pointer_size) {
+        HCURSOR made = pointer_make(size);
+        if (made) pointer = made, pointer_size = size;
+    }
+    return pointer;
+}
+
+// ---- the window's messages ----
+
+static void on_raw_input(HRAWINPUT handle) {
+    RAWINPUT in;
+    UINT room = sizeof in, got = GetRawInputData(handle, RID_INPUT, &in, &room, sizeof in.header);
+    if (got == (UINT)-1 || got < offsetof(RAWINPUT, data.mouse) + sizeof in.data.mouse || in.header.dwType != RIM_TYPEMOUSE) return;
+    const RAWMOUSE *mouse = &in.data.mouse;
+    if (!(mouse->usFlags & MOUSE_MOVE_ABSOLUTE)) mouse_moved(mouse->lLastX, mouse->lLastY);
+    // Over the picture the wheel counts without being held too: the game's menus use it with the pointer.
+    float x, y;
+    if (mouse->usButtonFlags & RI_MOUSE_WHEEL && (ikb_captured() || ikb_pointer(&x, &y)))
+        mouse_wheeled((SHORT)mouse->usButtonData);
+}
+
+int input_window_msg(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT *res) {
+    switch (message) {
     case WM_CREATE: {
-        RAWINPUTDEVICE rid = {.usUsagePage = 1, .usUsage = 2, .dwFlags = 0, .hwndTarget = h};   // generic mouse
-        if (!RegisterRawInputDevices(&rid, 1, sizeof rid)) rt_log("input: raw mouse registration failed (%lu)", GetLastError());
+        const RAWINPUTDEVICE mice = {.usUsagePage = 1, .usUsage = 2, .hwndTarget = window};
+        if (!RegisterRawInputDevices(&mice, 1, sizeof mice)) rt_log("input: raw mouse registration failed (%lu)", GetLastError());
         break;
     }
-    case WM_INPUT: {
-        RAWINPUT ri;
-        UINT sz = sizeof ri;
-        // With a buffer given, GetRawInputData returns the bytes it copied ((UINT)-1 on failure) and leaves sz alone.
-        UINT got = GetRawInputData((HRAWINPUT)l, RID_INPUT, &ri, &sz, sizeof(RAWINPUTHEADER));
-        if (got == (UINT)-1 || got < offsetof(RAWINPUT, data.mouse) + sizeof ri.data.mouse ||
-            ri.header.dwType != RIM_TYPEMOUSE)
-            break;   // DefWindowProc must see WM_INPUT for cleanup
-        if (!(ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
-            LONG x = ri.data.mouse.lLastX, y = ri.data.mouse.lLastY;
-            InterlockedAdd(&mouse_travel, (x < 0 ? -x : x) + (y < 0 ? -y : y));
-            if (cur_captured) {
-                InterlockedAdd(&mouse_dx, x);
-                InterlockedAdd(&mouse_dy, y);
-            }
-        }
-        // The wheel comes in the same message (usButtonData, signed, + away from the player). It counts while the
-        // cursor is captured, or released over the client area: a game menu with the pointer (menu_cursor.c) takes it
-        // as steps of its focus. input.c drops the notches where nothing takes them.
-        float px, py;
-        if ((ri.data.mouse.usButtonFlags & RI_MOUSE_WHEEL) && (cur_captured || ikb_pointer(&px, &py)))
-            InterlockedAdd(&mouse_wheel, (SHORT)ri.data.mouse.usButtonData);
-        break;   // DefWindowProc must see WM_INPUT for cleanup
-    }
+    case WM_INPUT:   // Windows itself still has to see it, to free it
+        on_raw_input((HRAWINPUT)l);
+        break;
     case WM_MOUSEWHEEL:
         if (input_gameplay_active())
-            gameplay_tweaks_wheel(-(double)(short)HIWORD(w) / WHEEL_DELTA,
-                                  ikb_down(KEY_C), ikb_down(KEY_MOUSE_R));
+            gameplay_tweaks_wheel(-(double)GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA, ikb_down(KEY_C), ikb_down(KEY_MOUSE_R));
         break;
-    case WM_SETCURSOR:
-        if (LOWORD(l) == HTCLIENT) {
-            // pointer_image = 1: the pointer of cursor_art.c in place of the window class's arrow (0, the default:
-            // the arrow, left to DefWindowProc)
-            HCURSOR c = cur_captured || !cfg_bool("TOTK_POINTER_IMAGE") ? NULL : art_cursor(h);
-            if (cur_captured || c) { SetCursor(c); *res = TRUE; return 1; }
-        }
-        break;
-    case WM_SYSCOMMAND:   // Alt pressed alone would enter the window menu loop, which stalls the game: Alt is a game key
-        if ((w & 0xFFF0) == SC_KEYMENU && l == 0) { *res = 0; return 1; }
-        break;
-    case WM_KEYDOWN:   // Esc is unbound in the game layout: it releases the cursor and opens the menu (menu_window_msg)
-        if (w == VK_ESCAPE && coop_chat_typing()) break;   // it only leaves the line
-        if (w == VK_ESCAPE && !(cur_rel & CUR_REL)) { cur_rel_update(rel_esc); cursor_update(h); }
-        else if (!(l & (1 << 30)) && !menu_is_open()) {   // bit 30: auto-repeat
-            int ck = input_cursor_key(), vk = ck != KEY_NONE ? key_vk(ck) : 0;
-            if (vk && (WPARAM)vk == w) {   // TOTK_CURSOR_KEY: free the cursor, or capture it again
-                cur_rel_update(rel_key);
-                cursor_update(h);
-                *res = 0;
-                return 1;   // the key is the window's while it is set: it presses no binding
-            }
-        }
-        break;
-    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_XBUTTONDOWN: {   // client area only
-        int button = m == WM_LBUTTONDOWN ? VK_LBUTTON : m == WM_RBUTTONDOWN ? VK_RBUTTON
-                     : m == WM_MBUTTONDOWN ? VK_MBUTTON : HIWORD(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
-        int ck = input_cursor_key(), vk = ck != KEY_NONE ? key_vk(ck) : 0;
-        if (cur_rel & CUR_REL) { cur_rel_update(rel_clear); cursor_update(h); }   // poll_merged drops the click
-        else if (!menu_is_open() && vk && vk == button) {   // a mouse button as TOTK_CURSOR_KEY
-            cur_rel_update(rel_key);
-            cursor_update(h);
+
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: {   // the second is Alt
+        if (l & 1 << 30) break;              // held on: only the first counts
+        if (w == VK_ESCAPE) {
+            if (coop_chat_typing()) break;   // it only leaves the line
+            mouse_wish_escape();
+            hold_or_free(window);
+        } else if (is_cursor_key(message_code(w, l))) {
+            mouse_wish_key();
+            hold_or_free(window);
+            *res = 0;
+            return 1;                        // it does nothing else
         }
         break;
     }
-    case WM_MOUSEACTIVATE:   // sent before WM_ACTIVATEAPP: a title bar or border click must not capture
-        if (LOWORD(l) != HTCLIENT) cur_rel_update(rel_title);
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_XBUTTONDOWN: {
+        int code = message == WM_LBUTTONDOWN ? VK_LBUTTON : message == WM_RBUTTONDOWN ? VK_RBUTTON :
+                   message == WM_MBUTTONDOWN ? VK_MBUTTON : GET_XBUTTON_WPARAM(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
+        if (mouse_wished_free()) mouse_wish_inside();   // input.c keeps this click from the game
+        else if (is_cursor_key(code)) mouse_wish_key();
+        else break;
+        hold_or_free(window);
         break;
+    }
+    case WM_MOUSEACTIVATE:   // comes before WM_ACTIVATEAPP, so that a click on the frame does not take hold first
+        if (LOWORD(l) != HTCLIENT) mouse_wish_outside();
+        break;
+
     case WM_ACTIVATEAPP:
-        if (!w) cur_rel_update(rel_clear);   // Alt+Tab back in captures again
-        InterlockedExchange(&cur_active, w != 0);
-        cursor_update(h);
-        break;
-    case WM_SETFOCUS: case WM_KILLFOCUS: case WM_SIZE: case WM_MOVE:
-        cursor_update(h);
-        break;
-    case WM_ENTERSIZEMOVE:
-        input_cursor_suspend(1);
-        break;
-    case WM_EXITSIZEMOVE:
-        input_cursor_suspend(0);
+        if (!w) mouse_wish_inside();   // for the way back
+        InterlockedExchange(&program_active, w != 0);
+        hold_or_free(window);
         break;
     case WM_CLOSE:
-        InterlockedExchange(&cur_active, 0);
-        cursor_update(h);
+        InterlockedExchange(&program_active, 0);
+        hold_or_free(window);
+        break;
+    case WM_SETFOCUS: case WM_KILLFOCUS: case WM_SIZE: case WM_MOVE:
+        hold_or_free(window);
+        break;
+    case WM_ENTERSIZEMOVE: case WM_EXITSIZEMOVE:
+        input_cursor_suspend(message == WM_ENTERSIZEMOVE);
+        break;
+
+    case WM_SETCURSOR: {
+        if (LOWORD(l) != HTCLIENT) break;
+        HCURSOR pointer = ikb_captured() || !cfg_bool("TOTK_POINTER_IMAGE") ? NULL : pointer_for(window);
+        if (!pointer && !ikb_captured()) break;   // the usual arrow
+        SetCursor(pointer);
+        *res = TRUE;
+        return 1;
+    }
+    case WM_SYSCOMMAND:   // Alt alone opens the window's menu, in which the whole game would stand still
+        if ((w & 0xfff0) == SC_KEYMENU && l == 0) {
+            *res = 0;
+            return 1;
+        }
         break;
     }
     return 0;
 }
-
-static int key_down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
-
-int input_flight_key(void) {
-    HWND w = gfx_window_handle();
-    return w && w == GetForegroundWindow() && key_down(VK_F8);
-}
-
-// ---- input_wsys.h
-int ikb_foreground(void) {
-    HWND w = gfx_window_handle();
-    return w && w == GetForegroundWindow();
-}
-
-int ikb_down(int key) {
-    int vk = key_vk(key);
-    return vk && key_down(vk);
-}
-
-int ikb_escape(void) { return key_down(VK_ESCAPE); }
-
-int ikb_captured(void) { return __atomic_load_n(&cur_captured, __ATOMIC_ACQUIRE) != 0; }
-unsigned ikb_capture_generation(void) { return (unsigned)__atomic_load_n(&capture_generation, __ATOMIC_ACQUIRE); }
-
-int ikb_pointer(float *nx, float *ny) {
-    HWND h = gfx_window_handle();
-    RECT r;
-    POINT p;
-    if (!h || GetForegroundWindow() != h || !GetClientRect(h, &r) || r.right < 1 || r.bottom < 1 || !GetCursorPos(&p) ||
-        !ScreenToClient(h, &p))
-        return 0;
-    *nx = (float)p.x / (float)r.right, *ny = (float)p.y / (float)r.bottom;
-    return p.x >= 0 && p.y >= 0 && p.x < r.right && p.y < r.bottom;
-}
-
-void ikb_pointer_set(float nx, float ny) {
-    HWND h = gfx_window_handle();
-    RECT r;
-    if (!h || GetForegroundWindow() != h || !GetClientRect(h, &r)) return;
-    POINT p = {(LONG)(nx * r.right), (LONG)(ny * r.bottom)};
-    if (ClientToScreen(h, &p)) SetCursorPos(p.x, p.y);
-}
-
-uint32_t ikb_mouse_travel(void) { return (uint32_t)mouse_travel; }
-
-void ikb_mouse_take(int32_t *dx, int32_t *dy) {
-    *dx = InterlockedExchange(&mouse_dx, 0);
-    *dy = InterlockedExchange(&mouse_dy, 0);
-}
-
-int32_t ikb_wheel_take(void) {
-    LONG o, n;
-    do {
-        o = mouse_wheel;
-        n = o % WHEEL_DELTA;   // the part of a notch stays for the next call
-    } while (InterlockedCompareExchange(&mouse_wheel, n, o) != o);
-    return (int32_t)(o / WHEEL_DELTA);
-}
-
-void ikb_cursor_update(void) { cursor_update(gfx_window_handle()); }
-
-void ikb_menu_closed(void) { cur_rel_update(rel_menu_closed); }

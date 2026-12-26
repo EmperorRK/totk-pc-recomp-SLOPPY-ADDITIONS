@@ -43,7 +43,7 @@ VULKAN = ('typedef void *VkInstance, *VkPhysicalDevice, *VkDevice, *VkQueue, *Vk
 def amiibo_functions(rt):
     """amiibo_page.cpp without the page itself; what draws a part of it is then unused and left out by the compiler."""
     source = (rt / 'ui/amiibo_page.cpp').read_text(encoding='utf-8')
-    start, end = source.index('void tab_amiibo(float scale) {'), source.index('// Collect amiibo filenames for font glyph building')
+    start, end = source.index('void tab_amiibo(float scale) {'), source.index("// Every tag file's name")
     return source[:start] + source[end:]
 
 

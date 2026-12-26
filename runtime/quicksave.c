@@ -1,6 +1,6 @@
 // Quick save and quick load (TOTK_QUICKSAVE, live, default 0; game 1.4.3 only): one key saves at once, another loads that
 // save. TOTK_QUICKSAVE_KEY and TOTK_QUICKLOAD_KEY (live) name the keys as input_map.c does, or none; F6 and F7 by default,
-// as in Half-Life. Keyboard and mouse only. The script lines QUICKSAVE and QUICKLOAD (input.c) do what the keys do.
+// as in Half-Life. Keyboard and mouse only. The script lines QUICKSAVE and QUICKLOAD (input_script.c) do what the keys do.
 //
 // A press only leaves a request here. The game's own threads pick it up when they read the pad: quicksave_guest starts the
 // save (quicksave_save.c) and quicksave_poll the load (quickload.c). A trace of 1.4.3 saw six threads read the pad, some at

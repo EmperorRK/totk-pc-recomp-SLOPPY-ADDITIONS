@@ -11,13 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "nfp.h"
 #include "platform/platform.h"
 #include "snd.h"
 
 static const struct { char name[9]; IpcHandler handler; } services[] = {
     {"audren:u", snd_service},
-    {"nfp:user", nfp_user_manager_handler},
 };
 
 // ---- sessions

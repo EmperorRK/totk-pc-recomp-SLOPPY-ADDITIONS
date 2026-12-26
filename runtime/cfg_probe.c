@@ -15,6 +15,7 @@
 #include "input_map.h"
 #include "look_presets.h"
 #include "platform/platform.h"
+#include "rumble.h"
 
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 

@@ -1,4 +1,5 @@
-// Amiibo loader and state management subsystem (540-byte NTAG215 binary dumps).
+// The amiibo reader: a file the player picks in the menu lies on it as a figure would (amiibo.c). The game asks through
+// nn::nfp (sys_nfp.c), the menu's page is ui/amiibo_page.cpp. Any thread, except where it says otherwise.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -7,83 +8,55 @@
 extern "C" {
 #endif
 
-#define AMIIBO_DUMP_SIZE 540
+enum { AMIIBO_DUMP_SIZE = 540 };   // bytes of a file: all of the figure's chip, an NTAG215
 
-// Device state corresponding to nn::nfp / nn::nfc DeviceState
+// nn::nfp::DeviceState
 typedef enum {
-    AMIIBO_DEV_STATE_INITIALIZED = 0,
-    AMIIBO_DEV_STATE_SEARCHING   = 1,
-    AMIIBO_DEV_STATE_TAG_FOUND   = 2,
-    AMIIBO_DEV_STATE_TAG_REMOVED = 3,
-    AMIIBO_DEV_STATE_TAG_MOUNTED = 4,
-    AMIIBO_DEV_STATE_UNAVAILABLE = 5
+    AMIIBO_DEV_STATE_INITIALIZED,
+    AMIIBO_DEV_STATE_SEARCHING,
+    AMIIBO_DEV_STATE_TAG_FOUND,
+    AMIIBO_DEV_STATE_TAG_REMOVED,
+    AMIIBO_DEV_STATE_TAG_MOUNTED,
+    AMIIBO_DEV_STATE_UNAVAILABLE
 } AmiiboDeviceState;
 
-// Amiibo identification info
-typedef struct {
-    uint8_t uuid[10];
-    uint8_t uuid_len;
-    uint8_t character_id[3];
-    uint8_t series_id;
-    uint16_t numbering_id;
-    uint8_t nfp_type;
-    uint8_t version;
-    char path[512];
-    char filename[128];
-} AmiiboInfo;
-
-// Subsystem lifecycle
-void amiibo_init(void);
-
-// Hardware / device emulation status
-void amiibo_set_device_present(bool present);
-bool amiibo_is_device_present(void);
-
-// Tag detection & lifecycle
+// ---- the game's side ----
+bool amiibo_is_device_present(void);                 // always: the reader is part of the port
+AmiiboDeviceState amiibo_get_device_state(void);
 void amiibo_start_detection(void);
 void amiibo_stop_detection(void);
-bool amiibo_is_detecting(void);
-
-// Tag mounting
-bool amiibo_mount(void);
+bool amiibo_has_tag(void);
+bool amiibo_mount(void);                             // false without a figure on the reader
 void amiibo_unmount(void);
 bool amiibo_is_mounted(void);
+void amiibo_get_tag_info(void *out);                 // nn::nfp::TagInfo, 0x58 bytes
+void amiibo_get_model_info(void *out);               // nn::nfp::ModelInfo, 0x40 bytes
+// Who to tell that a figure was found, or taken away. Called without any lock of the reader held. NULL for nobody.
+void amiibo_set_event_callbacks(void (*found)(void), void (*gone)(void));
 
-// State query
-AmiiboDeviceState amiibo_get_device_state(void);
-// The state the menu shows: searching also within a second after a stop, since the game restarts detection many times
-// a second while it waits for a tag. The game reads amiibo_get_device_state.
+// ---- the player's side: the menu's thread ----
+// What the reader does as the page shows it. The game restarts its search many times a second while it waits, so a stop
+// only counts after a second.
 AmiiboDeviceState amiibo_get_reader_state(void);
-
-// File loading & triggering actions
-bool amiibo_load_file(const char *path);
-bool amiibo_scan_and_tap(const char *path);
-void amiibo_tap_tag(void);
+bool amiibo_load_file(const char *path);             // read it; false, with the reason in the log, for anything but an amiibo
+void amiibo_tap_tag(void);                           // put the loaded one on the reader
+bool amiibo_scan_and_tap(const char *path);          // both
 void amiibo_remove_tag(void);
-
-// Timer tick called during menu / frame updates
-void amiibo_tick(void);
-
-// Event callbacks invoked outside the internal lock when a tag activates or deactivates.
-void amiibo_set_event_callbacks(void (*on_activate)(void), void (*on_deactivate)(void));
-
-// Options
-void amiibo_set_auto_remove(bool enable);
+void amiibo_tick(void);                              // every frame: takes a figure off when its time is up
+// Taking it off by itself, on at start after 2.5 s, as a player lifts a figure once the game has read it. A figure put
+// down while this is off stays. Times outside 0.5 to 10 s are ignored.
+void amiibo_set_auto_remove(bool on);
 bool amiibo_get_auto_remove(void);
 void amiibo_set_auto_remove_delay_s(float seconds);
 float amiibo_get_auto_remove_delay_s(void);
 
-// Tag inspection
-bool amiibo_has_tag(void);
-const AmiiboInfo *amiibo_get_current_info(void);
-const uint8_t *amiibo_get_raw_data(void);
-
-// Horizon OS buffers extraction (called by NFP IPC/override services)
-void amiibo_get_tag_info(void *out_tag_info);
-void amiibo_get_model_info(void *out_model_info);
-void amiibo_get_common_info(void *out_common_info);
-void amiibo_get_register_info(void *out_register_info);
-int amiibo_get_application_area(void *out_buf, uint32_t max_size);
+typedef struct {
+    char filename[128];
+    uint8_t uuid[7];
+    uint8_t character_id[3], series_id, nfp_type;
+    uint16_t numbering_id;
+} AmiiboInfo;
+const AmiiboInfo *amiibo_get_current_info(void);     // of the loaded file; good until the next one is loaded
 
 #ifdef __cplusplus
 }

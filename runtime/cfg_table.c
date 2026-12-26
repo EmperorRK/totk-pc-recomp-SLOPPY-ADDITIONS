@@ -160,7 +160,7 @@ const CfgMeta cfg_rows[] = {
     {"GYRO_ROLL_FREE", "0", "0|1", LIVE, "input"},
     {"RUMBLE_STRENGTH", "130", "0..300", LIVE, "input"},
     {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE, "input"},
-    // What the menu's gyro calibration measured (motion_fusion.c save_bias), and for which controller
+    // What the menu's gyro calibration measured (motion_bias.c bias_tell), and for which controller
     {"GYRO_BIAS_X", "", NULL, RESTART, "input"},
     {"GYRO_BIAS_Y", "", NULL, RESTART, "input"},
     {"GYRO_BIAS_Z", "", NULL, RESTART, "input"},
@@ -172,7 +172,7 @@ const CfgMeta cfg_rows[] = {
     {"DUALSENSE_TRIGGER_STRENGTH", "70", "0..100", LIVE, "input"},
     {"DUALSENSE_LED", "default", "default|off|green|blue|gold|crimson", LIVE, "input"},
     {"PAD_LAYOUT", "auto", "auto|nintendo|xbox|western", LIVE, "input"},
-    {"PAD_BACKGROUND", "auto", "auto|0|1", RESTART, "input"},   // input.c: does the gamepad work while another window is in front
+    {"PAD_BACKGROUND", "auto", "auto|0|1", RESTART, "input"},   // gamepad.c set_background_hint: does the gamepad work while another window is in front
     {"PROMPTS", "nintendo", "nintendo|xbox|playstation|pc", RESTART, "input"},
     {"STICK_DEADZONE", "8", "0..50", LIVE, "input"},
     {"STICK_SENS", "1", "0.1..3", RESTART, "input"},
@@ -182,7 +182,7 @@ const CfgMeta cfg_rows[] = {
     {"LSTICK_DEADZONE", "", "0..50", LIVE, "input"},
     {"RSTICK_DEADZONE", "", "0..50", LIVE, "input"},
     {"MOUSE_MODE", "direct", "stick|direct", LIVE, "input"},
-    {"MOUSE_CAMERA", "on", "on|off|auto", LIVE, "input"},   // input.c mouse_camera_mode
+    {"MOUSE_CAMERA", "on", "on|off|auto", LIVE, "input"},   // input.c mouse_camera
     {"MOUSE_SENS", "1", "0..10", LIVE, "input"},
     {"MOUSE_AIM_SCALE", "1", "0.1..3", LIVE, "input"},
     {"MENU_CURSOR", "1", "0|1", LIVE, "input"},
@@ -200,7 +200,7 @@ const CfgMeta cfg_rows[] = {
     // the built-in Roboto. The General tab lists the folder; a file the font parser cannot read
     // falls back to the built-in one (ui/menu_fonts.cpp menu_fonts_build).
     {"MENU_FONT", "", NULL, LIVE, "display"},
-    {"MAP_CLICK", "0", "0|1", LIVE, "input"},   // input.c: left mouse button = A on the map
+    {"MAP_CLICK", "0", "0|1", LIVE, "input"},   // input_keys.c: left mouse button = A on the map
     {"DIALOGUE_CLICK", "0", "0|1", LIVE, "input"},   // menu_cursor.c: left mouse button = B and right = A while somebody speaks
     {"POINTER_IMAGE", "0", "0|1", LIVE, "input"},   // cursor_art.c: a pointer of our own
     // input_win.c / input_sdl.c: frees the cursor and captures it again without the settings menu; a key name or none
@@ -225,7 +225,7 @@ const CfgMeta cfg_rows[] = {
     {"FREECAM_PATCH", "0", "0|1", RESTART, "input"},
     {"FREECAM_PAD", "capture", NULL, LIVE, "input"},
     {"FREECAM_KEY", "none", NULL, LIVE, "input"},
-    // input.c FCH_EXIT: a combo and key that only leave the free camera, flying or locked
+    // freecam_input.c: a combo and key that only leave the free camera, flying or locked
     {"FREECAM_CYCLE", "0", "0|1", LIVE, "input"},
     {"FREECAM_EXIT_PAD", "none", NULL, LIVE, "input"},
     {"FREECAM_EXIT_KEY", "none", NULL, LIVE, "input"},
@@ -235,7 +235,7 @@ const CfgMeta cfg_rows[] = {
     // freecam.c SLOW_MUL: the button and key that slow the flying free camera down while held
     {"FREECAM_SLOW_PAD", "lstick", NULL, LIVE, "input"},
     {"FREECAM_SLOW_KEY", "lshift", NULL, LIVE, "input"},
-    // input.c freecam_hotkeys_gate: the flying camera's other hotkeys
+    // freecam_input.c: the flying camera's other hotkeys
     {"FREECAM_BACK_PAD", "zl+zr+west", NULL, LIVE, "input"},
     {"FREECAM_BACK_KEY", "h", NULL, LIVE, "input"},
     {"FREECAM_UNDO_PAD", "zl+zr+east", NULL, LIVE, "input"},
@@ -254,14 +254,14 @@ const CfgMeta cfg_rows[] = {
     {"FREECAM_FLIGHT_REC_KEY", "o", NULL, LIVE, "input"},
     {"FREECAM_FLIGHT_PLAY_PAD", "zl+zr+lstick", NULL, LIVE, "input"},
     {"FREECAM_FLIGHT_PLAY_KEY", "i", NULL, LIVE, "input"},
-    // input.c / freecam.c: the manual HUD hide - the key and gamepad combo that hide or show the game HUD for
+    // hotkeys.c / freecam.c: the manual HUD hide - the key and gamepad combo that hide or show the game HUD for
     // screenshots, and the auto-follow that hides it while the free camera is on (on by default)
     {"HUD_TOGGLE_AUTO", "1", "0|1", LIVE, "input"},
     // true_pause.c camera_asks: the world stands still while the free camera flies
     {"FREECAM_PAUSE", "0", "0|1", LIVE, "input"},
     {"HUD_TOGGLE_KEY", "f12", NULL, LIVE, "input"},
     {"HUD_TOGGLE_PAD", "none", NULL, LIVE, "input"},
-    // input.c / first_person.c first_person_toggle: the key and gamepad combo that turn the first-person camera on
+    // hotkeys.c / first_person.c first_person_toggle: the key and gamepad combo that turn the first-person camera on
     // or off (first_person); none by default
     {"FIRST_PERSON_KEY", "none", NULL, LIVE, "input"},
     {"FIRST_PERSON_PAD", "none", NULL, LIVE, "input"},
@@ -285,20 +285,20 @@ const CfgMeta cfg_rows[] = {
     {"ZGW_MIMICS", "normal", "normal|fewer|more|off", RESTART, "mods"},
     {"DOF_MEASURE_KEY", "f5", NULL, LIVE, "input"},
     {"DOF_MEASURE_PAD", "none", NULL, LIVE, "input"},
-    // input.c / vk_itempick.c: the key and gamepad combo that step the gloss of the surface in the middle of the picture
+    // hotkeys.c / vk_itempick.c: the key and gamepad combo that step the gloss of the surface in the middle of the picture
     {"GLOSS_PICK_KEY", "none", NULL, LIVE, "input"},
     {"GLOSS_PICK_PAD", "none", NULL, LIVE, "input"},
-    // input.c / vk_wlight.c: the key and gamepad combo that set down or take away a placed light
+    // hotkeys.c / vk_wlight.c: the key and gamepad combo that set down or take away a placed light
     {"WORLD_LIGHT_KEY", "f3", NULL, LIVE, "input"},
     {"WORLD_LIGHT_PAD", "none", NULL, LIVE, "input"},
-    // input.c / vk_emitters.c: the key and gamepad combo that set down or take away a particle emitter
+    // hotkeys.c / vk_emitters.c: the key and gamepad combo that set down or take away a particle emitter
     {"EMITTER_KEY", "none", NULL, LIVE, "input"},
     {"EMITTER_PAD", "none", NULL, LIVE, "input"},
     {"ARMOR_NEXT_KEY", "f4", NULL, LIVE, "input"},
     {"ARMOR_BACK_KEY", "f2", NULL, LIVE, "input"},
     {"ARMOR_NEXT_PAD", "none", NULL, LIVE, "input"},
     {"ARMOR_BACK_PAD", "none", NULL, LIVE, "input"},
-    // input.c / spawner.c: the key and gamepad combo that spawn the last spawned setup again
+    // hotkeys.c / spawner.c: the key and gamepad combo that spawn the last spawned setup again
     {"SPAWN_AGAIN_KEY", "insert", NULL, LIVE, "input"},
     {"SPAWN_AGAIN_PAD", "none", NULL, LIVE, "input"},
     // spawner.c: how many actors one spawn makes and how far in front of Link (metres)

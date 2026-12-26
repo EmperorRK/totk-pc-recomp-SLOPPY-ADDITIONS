@@ -1,4 +1,4 @@
-// The free camera's one button (input.c freecam_gate): a tap switches between flying and locked, holding it leaves.
+// The free camera's one button (freecam_input.c): a tap switches between flying and locked, holding it leaves.
 // Pure arithmetic, so tests/freecam_press_check.py runs it without a game.
 #pragma once
 #include <stdint.h>

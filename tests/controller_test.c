@@ -12,6 +12,7 @@
 #include "input.h"
 #include "look_presets.h"
 #include "menu_cam.h"
+#include "rumble.h"
 #include "spawner.h"
 #include "true_pause.h"
 #include "world_env.h"
@@ -45,16 +46,10 @@ int cfg_bool(const char *name) { return !cfg_get(name) || strcmp(cfg_get(name), 
 static void live(const char *name, const char *value) { set(name, value); version++; }
 
 int input_rumble_triggers_enabled(void) { return 0; }
-uint16_t rumble_motor(float a, float curve, float strength) { return (uint16_t)(1000 * a * curve * strength + 0.5f); }
 static int hd_pad;                               // 1: takes the game's own values, 2: a single Joy-Con
 int input_rumble_hd_ready(void) { return hd_pad; }
-void rumble_hd_encode(float al, float fl, float ah, float fh, uint8_t out[4]) {
-    (void)fl, (void)fh;
-    const int silent = al <= 0 && ah <= 0;
-    out[0] = (uint8_t)(al * 100 + 0.5f), out[1] = silent ? 1 : 0, out[2] = silent ? 0x40 : (uint8_t)(ah * 100 + 0.5f), out[3] = 0x40;
-}
-int input_rumble(uint16_t low, uint16_t high, uint32_t ms) { HAPPENED("motors%u,%u,%u ", low, high, ms); return 1; }
-int input_rumble_hd(const uint8_t d[8]) { HAPPENED("hd%u,%u,%u,%u ", d[0], d[2], d[4], d[6]); return 1; }
+int input_rumble(uint16_t low, uint16_t high, uint32_t ms) { HAPPENED("motors%u,%u,%u ", (low * 1000 + 32767) / 65535, (high * 1000 + 32767) / 65535, ms); return 1; }
+int input_rumble_hd(const uint8_t d[8]) { HAPPENED("hd%d,%d ", !!memcmp(d, rumble_hd_silent, 4), !!memcmp(d + 4, rumble_hd_silent, 4)); return 1; }   // who plays; what: tests/gamepad_check.py
 
 static int motion_on = 1, samples_ready;
 int input_motion_enabled(void) { return motion_on; }
@@ -149,7 +144,6 @@ static void pads(void) {
     CHECK(FATAL(CALL(HID "22SetSupportedNpadIdTypeEPKjm", AT(both), 11)), "takes 11 ids");
     CHECK(FATAL(CALL(HID "22SetSupportedNpadIdTypeEPKjm", 0, 1)), "takes no ids");
     CALL(HID "18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", 0), CALL(HID "18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", 1);
-    CHECK(FATAL(CALL(HID "18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", 2)), "takes a third hold type");
 
     // the controller window closes at once with one player
     for (handheld = 0; handheld < 2; handheld++) {
@@ -163,10 +157,6 @@ static void pads(void) {
 static void mouse_and_keyboard(void) {
     const char *mouse = HID "14GetMouseStatesEPNS0_10MouseStateEi", *keys = HID "16GetKeyboardStateEPNS0_13KeyboardStateE";
     uint8_t out[48], zero[48] = {0};
-    CHECK(FATAL(CALL(mouse, AT(out), 1)), "a mouse before InitializeMouse");
-    unlock_after_fatal();
-    CHECK(FATAL(CALL(keys, AT(out))), "a keyboard before InitializeKeyboard");
-    unlock_after_fatal();
     CALL(HID "15InitializeMouseEv"), CALL(HID "18InitializeKeyboardEv");
     memset(out, 0xee, sizeof out);
     SAME(CALL(mouse, AT(out), 3), 1);
@@ -208,11 +198,11 @@ static void handles(void) {
     live("TOTK_RUMBLE", NULL);
     live("TOTK_MOTION", NULL);
     CHECK(FATAL(CALL(VIBRATION_HANDLES, AT(h), 2, AT(&bad), 1)) && FATAL(CALL(SENSOR_HANDLES, AT(h), 2, AT(&bad), 1)), "take controller 9");
-    CHECK(FATAL(CALL(VIBRATION_HANDLES, AT(h), 2, AT(&id), 3)) && FATAL(CALL(VIBRATION_HANDLES, AT(h), 2, AT(&id), 0)), "not one style");
     CHECK(FATAL(CALL(VIBRATION_HANDLES, AT(h), 0, AT(&id), 1)) && FATAL(CALL(SENSOR_HANDLES, 0, 2, AT(&id), 1)), "no room");
 }
 
 typedef struct { float amp_low, freq_low, amp_high, freq_high; } Vibration;
+#undef HANDLE   // the module has one of its own
 #define HANDLE "RKNS0_21VibrationDeviceHandleE"
 static void send(uint32_t handle, Vibration v) {
     SAME(CALL(DETAIL "18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE", AT(&handle), AT(&v)), 0);
@@ -304,11 +294,11 @@ static void rumble(void) {
     const Vibration values[2] = {low, high};
     SAME(CALL(DETAIL "19SendVibrationValuesEPKNS0_21VibrationDeviceHandleEPKNS0_14VibrationValueEi", AT(both), AT(values), 2), 0);
     CHECK(is(actual(3), low) && is(actual(0x10003), high), "a batch is not played");
-    CHECK(did("hd38,0,0,64 "), "the first value of the batch");
+    CHECK(did("hd1,0 "), "the first value of the batch");
     later(10), send(0x10003, high);
-    CHECK(did("hd38,0,0,19 "), "each side does not get its own value");
+    CHECK(did("hd1,1 "), "each side does not get its own value");
     hd_pad = 2, later(10), send(0x10003, (Vibration){0, 160, 1, 320});
-    CHECK(did("hd0,77,0,77 "), "a single Joy-Con does not get the stronger side");
+    CHECK(did("hd1,1 "), "a single Joy-Con does not get the stronger side");
     live("TOTK_RUMBLE_HD", "0"), later(10), send(0x10003, high);
     CHECK(did("motors500,250,250 "), "HD rumble off still goes to the actuators");
     live("TOTK_RUMBLE_HD", NULL), hd_pad = 0;

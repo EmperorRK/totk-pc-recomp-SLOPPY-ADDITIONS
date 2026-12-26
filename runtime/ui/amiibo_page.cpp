@@ -355,7 +355,7 @@ void tab_amiibo(float scale) {
     ImGui::EndChild();
 }
 
-// Collect amiibo filenames for font glyph building: this line is where tests/amiibo_directory_check.py resumes after the page.
+// Every tag file's name, so that the menu's font has its characters.
 void amiibo_collect_filenames(void (*callback)(void *, const char *), void *ctx) {
     look_through(g_current_dir.empty() ? kDefaultFolder : g_current_dir, [&](const std::string &name, bool is_dir) {
         if (!is_dir) callback(ctx, name.c_str());
