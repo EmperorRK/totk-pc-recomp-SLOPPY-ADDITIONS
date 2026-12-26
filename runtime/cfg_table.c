@@ -198,7 +198,7 @@ const CfgMeta cfg_rows[] = {
     {"MENU_COLORS", "", NULL, LIVE, "display"},
     // A font file from the fonts folder next to totk.exe (.ttf or .otf) that draws the menu; empty is
     // the built-in Roboto. The General tab lists the folder; a file the font parser cannot read
-    // falls back to the built-in one (ui/menu.cpp fonts_up).
+    // falls back to the built-in one (ui/menu_fonts.cpp menu_fonts_build).
     {"MENU_FONT", "", NULL, LIVE, "display"},
     {"MAP_CLICK", "0", "0|1", LIVE, "input"},   // input.c: left mouse button = A on the map
     {"DIALOGUE_CLICK", "0", "0|1", LIVE, "input"},   // menu_cursor.c: left mouse button = B and right = A while somebody speaks

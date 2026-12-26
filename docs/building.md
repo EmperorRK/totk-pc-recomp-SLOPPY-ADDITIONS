@@ -256,6 +256,10 @@ A change to the button prompts (`tools/make_romfs_patches.py --prompts`, `tools/
 `.venv-py314\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game
 files); a change to the settings passes `python tests\settings_test.py --cc clang --mutants`, `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
 when a setting is described neither in `totk.ini.example` nor in [settings.md](settings.md).
+A change to the settings menu (`runtime/ui/`) or the choice of its language (`runtime/ui_text.c`) passes
+`python tests\menu_parts_test.py --out build\menu-parts` (add `--cxx` and `--cc` when Clang is not on PATH): the
+input, the test script, the lists, the texts of the mods, the Amiibo folder and, on Windows, the window messages. It
+opens no window and needs no game.
 HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
 Set `HUD_TEST_ROMFS` to a verified extracted RomFS directory to include a real-archive comparison against the
 pre-port layout generator; all game-derived temporary data stays under `build/`.

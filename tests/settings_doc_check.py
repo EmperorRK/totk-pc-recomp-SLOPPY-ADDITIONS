@@ -81,7 +81,8 @@ def gfx_cost_problems():
     """Every row on the five Graphics pages has one cost note in runtime/ui/gfx_costs.h, with no duplicate keys or
     duplicated note strings."""
     costs_src = (ROOT / 'runtime' / 'ui' / 'gfx_costs.h').read_text(encoding='utf-8')
-    menu_src = (ROOT / 'runtime' / 'ui' / 'menu.cpp').read_text(encoding='utf-8')
+    ui = ROOT / 'runtime' / 'ui'
+    menu_src = ''.join(p.read_text(encoding='utf-8') for p in [ui / 'menu.cpp', *sorted(ui.glob('*_tab.inc'))])
     problems = []
 
     consts = {}

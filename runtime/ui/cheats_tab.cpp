@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 
 #include "imgui.h"
 #include "ui/option_rows.h"
@@ -437,6 +438,100 @@ static void random_rows(void) {
                      cfg_int("TOTK_RANDOM_SEED"));
 }
 
+// The native switches (native_cheats.c), which need no cheat file.
+static void native_rows(void) {
+    static char desc[768];
+    const int count = native_cheats_count();
+    if (!count) return;
+    opt_group_text(menu_text(UI_MENU_NATIVE_GROUP));
+    for (int i = 0; i < count; i++) {
+        UiTextId label, text;
+        native_texts(i, &label, &text);
+        // A game version's build without the set: greyed out, so a row that cannot work does not look like a switch
+        // that does nothing.
+        if (!native_cheats_live(i)) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+        snprintf(desc, sizeof desc, "%s", menu_text(text));
+        if (opt_toggle_text(native_cheats_key(i), menu_text(label), desc, native_cheats_on(i) != 0)) {
+            native_cheats_set(i, !native_cheats_on(i));
+            opt_save_soon();
+        }
+    }
+    // The one switch here that is no patch set: it changes filters the game has loaded (animals_calm.c)
+    if (!animals_calm_supported()) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+    opt_toggle("TOTK_CHEAT_ANIMALS", UI_MENU_CHEAT_ANIMALS, UI_MENU_CHEAT_ANIMALS_DESC);
+    // The multi-value switches: one selector row per effect; picking a variant switches its set and the others off
+    for (int i = 0, nc = native_cheats_choice_count(); i < nc; i++) {
+        UiTextId label, text;
+        native_choice_texts(i, &label, &text);
+        if (!native_cheats_choice_live(i)) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+        const char *values[8], *names[8];
+        int n = native_cheats_choice_n(i);
+        if (n > 8) n = 8;
+        for (int j = 0; j < n; j++) {
+            values[j] = native_cheats_choice_value(i, j);
+            names[j] = native_cheats_choice_label(i, j);
+        }
+        snprintf(desc, sizeof desc, "%s", menu_text(text));
+        opt_choice_text(native_cheats_choice_key(i), menu_text(label), values, names, n, desc, -1);
+    }
+}
+
+// What the description of a cheat from a file says about its kind, and why a kind that cannot be switched is greyed out.
+struct CheatKindText {
+    UiTextId desc;
+    int locked;   // the UiTextId under a greyed out row, -1: the row can be switched
+};
+static CheatKindText cheat_kind_text(int kind) {
+    switch (kind) {
+    case CHEAT_KEY: return {UI_MENU_CHEAT_KEY_DESC, -1};
+    case CHEAT_DATA: return {UI_MENU_CHEAT_DATA_DESC, -1};
+    case CHEAT_MASTER: return {UI_MENU_CHEAT_MASTER_DESC, UI_MENU_CHEAT_MASTER};
+    case CHEAT_RESTORE: return {UI_MENU_CHEAT_RESTORE_DESC, UI_MENU_CHEAT_RESTORE};
+    case CHEAT_REBUILD: return {UI_MENU_CHEAT_REBUILD_DESC, UI_MENU_CHEAT_REBUILD};
+    case CHEAT_UNSUPPORTED: return {UI_MENU_CHEAT_UNSUPPORTED_DESC, UI_MENU_CHEAT_UNSUPPORTED};
+    default: return {UI_MENU_CHEAT_CODE_DESC, -1};
+    }
+}
+
+static void cheat_row(int i, const CheatInfo &cheat) {
+    const CheatKindText text = cheat_kind_text(cheat.kind);
+    std::string desc = menu_text(text.desc);
+    if (cheat.kind == CHEAT_KEY) {   // the text has a place for the buttons to hold
+        char buttons[192], filled[768];
+        snprintf(filled, sizeof filled, menu_text(text.desc), cheats_buttons(cheat.buttons, buttons, sizeof buttons));
+        desc = filled;
+    } else if (cheat.kind == CHEAT_UNSUPPORTED) {
+        desc.append(" ").append(cheat.note);
+    }
+    if (text.locked >= 0) opt_disable_next((UiTextId)text.locked);
+    const bool on = cheats_on(i) != 0;
+    if (!opt_toggle_text(cheat.key, cheat.name, desc.c_str(), on)) return;
+    cheats_set(i, !on);
+    opt_save_soon();
+}
+
+// The cheats of the cheat files: cheats.c has them mod by mod, in the order of their files. A mod's copy of a live native
+// switch is left out, so that the two identical switches cannot be confused (the boot log names each one, and
+// native_cheats.c turns it off), and a mod with nothing else to switch gets no title.
+static void cheat_file_rows(int count) {
+    auto listed = [](const CheatInfo *c) { return c->kind != CHEAT_HEADING && !native_cheats_hides(c->name); };
+    for (int first = 0, end; first < count; first = end) {
+        const char *const mod = cheats_info(first)->mod;
+        int rows = 0;
+        for (end = first; end < count && !strcmp(cheats_info(end)->mod, mod); end++) rows += listed(cheats_info(end));
+        if (!rows) continue;
+        char title[512];
+        snprintf(title, sizeof title, menu_text(UI_MENU_CHEATS_MOD), mod, rows);
+        opt_group_text(title);
+        for (int i = first; i < end; i++) {
+            const CheatInfo *c = cheats_info(i);
+            if (listed(c)) cheat_row(i, *c);
+            // A heading of the file, but not its title line, which only names the game and its title id
+            else if (c->kind == CHEAT_HEADING && !strstr(c->name, "TID=")) opt_text_str(c->name);
+        }
+    }
+}
+
 // Returns true when "Rebuild the game now" was chosen: the menu then asks to restart (ui/menu.cpp restart_confirm).
 extern "C" bool tab_cheats(float scale) {
     opt_begin("##cheats", scale);
@@ -446,91 +541,16 @@ extern "C" bool tab_cheats(float scale) {
     spawn_rows();
     if (spawner_supported()) spawn_setup_rows();
     random_rows();
-    static char line[512], desc[768], buttons[192];
-    int n = cheats_count(), nn = native_cheats_count();
-    if (!n && !nn) {
-        snprintf(line, sizeof line, menu_text(UI_MENU_CHEATS_NONE), cheats_file()[0] ? cheats_file() : "<build id>.txt");
-        opt_text_str(line);
-        opt_end();
-        return false;
-    }
-    bool rebuild =
-        cheats_rebuild_pending() && opt_button("##restart", UI_MENU_CHEATS_REBUILD, UI_MENU_CHEATS_REBUILD_DESC);
-    if (nn) {
-        opt_group_text(menu_text(UI_MENU_NATIVE_GROUP));
-        for (int i = 0; i < nn; i++) {
-            UiTextId label, text;
-            native_texts(i, &label, &text);
-            // A game version's build without the set: greyed out, so a row that cannot work does not look like a switch
-            // that does nothing.
-            if (!native_cheats_live(i)) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
-            snprintf(desc, sizeof desc, "%s", menu_text(text));
-            if (opt_toggle_text(native_cheats_key(i), menu_text(label), desc, native_cheats_on(i) != 0)) {
-                native_cheats_set(i, !native_cheats_on(i));
-                opt_save_soon();
-            }
-        }
-        // The one switch here that is no patch set: it changes filters the game has loaded (animals_calm.c)
-        if (!animals_calm_supported()) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
-        opt_toggle("TOTK_CHEAT_ANIMALS", UI_MENU_CHEAT_ANIMALS, UI_MENU_CHEAT_ANIMALS_DESC);
-        // The multi-value switches: one selector row per effect; picking a variant switches its set and the others off
-        for (int i = 0, nc = native_cheats_choice_count(); i < nc; i++) {
-            UiTextId label, text;
-            native_choice_texts(i, &label, &text);
-            if (!native_cheats_choice_live(i)) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
-            const char *values[8], *names[8];
-            int n = native_cheats_choice_n(i);
-            if (n > 8) n = 8;
-            for (int j = 0; j < n; j++) {
-                values[j] = native_cheats_choice_value(i, j);
-                names[j] = native_cheats_choice_label(i, j);
-            }
-            snprintf(desc, sizeof desc, "%s", menu_text(text));
-            opt_choice_text(native_cheats_choice_key(i), menu_text(label), values, names, n, desc, -1);
-        }
-    }
-    if (!n) {
-        opt_end();
-        return rebuild;
-    }
-    for (int i = 0; i < n; i++) {
-        const CheatInfo *c = cheats_info(i);
-        // A mod's copy of a live native switch: hidden, so the two identical switches cannot be confused (the boot log
-        // names each hidden one, and native_cheats.c turns its switch off).
-        if (c->kind != CHEAT_HEADING && native_cheats_hides(c->name)) continue;
-        if (!i || strcmp(c->mod, cheats_info(i - 1)->mod)) {
-            int listed = 0;
-            for (int j = i; j < n && !strcmp(cheats_info(j)->mod, c->mod); j++)
-                listed += cheats_info(j)->kind != CHEAT_HEADING && !native_cheats_hides(cheats_info(j)->name);
-            if (!listed) continue;   // every cheat of this mod is hidden: no heading for an empty list
-            snprintf(line, sizeof line, menu_text(UI_MENU_CHEATS_MOD), c->mod, listed);
-            opt_group_text(line);
-        }
-        UiTextId text = UI_MENU_CHEAT_CODE_DESC;
-        switch (c->kind) {
-        case CHEAT_HEADING:
-            if (!strstr(c->name, "TID=")) opt_text_str(c->name);   // the file's title line only names the game
-            continue;
-        case CHEAT_CODE: break;
-        case CHEAT_KEY: text = UI_MENU_CHEAT_KEY_DESC; break;
-        case CHEAT_DATA: text = UI_MENU_CHEAT_DATA_DESC; break;
-        case CHEAT_MASTER: text = UI_MENU_CHEAT_MASTER_DESC, opt_disable_next(UI_MENU_CHEAT_MASTER); break;
-        case CHEAT_RESTORE: text = UI_MENU_CHEAT_RESTORE_DESC, opt_disable_next(UI_MENU_CHEAT_RESTORE); break;
-        case CHEAT_REBUILD: text = UI_MENU_CHEAT_REBUILD_DESC, opt_disable_next(UI_MENU_CHEAT_REBUILD); break;
-        case CHEAT_UNSUPPORTED:
-            text = UI_MENU_CHEAT_UNSUPPORTED_DESC, opt_disable_next(UI_MENU_CHEAT_UNSUPPORTED);
-            break;
-        }
-        if (c->kind == CHEAT_KEY)
-            snprintf(desc, sizeof desc, menu_text(text), cheats_buttons(c->buttons, buttons, sizeof buttons));
-        else if (c->kind == CHEAT_UNSUPPORTED)
-            snprintf(desc, sizeof desc, "%s %s", menu_text(text), c->note);
-        else
-            snprintf(desc, sizeof desc, "%s", menu_text(text));
-        if (opt_toggle_text(c->key, c->name, desc, cheats_on(i) != 0)) {
-            cheats_set(i, !cheats_on(i));
-            opt_save_soon();
-        }
+    const int from_files = cheats_count();
+    bool rebuild = false;
+    if (from_files || native_cheats_count()) {
+        rebuild = cheats_rebuild_pending() && opt_button("##restart", UI_MENU_CHEATS_REBUILD, UI_MENU_CHEATS_REBUILD_DESC);
+        native_rows();
+        cheat_file_rows(from_files);
+    } else {
+        char none[512];
+        snprintf(none, sizeof none, menu_text(UI_MENU_CHEATS_NONE), *cheats_file() ? cheats_file() : "<build id>.txt");
+        opt_text_str(none);
     }
     opt_end();
     return rebuild;
