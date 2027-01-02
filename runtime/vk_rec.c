@@ -132,7 +132,7 @@ typedef struct {
     VkSemaphoreSubmitInfo sig[2];
 } Submission;
 
-static VkResult submit(const VkSubmitInfo2 *si) {
+VkResult vk_queue_submit_now(const VkSubmitInfo2 *si) {
     vk_queue_lock();
     VkResult r = vkQueueSubmit2(vk_ctx()->gfx_queue, 1, si, VK_NULL_HANDLE);
     vk_queue_unlock();
@@ -143,7 +143,7 @@ static void play_submit(void *args) {
     Submission *a = args;
     if (a->si.pNext) a->si.pNext = &a->frame;
     a->si.pCommandBufferInfos = a->cb, a->si.pSignalSemaphoreInfos = a->sig;
-    VkResult r = submit(&a->si);
+    VkResult r = vk_queue_submit_now(&a->si);
     if (r != VK_SUCCESS && !R.failed) __atomic_store_n(&R.failed, r, __ATOMIC_RELEASE);
     __atomic_store_n(&R.submitted, R.submitted + 1, __ATOMIC_RELEASE);
 }
@@ -151,7 +151,7 @@ static void play_submit(void *args) {
 // Does not wait for the recorder, which cost the submitting thread 0.3 ms a frame in a town on a Ryzen 7900X. What the
 // part signals counts as issued right away (vk_sync.c): a wait for a timeline value may come before its submission.
 VkResult rec_submit(const VkSubmitInfo2 *si) {
-    if (!S.ended) return submit(si);
+    if (!S.ended) return vk_queue_submit_now(si);
     S.ended = 0;
     const VkBaseInStructure *next = si->pNext;
     if (si->commandBufferInfoCount > 2 || si->signalSemaphoreInfoCount > 2 || si->waitSemaphoreInfoCount ||

@@ -158,11 +158,7 @@ static void send(VkCtx *c, VkCommandBuffer ahead, VkCommandBuffer cb, int kind) 
     gt_sent(both, si.commandBufferInfoCount);
     if (marked) vk_reflex_marker(2, frame.presentID);           // VK_LATENCY_MARKER_RENDERSUBMIT_START_NV
     if (kind == LAST) vk_mem_note_submit(value);
-    if (kind == CHUNK) {
-        vk_queue_lock();
-        r = vkQueueSubmit2(c->gfx_queue, 1, &si, VK_NULL_HANDLE);
-        vk_queue_unlock();
-    } else r = rec_submit(&si);         // by the recorder, if it recorded the part
+    r = kind == CHUNK ? vk_queue_submit_now(&si) : rec_submit(&si);
     if (marked) vk_reflex_marker(3, frame.presentID);           // ..._END_NV
     if (r != VK_SUCCESS) lost(r, kind == LAST ? "submitting value" : "submitting a part of value", value);
     if (kind != CHUNK) __atomic_store_n(&parts, parts + 1, __ATOMIC_RELEASE);

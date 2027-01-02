@@ -17,7 +17,7 @@
 #include "tex.h"
 #include "vk.h"
 #include "vk_color_grade.h"
-#include "vk_exec.h"
+#include "vk_exec_int.h"
 #include "vk_pass.h"
 #include "vk_report.h"
 #include "vk_samples.h"
@@ -326,8 +326,18 @@ static void signal_event(VkExec *ex, const p_signal_event *p) {
 
 // ---- the ops
 // Copies and clears of textures are not subject to conditions; clears of targets, draws and dispatches are (VkExec.render_disabled).
+// The scan evaluates the condition once. A chunk replays that decision in command order.
+static int render_enabled(VkExec *ex, uint32_t op, const void *payload, int replay) {
+    int enabled;
+    if (op == OP_RENDER_ENABLE) enabled = ((const p_flag *)payload)->value;
+    else if (replay && ex->chunked) enabled = ex->cond[ex->cond_i++];
+    else enabled = vkr_condition(payload);
+    ex->render_disabled = !enabled;
+    return !ex->render_disabled;
+}
+
 void vk_exec_op_xfer(VkExec *ex, uint32_t op, const void *payload) {
-    if (op != OP_RENDER_ENABLE && op != OP_SIGNAL_EVENT) vk_fx_flush(ex);   // the scan stops at the same ops (vk_chunks.c scan_op)
+    if (op_kinds[op] & OPK_FLUSH) vk_fx_flush(ex);
     switch (op) {
     case OP_COPY_B2B: {
         const p_copy_b2b *p = payload;
@@ -341,16 +351,15 @@ void vk_exec_op_xfer(VkExec *ex, uint32_t op, const void *payload) {
     case OP_SIGNAL_EVENT: signal_event(ex, payload); break;
     case OP_REPORT_COUNTER: report_counter(ex, payload); break;
     case OP_RESET_COUNTER: reset_counter(ex, payload); break;
-    case OP_RENDER_ENABLE: ex->render_disabled = !((const p_flag *)payload)->value; break;
-    case OP_RENDER_COND: ex->render_disabled = !(ex->chunked ? ex->cond[ex->cond_i++] : vkr_condition(payload)); break;
+    case OP_RENDER_ENABLE: case OP_RENDER_COND: render_enabled(ex, op, payload, 1); break;
     default: rt_fatal("vk: %s is not an op of vk_exec_xfer.c", nvn_op_name(op));
     }
 }
 
 int vk_exec_xfer_scan(VkExec *ex, uint32_t op, const void *payload) {
     switch (op) {
-    case OP_RENDER_ENABLE: ex->render_disabled = !((const p_flag *)payload)->value; break;
-    case OP_RENDER_COND: ex->render_disabled = !vkr_condition(payload); return !ex->render_disabled;
+    case OP_RENDER_ENABLE: case OP_RENDER_COND:
+        return render_enabled(ex, op, payload, 0) || op == OP_RENDER_ENABLE;
     case OP_REPORT_COUNTER: case OP_RESET_COUNTER: counter_state(ex, op, payload); break;
     default: break;
     }

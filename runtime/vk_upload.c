@@ -124,9 +124,7 @@ static void send(VkCtx *c) {
                                  .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
     VkSubmitInfo2 si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1, .pCommandBufferInfos = &cbi,
                         .signalSemaphoreInfoCount = 1, .pSignalSemaphoreInfos = &sig};
-    vk_queue_lock();
-    VkResult r = vkQueueSubmit2(c->gfx_queue, 1, &si, VK_NULL_HANDLE);
-    vk_queue_unlock();
+    VkResult r = vk_queue_submit_now(&si);
     if (r != VK_SUCCESS) lost(r, "submit");
     if (nsent == csent) sent = more(sent, &csent, sizeof *sent);
     sent[nsent++] = cur;

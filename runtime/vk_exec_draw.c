@@ -26,7 +26,7 @@
 #include "vk_color_grade.h"
 #include "vk_dlaa.h"
 #include "vk_drawstate.h"
-#include "vk_exec.h"
+#include "vk_exec_int.h"
 #include "vk_hwrt.h"
 #include "vk_itempick.h"
 #include "vk_matlayer.h"
@@ -706,12 +706,18 @@ static uint32_t stand_in_indices(VkExec *ex, int prim, uint32_t first, uint32_t 
 
 static uint32_t instances_of(int32_t n) { return n > 0 ? (uint32_t)n : 1; }
 
+static int begin_draw(VkExec *ex, int prim, int count, int restart, uint32_t base) {
+    ex->pick_note = 0;
+    ex->draw->base_instance = base;
+    vkbf_call(ex->draw->buffers, NULL, base);
+    if (count <= 0 || !prepare_draw(ex, prim, count, restart)) return 0;
+    ex->fr.draws++;
+    return 1;
+}
+
 static void op_draw(VkExec *ex, const p_draw *d) {
     uint32_t base = (uint32_t)d->base_instance, inst = instances_of(d->instances);
-    ex->pick_note = 0;
-    vkbf_call(ex->draw->buffers, NULL, ex->draw->base_instance = base);
-    if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
-    ex->fr.draws++;
+    if (!begin_draw(ex, d->prim, d->count, 0, base)) return;
     uint32_t n = (uint32_t)d->count, m = stand_in_indices(ex, d->prim, (uint32_t)d->first, n);
     int surface = !m || d->prim == NVN_DRAW_PRIMITIVE_QUADS;
     if (!m && pick_open(ex)) {
@@ -762,11 +768,8 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     int bytes = index_bytes(d->itype);
     if (!bytes) return SAY_ONCE("index type %d is unknown: draw skipped", d->itype);
     uint32_t base = (uint32_t)d->base_instance, inst = instances_of(d->instances);
-    ex->pick_note = 0;
-    vkbf_call(ex->draw->buffers, NULL, ex->draw->base_instance = base);
     int restart = restart_for(ex, d->prim, bytes);
-    if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, restart)) return;
-    ex->fr.draws++;
+    if (!begin_draw(ex, d->prim, d->count, restart, base)) return;
     uint32_t n = (uint32_t)d->count;
     uint64_t size = (uint64_t)n * (uint32_t)bytes;
     VkMemSpan sp;
@@ -867,66 +870,64 @@ static VkPassMark *dispatch_mark(VkExec *ex, const GfxShader *cs, uint32_t x, ui
     return m;
 }
 
-static void op_dispatch(VkExec *ex, const p_dispatch *d) {
-    if (d->x <= 0 || d->y <= 0 || d->z <= 0) return;
-    if (ex->prog) vk_fx_flush(ex);      // effects planned before it run first
-    const GfxShader *cs;
-    const VkPipeInfo *info = NULL;
-    VkPipeline p = open_dispatch(ex, &cs, &info);
-    if (!p) return;
-    uint32_t x = (uint32_t)d->x, y = (uint32_t)d->y, z = (uint32_t)d->z;
-    bind_dispatch(ex, p, info, x, y, z);
-    VkPassMark *m = dispatch_mark(ex, cs, x, y, z);
-    vkCmdDispatch(ex->cb, x, y, z);
-    vk_pass_mark_end(ex->cb, m);
-    ex->recorded++;
-    if (vk_dump_armed) vk_dump_dispatch(ex, cs, p, info, d);
-}
-
-// The shader finds the group counts in c0, and only the GPU knows them: they are copied there from the arguments, into a
-// c0 nobody else reads.
-static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
-    const VkDeviceSize args = sizeof(VkDispatchIndirectCommand);
+// Indirect group counts live on the GPU. Binding with zero counts reserves a private c0
+// when the shader needs them. Discard any previous reservation before looking for this one.
+static void bind_indirect(VkExec *ex, VkPipeline pipeline, const VkPipeInfo *info, VkMemSpan *args, uint64_t address) {
+    const VkDeviceSize size = sizeof(VkDispatchIndirectCommand);
+    VK_MEM_USE(*args, size);
+    VK_AHEAD_READ(*args, address, size, VK_MUSE_IND);
     VkbfTable *buffers = ex->draw->buffers;
     VkBuffer groups;
-    VkDeviceSize at;
-    VkMemSpan ip;
-    if (ex->prog && (!vk_mem_resolve(d->ind, args, &ip) || ip.offset % 4))
-        return SAY_ONCE("indirect dispatch arguments at %#llx are not backed or not aligned: skipped", (unsigned long long)d->ind);
-    const GfxShader *cs;
-    const VkPipeInfo *info = NULL;
-    VkPipeline p = open_dispatch(ex, &cs, &info);
-    if (!p) return;
-    VK_MEM_USE(ip, args);
-    VK_AHEAD_READ(ip, d->ind, args, VK_MUSE_IND);
-    vkbf_take_groups(buffers, &groups, &at);
-    bind_dispatch(ex, p, info, 0, 0, 0);
-    if (vkbf_take_groups(buffers, &groups, &at)) {
-        vkCmdCopyBuffer(ex->cb, ip.buffer, groups, 1, &(VkBufferCopy){ip.offset, at, args});
-        ex->recorded++;
-        vk_exec_barrier(ex);
-    }
-    VkPassMark *m = dispatch_mark(ex, cs, 0, 0, 0);
-    vkCmdDispatchIndirect(ex->cb, ip.buffer, ip.offset);
-    vk_pass_mark_end(ex->cb, m);
+    VkDeviceSize offset;
+    vkbf_take_groups(buffers, &groups, &offset);
+    bind_dispatch(ex, pipeline, info, 0, 0, 0);
+    if (!vkbf_take_groups(buffers, &groups, &offset)) return;
+    VkBufferCopy copy = {.srcOffset = args->offset, .dstOffset = offset, .size = size};
+    vkCmdCopyBuffer(ex->cb, args->buffer, groups, 1, &copy);
     ex->recorded++;
-    vk_mem_count(ip.cls, VK_MUSE_IND, args);
-    if (vk_dump_armed) vk_dump_dispatch(ex, cs, p, info, &(p_dispatch){0, 0, 0, d->caller});
+    vk_exec_barrier(ex);
+}
+
+static void dispatch(VkExec *ex, const p_dispatch *groups, const p_dispatch_ind *indirect) {
+    VkMemSpan args;
+    p_dispatch unknown;
+    if (indirect) {
+        if (ex->prog && (!vk_mem_resolve(indirect->ind, sizeof(VkDispatchIndirectCommand), &args) || args.offset % 4))
+            return SAY_ONCE("indirect dispatch arguments at %#llx are not backed or not aligned: skipped", (unsigned long long)indirect->ind);
+        unknown = (p_dispatch){.caller = indirect->caller};
+        groups = &unknown;
+    } else {
+        if (groups->x <= 0 || groups->y <= 0 || groups->z <= 0) return;
+        if (ex->prog) vk_fx_flush(ex);
+    }
+
+    const GfxShader *shader;
+    const VkPipeInfo *info = NULL;
+    VkPipeline pipeline = open_dispatch(ex, &shader, &info);
+    if (!pipeline) return;
+    uint32_t x = groups->x, y = groups->y, z = groups->z;
+    if (indirect) bind_indirect(ex, pipeline, info, &args, indirect->ind);
+    else bind_dispatch(ex, pipeline, info, x, y, z);
+
+    VkPassMark *mark = dispatch_mark(ex, shader, x, y, z);
+    if (indirect) vkCmdDispatchIndirect(ex->cb, args.buffer, args.offset);
+    else vkCmdDispatch(ex->cb, x, y, z);
+    vk_pass_mark_end(ex->cb, mark);
+    ex->recorded++;
+    if (indirect) vk_mem_count(args.cls, VK_MUSE_IND, sizeof(VkDispatchIndirectCommand));
+    if (vk_dump_armed) vk_dump_dispatch(ex, shader, pipeline, info, groups);
 }
 
 void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     if (!ex->draw) draw_new(ex);
+    if (op_kinds[op] & OPK_BIND) return vk_exec_bind(ex, op, payload);
     switch (op) {
-    case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR: case OP_BIND_VSTREAM: case OP_BIND_VBUF:
-    case OP_BIND_UBO: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_SAMP: case OP_BIND_IMG:
-        vk_exec_bind(ex, op, payload);
-        break;
     case OP_UPDATE_UB: vkub_update(ex, payload); break;
     case OP_DRAW: op_draw(ex, payload); break;
     case OP_DRAW_IDX: op_draw_idx(ex, payload); break;
-    case OP_DISPATCH: op_dispatch(ex, payload); break;
+    case OP_DISPATCH: dispatch(ex, payload, NULL); break;
     case OP_DRAW_IDX_IND: op_draw_idx_ind(ex, payload); break;
-    case OP_DISPATCH_IND: op_dispatch_ind(ex, payload); break;
+    case OP_DISPATCH_IND: dispatch(ex, NULL, payload); break;
     default: rt_fatal("vk: op %s is not a draw op", nvn_op_name(op));
     }
 }
