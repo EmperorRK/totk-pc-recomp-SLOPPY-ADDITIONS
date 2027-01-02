@@ -8,8 +8,10 @@
 #include "host.h"
 #include "input.h"
 #include "motion.h"
+#include "motion_server.h"
 
 enum { AGAIN_MS = 1000, SILENT_MS = 1500, RESTARTS = 6, OPENINGS = 5 };
+#define SERVER_NAME "motion server"   // for the menu and totk.ini, like a controller's name
 
 static uint64_t now_ms(void) { return plat_now_ns() / 1000000; }
 int has_motion(SDL_Gamepad *g) { return SDL_GamepadHasSensor(g, SDL_SENSOR_GYRO) && SDL_GamepadHasSensor(g, SDL_SENSOR_ACCEL); }
@@ -106,7 +108,12 @@ static void show_name(const char *name) {
 // How totk.ini tells this controller from others of its kind: the name and a hash of its serial number. Not the number
 // itself, which is often its Bluetooth address, and players post their totk.ini and logs. Read through Steam, or past
 // it while it is at work, the same controller can send motion that was already corrected and has another error.
+// NULL is the motion server.
 static void identify(SDL_Gamepad *g, char *out, size_t cap) {
+    if (!g) {
+        copy_name(out, cap, SERVER_NAME);
+        return;
+    }
     const char *name = SDL_GetGamepadName(g), *serial = SDL_GetGamepadSerial(g);
     char number[16] = "", text[256];
     if (serial && *serial) {
@@ -119,17 +126,19 @@ static void identify(SDL_Gamepad *g, char *out, size_t cap) {
     copy_name(out, cap, text);
 }
 
+static const char *name_of(SDL_Gamepad *g) { return g ? SDL_GetGamepadName(g) : SERVER_NAME; }
+
 static void recall_error(SDL_Gamepad *g) {
     char id[128];
     identify(g, id, sizeof id);
     const char *saved = cfg_get("TOTK_GYRO_BIAS_PAD");
     int known = saved && !strcmp(saved, id);
     motion_bias_reset(motion_global());
-    show_name(known ? SDL_GetGamepadName(g) : NULL);
+    show_name(known ? name_of(g) : NULL);
     if (!known) return;
     // Also with gyro_calibration off, which only decides whether it is taken out: it can be turned on later
     motion_bias_load(motion_global());
-    rt_log("input: gyro bias loaded from totk.ini for %s", SDL_GetGamepadName(g));
+    rt_log("input: gyro bias loaded from totk.ini for %s", name_of(g));
 }
 
 // ---- getting them to send
@@ -141,10 +150,26 @@ static struct {
     int restarts, done;         // done: a restart helped, no more of them
 } sensors;
 
-void sensors_forget(void) {
+static int served;   // the motion server's word counts (motion_server.c), not the gamepad's
+
+static void forget(void) {
     memset(&sensors, 0, sizeof sensors);
     motion_bias_reset(motion_global());
     show_name(NULL);
+}
+
+void sensors_forget(void) {
+    if (!served) forget();
+}
+
+static int by_server(void) {
+    if (motion_server_on() != served) {
+        served = !served;
+        forget();
+        if (served) recall_error(NULL);
+        motion_restart(motion_global());   // held another way
+    }
+    return served;
 }
 
 static int turn(SDL_Gamepad *g, bool on) {
@@ -196,6 +221,7 @@ static void silent(SDL_Gamepad *g) {
 }
 
 int sensors_read(float acc[3], float gyro[3]) {
+    if (by_server()) return motion_server_read(acc, gyro);
     SDL_Gamepad *g = source();
     if (!g || !ready(g)) return 0;
     if (!SDL_GetGamepadSensorData(g, SDL_SENSOR_ACCEL, acc, 3) || !SDL_GetGamepadSensorData(g, SDL_SENSOR_GYRO, gyro, 3)) return 0;
@@ -232,11 +258,13 @@ void input_motion_calibrate(void) {
     if (allowed && on) input_motion_start();   // the title screen's menu is there before the game asks for motion
     plat_mutex_lock(&gamepads_lock);
     int state = gamepads_state();
-    SDL_Gamepad *g = allowed && on && state == GAMEPADS_UP ? source() : NULL;
+    int can = allowed && on && state == GAMEPADS_UP, server = can && by_server();
+    SDL_Gamepad *g = can && !server ? source() : NULL;
     const char *problem = !allowed                        ? "gyro_calibration is off"
                           : !on                           ? "motion is off (TOTK_MOTION=0)"
                           : state == GAMEPADS_STARTING    ? "the gamepad support is still starting"
                           : state != GAMEPADS_UP          ? "no SDL gamepad support"
+                          : server                        ? NULL
                           : !g                            ? "no gamepad"
                           // Asked here and now: a controller's first ready() would end a measurement already begun
                           : !ready(g)                     ? "the gamepad has no gyro and accelerometer"
@@ -245,9 +273,9 @@ void input_motion_calibrate(void) {
     else {
         char id[128];
         identify(g, id, sizeof id);
-        show_name(SDL_GetGamepadName(g));
+        show_name(name_of(g));
         motion_calibrate_start(motion_global(), id, kern_now_ns());
-        rt_log("input: gyro calibration started on %s", SDL_GetGamepadName(g));
+        rt_log("input: gyro calibration started on %s", name_of(g));
     }
     plat_mutex_unlock(&gamepads_lock);
 }

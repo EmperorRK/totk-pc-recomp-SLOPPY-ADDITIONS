@@ -98,6 +98,7 @@ extern "C" {
 #include "map_hints.h"
 #include "menu_cam.h"
 #include "mods.h"
+#include "motion_server.h"
 #include "texpacks.h"
 #include "native_cheats.h"
 #include "perfmon.h"
@@ -3446,6 +3447,20 @@ static void tab_controls(float scale) {
     }
     opt_toggle("TOTK_GYRO_AUTO_BIAS", UI_MENU_GYRO_AUTO_BIAS, UI_MENU_GYRO_AUTO_BIAS_DESC);
     opt_toggle("TOTK_GYRO_ROLL_FREE", UI_MENU_GYRO_ROLL_FREE, UI_MENU_GYRO_ROLL_FREE_DESC);
+    {   // motion_server.c
+        const char *server = cfg_value("TOTK_MOTION_SERVER");
+        const int state = *server ? motion_server_state() : MOTION_SERVER_OFF;
+        char typed[144];
+        // the description says what is wrong: the pages that list their rows by key show no free text
+        if (opt_typed_row("TOTK_MOTION_SERVER", UI_MENU_MOTION_SERVER,
+                          state == MOTION_SERVER_WAITING ? UI_MENU_MOTION_SERVER_WAITING
+                          : state == MOTION_SERVER_BAD   ? UI_MENU_MOTION_SERVER_BAD
+                                                         : UI_MENU_MOTION_SERVER_DESC,
+                          *server ? server : menu_text(UI_MENU_OFF), ".:/", typed, sizeof typed)) {
+            cfg_set("TOTK_MOTION_SERVER", typed);
+            opt_save_soon();
+        }
+    }
     opt_slider("TOTK_RUMBLE_STRENGTH", UI_MENU_RUMBLE_STRENGTH, 0, 300, UI_MENU_RUMBLE_STRENGTH_DESC, 10, "%.0f %%");
     opt_slider("TOTK_RUMBLE_CURVE", UI_MENU_RUMBLE_CURVE, 0.2f, 1.5f, UI_MENU_RUMBLE_CURVE_DESC, 0.05f, "%.2f");
     opt_toggle("TOTK_RUMBLE_TRIGGERS", UI_MENU_RUMBLE_TRIGGERS, UI_MENU_RUMBLE_TRIGGERS_DESC);

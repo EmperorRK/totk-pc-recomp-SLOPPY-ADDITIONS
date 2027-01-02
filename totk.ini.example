@@ -1124,6 +1124,10 @@
 # tap_sprint = 0
 # Gamepad motion controls (0 = off) and vibration (0 = off).
 # motion = 1
+# Motion from a server in the network instead of the gamepad's own gyro: a phone app, or a program that reads a handheld's
+# gyro. Both speak the Cemuhook protocol, also called DSU. address, address:port (26760 without one), and /2 to /4 behind it
+# for another of its controllers than the first. Empty (the default) is off. Changes while the game runs take effect at once.
+# motion_server = 192.168.1.20
 # Gyro bias calibration (1 = on): the Controls tab's "Calibrate gyro" row measures the controller's resting drift over
 # two seconds and subtracts it from the gyro readings, which removes the yaw drift; an attempt where the controller
 # moved is rejected and the row says so. Nothing changes until a controller is calibrated. Off, the fusion takes the raw

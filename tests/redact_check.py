@@ -28,6 +28,10 @@ CASES = [
     ('COOP_NAME_COLOR = 004CB8\nCOOP_MODE = join', 'COOP_NAME_COLOR = 004CB8\nCOOP_MODE = join'),
     ('[host] session: connected to castle.example:5029, mods none', '[host] session: connected to <private>'),
     ('session: no such address: private.lan', 'session: no such address: <private>'),
+    ('motion_server = phone.lan:5000/2\n# Motion_Server=192.0.2.7\r\nTOTK_MOTION_SERVER=10.0.0.3 (environment)',
+     'motion_server = <private>\n# Motion_Server=<private>\r\nTOTK_MOTION_SERVER=<private>'),
+    ('motion = 1\nmotion_servers = 2\nmotion', 'motion = 1\nmotion_servers = 2\nmotion'),
+    ('input: motion comes from the motion server', 'input: motion comes from the motion server'),
     ('coop_room_code = RIVER-1234\nTOTK_COOP_BROKER=rooms.example:5579',
      'coop_room_code = <private>\nTOTK_COOP_BROKER=<private>'),
     ('coop: player 2 connected from 192.0.2.1', 'coop: player 2 connected from <private>'),
@@ -51,7 +55,7 @@ CASES = [
     ('Zoë <jdoe>', 'Zoë <<user>>'),
     ('', ''),
 ]
-PRIVATE = ('jdoe', 'desktop-ab12', KEY.lower() + ',', 'my switch', 'prod.keys', 'title.keys', 'example.')
+PRIVATE = ('jdoe', 'desktop-ab12', KEY.lower() + ',', 'my switch', 'prod.keys', 'title.keys', 'example.', 'phone.lan', '192.0.2.', '10.0.0.3')
 
 
 def main():

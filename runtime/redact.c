@@ -34,7 +34,7 @@ static int same(const char *a, const char *b, size_t n) {
 
 static int private_key(const char *key, size_t n) {
     static const char *const keys[] = {"COOP", "COOP_HOST", "COOP_PORT", "COOP_PASSWORD", "COOP_NAME", "COOP_ROOM_CODE",
-                                       "COOP_BROKER"};
+                                       "COOP_BROKER", "MOTION_SERVER"};
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
         if (n == strlen(keys[i]) && same(key, keys[i], n)) return 1;
     return 0;
@@ -47,8 +47,7 @@ int redact_private_setting(const char *key) { return private_key(key, strlen(key
 static size_t private_field(const char *s, size_t n, size_t *start) {
     if (n < 5) return 0;
     size_t k = 0;
-    if (same(s, "coop", 4)) {
-        k = 4;
+    if (same(s, "coop", 4) || (n >= 6 && same(s, "motion", 6))) {
         while (k < n && (s[k] == '_' || (fold(s[k]) >= 'a' && fold(s[k]) <= 'z'))) k++;
         if (!private_key(s, k)) return 0;
         while (k < n && (s[k] == ' ' || s[k] == '\t')) k++;
@@ -113,7 +112,7 @@ void redact_text(RedactPut put, void *out, const char *text, size_t n) {
         const char *tag = NULL;
         size_t start = i, len = 0;
         char c = fold(text[i]);
-        if (c == 'c' || c == 's' || c == 'o') {
+        if (c == 'c' || c == 's' || c == 'o' || c == 'm') {
             len = private_field(text + i, n - i, &start);
             if (len) tag = "<private>";
         }

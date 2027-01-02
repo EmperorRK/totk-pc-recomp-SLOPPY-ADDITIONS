@@ -101,13 +101,14 @@ class ReportTest(unittest.TestCase):
     def test_coop_privacy(self):
         kit = self.inst / 'build-kit'
         kit.mkdir()
-        (kit / 'totk.ini.example').write_text('coop_password =\ncoop_room_code =\ncoop_host =\ncoop_mode = off\n')
-        (self.inst / 'totk.ini').write_text('Coop_Password = a b=c!\ncoop_room_code = RIVER-1234\ncoop_host = castle.lan\ncoop_mode = join\n')
+        (kit / 'totk.ini.example').write_text('coop_password =\ncoop_room_code =\ncoop_host =\ncoop_mode = off\nmotion_server =\n')
+        (self.inst / 'totk.ini').write_text('Coop_Password = a b=c!\ncoop_room_code = RIVER-1234\ncoop_host = castle.lan\ncoop_mode = join\nmotion_server = phone.lan/2\n')
         (self.inst / 'logs' / 'totk.1.log').write_text('session: connected to old.lan:5029, mods none\n'
                                                       'coop: player 1 connected from 192.0.2.25\n')
         files = self.zip_text()
         self.assertIn('coop_mode = join', files['settings.txt'])
-        for secret in ('a b=c!', 'RIVER-1234', 'castle.lan', 'old.lan', '5029', '192.0.2.25'):
+        self.assertIn('motion_server = <private>', files['settings.txt'])
+        for secret in ('a b=c!', 'RIVER-1234', 'castle.lan', 'old.lan', '5029', '192.0.2.25', 'phone.lan'):
             self.assertNotIn(secret, '\n'.join(files.values()))
 
     def test_log_tail(self):

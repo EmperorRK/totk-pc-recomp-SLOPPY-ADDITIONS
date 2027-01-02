@@ -173,6 +173,7 @@ const CfgMeta cfg_rows[] = {
     {"AUDIO_CHANNELS", "stereo", "auto|stereo|5.1", RESTART, "audio"},
     {"AUDIO_DEVICE", "", NULL, LIVE, "audio"},   // its name; empty is the system's choice
     {"MOTION", "1", "0|1", LIVE, "input"},
+    {"MOTION_SERVER", "", NULL, LIVE, "input"},   // motion_server.c: address[:port][/controller]; empty is off
     {"GYRO_CALIBRATION", "1", "0|1", LIVE, "input"},
     {"GYRO_AUTO_BIAS", "0", "0|1", LIVE, "input"},
     {"GYRO_ROLL_FREE", "0", "0|1", LIVE, "input"},

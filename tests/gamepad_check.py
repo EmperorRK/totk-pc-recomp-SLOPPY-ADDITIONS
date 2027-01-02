@@ -69,6 +69,7 @@ HOST = r'''
 #include "input.h"
 #include "input_map.h"
 #include "motion.h"
+#include "motion_server.h"
 #include "platform/platform.h"
 static uint64_t now = 5000000000ull;
 static char did[1 << 15], told[1 << 16];   // what SDL and the motion code were told, each with ';' behind it, and the log
@@ -112,6 +113,9 @@ void motion_calibrate_start(MotionFusion *m, const char *id, uint64_t t) { (void
 int motion_calib_poll(MotionFusion *m, uint64_t t) { (void)m; (void)t; return calib_answer; }
 void motion_bias_load(MotionFusion *m) { (void)m; act("load error;"); }
 void motion_bias_reset(MotionFusion *m) { (void)m; act("forget error;"); }
+static int server_sends;   // the motion server, motion_server.c
+int motion_server_on(void) { return *cfg_value("TOTK_MOTION_SERVER") != 0; }
+int motion_server_read(float a[3], float g[3]) { if (!motion_server_on()) act("server asked;"); for (int i = 0; i < 3; i++) a[i] = -9.80665f * (i == 1), g[i] = 7; return server_sends; }
 int motion_calibration_enabled(void) { return cfg_bool("TOTK_GYRO_CALIBRATION"); }
 #include "input_map.c"
 
@@ -236,6 +240,10 @@ int main(void) {
     CHECK(!pro->gyro_on); set("GYRO_BIAS_PAD", "Pro #1c5c6fdd"); pro->serial = "aa"; told[0] = 0; set("MOTION", "0"); input_motion_start(); TOLD("input: motion off (TOTK_MOTION=0)"); set("MOTION", "1"); input_motion_start(); CHECK(count(told, "motion off") == 1);
     pro->a[0] = 9.80665f; pro->a[1] = 2 * 9.80665f; pro->a[2] = 3 * 9.80665f; pro->g[0] = 4; pro->g[1] = 5; pro->g[2] = 6; passes &= ~1u; step(); SAW("forget error;"); SAW("motion restart;feed -1.000 3.000 -2.000 4.000 -6.000 5.000;"); CHECK(pro->gyro_on && pro->accel_on && !sensor_events);
     TOLD("input: motion sensors on (gyro 200 Hz, accelerometer 100 Hz)\n"); step(); NOT("feed"); step(); SAW("feed"); NOT("restart"); set("MOTION", "0"); step(); step(); NOT("feed"); set("MOTION", "1");
+    // The motion server takes over, with an error of its own, and the gamepad's sensors are left alone until it is off again
+    set("MOTION_SERVER", "10.0.0.2"); set("GYRO_BIAS_PAD", "motion server"); did[0] = told[0] = 0; wait_ms(20); CHECK(count(did, "motion restart;") == 1 && count(did, "load error;") == 1); SAW("forget error;"); NOT("feed"); TOLD("loaded from totk.ini for motion server"); CHECK(STATUS(MOTION_CALIB_DONE) && !strcmp(pad, "motion server"));
+    server_sends = 1; did[0] = 0; wait_ms(20); SAW("feed 0.000 -0.000 1.000 7.000 -7.000 7.000;"); NOT("feed -1"); NOT("restart"); did[0] = told[0] = 0; input_motion_calibrate(); SAW("calibrate motion server;"); TOLD("calibration started on motion server");
+    set("GYRO_BIAS_PAD", "Pro #1c5c6fdd"); set("MOTION_SERVER", ""); did[0] = 0; wait_ms(20); SAW("forget error;"); SAW("feed -1.000 3.000 -2.000 4.000 -6.000 5.000;"); NOT("server asked"); server_sends = 0;
     // Vibration
     CHECK(input_rumble(1000, 2000, 30)); did[0] = 0; shake_thread(); SAW("rumble 1 1000 2000 30;"); NOT("triggers"); shake_thread(); CHECK(count(did, "rumble") == 1);
     set("RUMBLE_TRIGGERS", "1"); input_rumble(1, 1, 1); input_rumble(5, 6, 7); did[0] = 0; shake_thread(); CHECK(!strcmp(did, "rumble 1 5 6 7;triggers 1 6 6 7;")); set("RUMBLE_TRIGGERS", "0");
@@ -257,6 +265,8 @@ int main(void) {
     // Gone
     input_rumble(9, 9, 9); told[0] = 0; pro->connected = 0; step(); CHECK(!on && input_pad_layout() == -1); for (int p = 0; p <= PAD_GUIDE; p++) CHECK(!g.held[p]); CHECK(!g.left[0]);
     input_rumble(9, 9, 9); wait_ms(1100); NOT("rumble"); TOLD("input: gamepad disconnected"); CHECK(count(told, "disconnected") == 1 && !input_rumble(1, 1, 1) && !input_rumble_hd_ready() && !pro->handles && !input_pad_label(PAD_EAST) && STATUS(MOTION_CALIB_DONE) && !*pad);
+    // The server needs no gamepad, and keeps its error when one goes
+    set("MOTION_SERVER", "10.0.0.2"); server_sends = 1; did[0] = told[0] = 0; wait_ms(20); SAW("feed 0.000 -0.000 1.000"); input_motion_calibrate(); SAW("calibrate motion server;"); did[0] = 0; sensors_forget(); NOT("forget"); set("MOTION_SERVER", ""); wait_ms(20);
     input_motion_calibrate(); TOLD("ignored: no gamepad"); CHECK(gamepad_layout() == PAD_LAYOUT_NINTENDO);
     // The next one has its own labels, and nothing of what was meant for this one
     fresh(); pro = add("Pro", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, 0x57e, 0x2009); wait_ms(1010); gamepad_layout(); while (now_ms() % 1000 > 500) step(); input_rumble(7, 7, 7); did[0] = 0;
@@ -488,11 +498,18 @@ FAULTS = [
     ('any saved error will do', 'saved && !strcmp(saved, id)', 'saved != NULL'),
     ('the saved error is not used', '    motion_bias_load(motion_global());\n', ''),
     ('the error before stays', 'saved, id);\n    motion_bias_reset(motion_global());', 'saved, id);'),
-    ('the menu names nobody', 'show_name(known ? SDL_GetGamepadName(g) : NULL);', 'show_name(NULL);'),
+    ('the menu names nobody', 'show_name(known ? name_of(g) : NULL);', 'show_name(NULL);'),
+    ('the server is not asked', 'if (by_server()) return motion_server_read(acc, gyro);', ''),
+    ('the server keeps the error before', '        forget();\n        if (served)', '        if (served)'),
+    ('the error saved for the server is not used', 'if (served) recall_error(NULL);', ''),
+    ('the server takes over the world frame', '        motion_restart(motion_global());   // held another way\n    }\n    return served;', '    }\n    return served;'),
+    ('the server is calibrated as the gamepad', 'can && !server ? source()', 'can ? source()'),
+    ('the server needs a gamepad to be calibrated', ': server                        ? NULL', ': 0 ? NULL'),
+    ('its error goes with the gamepad', 'if (!served) forget();', 'forget();'),
     ('failing is for ever', 'sensors.on || now_ms() < sensors.again_ms', '1'),
     ('failing is tried all the time', 'sensors.on || now_ms() < sensors.again_ms', 'sensors.on'),
     ('events pile up', '        SDL_SetEventEnabled(SDL_EVENT_GAMEPAD_SENSOR_UPDATE, false);', '        //'),
-    ('the world frame stays', '        motion_restart(motion_global());', '        //'),
+    ('the world frame stays', '        motion_restart(motion_global());   // held another way than', '        //'),
     ('silence is accepted', '        silent(g);\n', ''),
     ('silence is a reading', '        silent(g);\n        return 0;', '        silent(g);'),
     ('no patience', 'SILENT_MS = 1500', 'SILENT_MS = 100'),

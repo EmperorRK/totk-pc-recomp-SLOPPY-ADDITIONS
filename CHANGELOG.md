@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Motion over the network:** aim with a phone whose app serves its motion, or with a handheld whose gyro another
+  program reads (Cemuhook protocol, also called DSU). Type the address on *F1 › Controls › Motion and rumble*
+  (`motion_server`, off by default); calibration works on it too.
 - **Duels that can kill (online co-op):** *When you lose*, below *Player duels*, picks what happens when another player takes
   your last heart: hearts come back as before, a respawn on the spot, or a real death with *YOU LOST* on the game's own
   death screen. Each player picks their own (`coop_duel_end`). Suggested by kaido981.

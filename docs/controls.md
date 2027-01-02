@@ -613,6 +613,15 @@ gyro all the time. Pick an activation the game does not need (a back button), or
 of the game's own motion. Under Steam the Steam Controller's gyro arrives already corrected, so it keeps a bias of its
 own (`gyro_bias_pad` ends in "(under Steam)").
 
+`motion_server = 192.168.1.20` (*Motion over the network* on *Controls › Motion and rumble*, live, off by default)
+takes the motion from a server in the network instead of the gamepad's own gyro: a phone app that serves its motion, or a
+program on a handheld that reads the built-in gyro. Both speak the Cemuhook protocol, also called DSU. Type the address the
+app shows (`127.0.0.1` for a program on the same PC), `address:port` when it is not 26760, and `/2` to `/4` behind it for
+another of its controllers. The buttons still come from the gamepad or the keyboard, so the phone can be fastened to a
+gamepad without a gyro. The gyro settings and *Calibrate gyro* work on it as on a gamepad's. The game sends nothing to the
+network while the setting is empty. The log says `input: motion comes from the motion server` once it does
+(`runtime/motion_server.c`).
+
 `gyro_roll_free = 1` (*Upright aim on a tilted handheld* on *Controls › Motion and rumble*, live, off by default) is for handhelds,
 where the screen and the sensor are one device. The game splits the aim into pitch and yaw by the down the six-axis
 sensor reports; with the device rolled (one grip held lower) its x axis is no longer level, so tilting the screen up or

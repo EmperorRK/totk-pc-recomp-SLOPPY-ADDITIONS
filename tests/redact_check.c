@@ -20,6 +20,7 @@ int main(int argc, char **argv) {
     assert(redact_private_setting("COOP_PASSWORD") && redact_private_setting("COOP_HOST"));
     assert(redact_private_setting("COOP") && redact_private_setting("COOP_PORT"));
     assert(redact_private_setting("COOP_NAME") && !redact_private_setting("COOP_NAME_COLOR"));
+    assert(redact_private_setting("MOTION_SERVER") && !redact_private_setting("MOTION"));
     redact_reset();
     for (int i = 1; i + 1 < argc; i += 2) redact_add(argv[i], argv[i + 1]);
     redact_text(put, stdout, text, n);

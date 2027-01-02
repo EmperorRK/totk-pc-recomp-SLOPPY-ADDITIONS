@@ -1996,6 +1996,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_ROLL_FREE_DESC] = "Tilting the screen up or down aims up or down even when the device is rolled, with "
                                     "one grip held lower. Turning still turns the aim sideways. For handhelds; a "
                                     "controller held level aims the same either way.",
+    [UI_MENU_MOTION_SERVER] = "Motion over the network",
+    [UI_MENU_MOTION_SERVER_DESC] = "Aim with a phone, or with a handheld whose gyro another program reads. Start its motion "
+                                   "server (Cemuhook or DSU) and type the address it shows; for a program on this PC that "
+                                   "is 127.0.0.1. The gamepad's own gyro is then not used. An empty address is off.",
+    [UI_MENU_MOTION_SERVER_WAITING] = "No motion comes from this address yet. Check that the app is running, that both devices "
+                                      "are in the same network and that no firewall is in the way.",
+    [UI_MENU_MOTION_SERVER_BAD] = "This address cannot be reached. It looks like 192.168.1.20, or 192.168.1.20:26760 with a port.",
     [UI_MENU_RUMBLE_STRENGTH] = "Vibration strength",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "How strong the controller vibrates.",
     [UI_MENU_RUMBLE_CURVE] = "Vibration curve",
