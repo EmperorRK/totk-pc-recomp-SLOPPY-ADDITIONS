@@ -2205,3 +2205,11 @@ site new_clothes main 1b75748 eb08013f @call:main+3adf7e0 eb08013f   # cmp x9, x
 set full_pouch TOTK_FULL_POUCH_SWAP 0
 site full_pouch main 1bd8390 39400008 @host:6b0   # ldrb w8, [x0] -> bl page+0x6b0: does it show its card?
 site full_pouch main 1bd83b8 941357a9 @host:6c0   # bl 0x20ae25c -> bl page+0x6c0: does it fit?
+
+# The quick menu's cursor stays on its item when Y sorts (runtime/sort_cursor.c; menu row "Sorting keeps the cursor on the item").
+# The sort's result is a list of old places; the game puts the cursor on the first entry, a byte of the menu it reads twice.
+set sort_cursor TOTK_SORT_KEEPS_ITEM 0
+site sort_cursor main 2125a64 97fe482f @host:6d0   # the call of the sort
+site sort_cursor main 20bc328 2a0103f8 @host:6e0   # mov w24, w1, where the result is stored
+site sort_cursor main 2125a7c 39426a69 @host:6f0   # ldrb w9, [x19, #0x9a]: the cursor's entry
+site sort_cursor main 2125a9c 39426a62 @host:6f0   # ldrb w2, [x19, #0x9a]: the same, to draw it

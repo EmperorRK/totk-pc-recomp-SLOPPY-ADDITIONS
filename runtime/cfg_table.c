@@ -794,6 +794,7 @@ const CfgMeta cfg_rows[] = {
     {"CHEAT_ARROWS", "0", "0|1", LIVE, "cheats"},
     {"DREAM_HOME", "0", "0|1", RESTART, "cheats"},
     {"FULL_POUCH_SWAP", "0", "0|1", RESTART, "cheats"},   // full_pouch.c: the swap screen for things on the ground
+    {"SORT_KEEPS_ITEM", "0", "0|1", LIVE, "cheats"},   // sort_cursor.c: the quick menu's cursor follows its item in a sort
     {"POUCH_SLOTS", "0", "0|1", RESTART, "cheats"},   // pouch_slots.c: 100 places each for weapons, bows and shields
     {"RANDOM_ENEMIES", "0", "0|1", RESTART, "cheats"},
     {"RANDOM_BOSSES", "0", "0|1", RESTART, "cheats"},

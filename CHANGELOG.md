@@ -130,6 +130,8 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Swap when the pouch is full:** pick up a weapon, bow or shield from the ground with a full pouch, and the game asks which
   one to drop for it, as it does at a treasure chest. Off by default (*F1 › Game › Gear › Weapons*, `full_pouch_swap`, restart).
   On 1.2.1 and 1.4.3.
+- **Sorting keeps the cursor on the item:** `Y` in the quick menu for weapons, bows or shields no longer jumps to the first
+  one. Off by default (*F1 › Game › Gear › Weapons*, `sort_keeps_item`). On 1.2.1 and 1.4.3.
 - **Shadows of bracelets, collars and anklets:** with ray tracing and *Detailed character shadows* on, they now start right
   at the jewellery. Before, the skin beside it stayed lit and the shadow could look like a loose stroke.
 - **Fog of war on the map:** darkens the parts of the Purah Pad's map you have never been near, also where a Skyview Tower

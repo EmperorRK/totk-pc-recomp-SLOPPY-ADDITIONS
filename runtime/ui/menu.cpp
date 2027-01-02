@@ -3962,8 +3962,9 @@ static void qol_apply(void) {
         {"full_set_bonus", "TOTK_FULL_SET_BONUS"},
         {"map_travel", "TOTK_MAP_TRAVEL"},
         {"auto_attach", "TOTK_AUTO_ATTACH"},
+        {"sort_cursor", "TOTK_SORT_KEEPS_ITEM"},
         {"descend", "TOTK_DESCEND"}};
-    static int applied[sizeof owned / sizeof *owned] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+    static int applied[sizeof owned / sizeof *owned] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof owned / sizeof *owned; i++) {
         // the built-in Descend runs only where mods.c could store its data and no enabled mod replaces it
         // (mods_exefs.c descend_apply) and the port's own Descend is off (descend.c descend_init, DESCEND_OWN); otherwise its
@@ -4435,6 +4436,8 @@ static void tab_gameplay(float scale) {
     }
     if (rt_patch_set("full_pouch") >= 0)   // runtime/full_pouch.c; the event it needs is made at start
         opt_toggle("TOTK_FULL_POUCH_SWAP", UI_MENU_FULL_POUCH_SWAP, UI_MENU_FULL_POUCH_SWAP_DESC);
+    if (rt_patch_set("sort_cursor") >= 0)   // runtime/sort_cursor.c
+        opt_toggle("TOTK_SORT_KEEPS_ITEM", UI_MENU_SORT_KEEPS_ITEM, UI_MENU_SORT_KEEPS_ITEM_DESC);
     if (rt_patch_set("auto_attach") >= 0)   // runtime/auto_attach.c; not on a table without the set (1.1.0)
         opt_toggle("TOTK_AUTO_ATTACH", UI_MENU_AUTO_ATTACH, UI_MENU_AUTO_ATTACH_DESC);
     if (rt_patch_set("armor_sets") >= 0) {   // runtime/fuse_hide.c runs from that set's site

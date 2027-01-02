@@ -2388,5 +2388,13 @@ set full_pouch TOTK_FULL_POUCH_SWAP 0
 site full_pouch main 1628d34 39400008 @host:6b0   # ldrb w8, [x0] -> bl page+0x6b0: does it show its card?
 site full_pouch main 1628d5c 97fd71aa @host:6c0   # bl 0x1585404 -> bl page+0x6c0: does it fit?
 
+# The quick menu's cursor stays on its item when Y sorts (runtime/sort_cursor.c; menu row "Sorting keeps the cursor on the item").
+# The sort's result is a list of old places; the game puts the cursor on the first entry, a byte of the menu it reads twice.
+set sort_cursor TOTK_SORT_KEEPS_ITEM 0
+site sort_cursor main 1accee8 97fe926f @host:6d0   # the call of the sort
+site sort_cursor main 1a7452c 2a0103f8 @host:6e0   # mov w24, w1, where the result is stored
+site sort_cursor main 1accf00 39426a69 @host:6f0   # ldrb w9, [x19, #0x9a]: the cursor's entry
+site sort_cursor main 1accf20 39426a62 @host:6f0   # ldrb w2, [x19, #0x9a]: the same, to draw it
+
 # No function-entry hooks: only 1.4.3's resolution change during play uses g_fnprof (runtime/resolution.c res_init).
 hook none

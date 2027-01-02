@@ -2013,6 +2013,10 @@
 # screen for dropping one, as a treasure chest does, and then gives Link the new one. Closing it leaves the thing on the
 # ground. Restart required. Game versions 1.2.1 and 1.4.3.
 # full_pouch_swap = 0
+# Sorting keeps the cursor on the item: when Y sorts weapons, bows or shields in the quick menu, the cursor stays on the
+# item it was on; the game puts it on the first one. Changes while the game runs take effect at once. Game versions 1.2.1
+# and 1.4.3.
+# sort_keeps_item = 0
 # Auto-attach to arrows: after a shot, the material last attached goes on the next arrow too, and again when the bow
 # comes out. Every arrow still uses one from the pouch; putting the bow away gives an unused one back. Picking another
 # material switches, removing it stops, and so does running out. A while aiming (ZR held, not on a horse, where A spurs)

@@ -3021,6 +3021,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FULL_POUCH_SWAP_DESC] = "Pick up a weapon, bow or shield with a full pouch, and the game asks which one to drop for "
                                      "it, as it does at a treasure chest. Close that screen to leave it on the ground. Restart "
                                      "required.",
+    [UI_MENU_SORT_KEEPS_ITEM] = "Sorting keeps the cursor on the item",
+    [UI_MENU_SORT_KEEPS_ITEM_DESC] = "When you sort weapons, bows or shields in the quick menu, the cursor stays on the item it "
+                                     "was on. Off: it jumps to the first one, as in the game.",
     [UI_MENU_QOL_ULTRAHAND] = "Ultrahand part unlimited",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand keeps taking parts past 21; the cap is gone (128 parts). Off is vanilla, where a 22nd part is refused. Builds past ~40 are untested.",
     [UI_MENU_QOL_DROPPED_ITEMS] = "More dropped items",
