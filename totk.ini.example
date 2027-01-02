@@ -2155,6 +2155,11 @@
 # each page at once (pages are still turned with the button, and lines whose timing belongs to a scene keep it). Game
 # versions 1.2.1 and 1.4.3. Changes while the game runs take effect at once.
 # text_speed = 1
+# How large the text is when someone speaks, in percent of the game's own size (85 to 150), together with the box it
+# stands in, the replies to choose from and the subtitles of cutscenes. Lines break where they always do. The short
+# remarks in bubbles over people's heads keep their size. 100 = the game's own. Game versions 1.2.1 and 1.4.3. Changes
+# while the game runs take effect at once.
+# text_size = 100
 # Hide the red quest icon and its shadow in NPC speech bubbles. Text, map markers and quest notifications stay visible.
 # Restart to apply. A mod with an unrecognised speech bubble layout keeps its own icon.
 # hide_dialogue_hint = 0

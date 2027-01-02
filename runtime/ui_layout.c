@@ -9,6 +9,7 @@
 // The panes below take the changed matrix as their parent's, and so do the game's hit panes and menu_cursor.c. The
 // pane's own values (position, scale, flags) are never written: the game's animations go on underneath, and a panel
 // taken out of the preset is forced once more without the step, which leaves the game's own matrix bit for bit.
+// The dialogue's size (TOTK_TEXT_SIZE, ui_dialog_panels) goes the same way, with or without a preset.
 //
 // The panes are found by layout and pane name on the thread that reads the pad (ui_layout_frame). Until a panel has
 // been released its slot stays, and the patch set goes off only when no slot is left.
@@ -31,7 +32,7 @@
 #endif
 
 enum { PANE_PARENT = 0x18, PANE_MTX = 0x70, PANE_NAME = 0xb0, CTX_VIEW = 8 };
-enum { SLOTS = 2 * UI_LAYOUT_MAX, FIND_MS = 15, VIEW_MS = 30, VIEW_MAX = 32 };
+enum { SLOTS = 2 * (UI_LAYOUT_MAX + UI_DIALOG_PANELS), FIND_MS = 15, VIEW_MS = 30, VIEW_MAX = 32 };
 
 const UiPanelInfo ui_layout_panels[] = {
     {"Pouch_00", "Pa_SlideList_00", UI_MENU_LE_P_ITEMS},     {"Pouch_00", "N_Info_00", UI_MENU_LE_P_INFO},
@@ -55,6 +56,7 @@ static PlatMutex lock = PLAT_MUTEX_INIT;         // slots but for the pane point
 static PlatMutex frame_lock = PLAT_MUTEX_INIT;   // one ui_layout_frame at a time
 static atomic_int active;                        // slots in use
 static atomic_int editing, reload;
+static UiPreset shown_preset, dialog;            // what ui_layout_set got last and the dialogue's panels; under lock
 static atomic_int grid_home;                     // the armour browser's rows are up: the item grid is in its own place
 static PlatMutex view_lock = PLAT_MUTEX_INIT;    // views
 static UiPanelView views[VIEW_MAX];
@@ -80,20 +82,26 @@ static void slot_free(Slot *s) {
     atomic_fetch_sub(&active, 1);
 }
 
-void ui_layout_set(const UiPreset *preset) {
-    if (!ui_layout_available()) return;
-    plat_mutex_lock(&lock);
+// Gives the slots to the preset's and the dialogue's panels; a pane in both follows the preset. lock held.
+static void fill_slots(void) {
+    const UiPanel *want[UI_LAYOUT_MAX + UI_DIALOG_PANELS];
+    int n = 0;
+    for (int k = 0; k < shown_preset.n + dialog.n; k++) {
+        const UiPanel *p = k < shown_preset.n ? &shown_preset.panel[k] : &dialog.panel[k - shown_preset.n];
+        int twice = 0;
+        for (int i = 0; i < n; i++) twice |= same_panel(want[i], p);
+        if (!twice && !ui_panel_is_vanilla(p) && ui_panel_ok(p)) want[n++] = p;
+    }
     for (int i = 0; i < SLOTS; i++) {
         Slot *s = &slots[i];
         if (!s->used) continue;
         s->release = 1;
-        for (int k = 0; k < preset->n; k++)
-            if (same_panel(&s->p, &preset->panel[k]) && !ui_panel_is_vanilla(&preset->panel[k])) s->release = 0;
+        for (int k = 0; k < n; k++)
+            if (same_panel(&s->p, want[k])) s->release = 0;
         if (s->release && !atomic_load(&s->pane)) slot_free(s);   // never found: nothing to give back
     }
-    for (int k = 0; k < preset->n; k++) {
-        const UiPanel *p = &preset->panel[k];
-        if (ui_panel_is_vanilla(p) || !ui_panel_ok(p)) continue;
+    for (int k = 0; k < n; k++) {
+        const UiPanel *p = want[k];
         Slot *at = NULL;
         for (int i = 0; i < SLOTS; i++)
             if (slots[i].used && same_panel(&slots[i].p, p)) at = &slots[i];
@@ -106,7 +114,27 @@ void ui_layout_set(const UiPreset *preset) {
             }
         if (at) at->p = *p;
     }
+}
+
+void ui_layout_set(const UiPreset *preset) {
+    if (!ui_layout_available()) return;
+    plat_mutex_lock(&lock);
+    shown_preset = *preset;
+    fill_slots();
     plat_mutex_unlock(&lock);
+}
+
+static void dialog_size(void) {
+    static int size = 100;   // under frame_lock
+    int want = cfg_int("TOTK_TEXT_SIZE");
+    want = want < 85 ? 85 : want > 150 ? 150 : want;
+    if (want == size) return;
+    size = want;
+    plat_mutex_lock(&lock);
+    ui_dialog_panels(size, &dialog);
+    fill_slots();
+    plat_mutex_unlock(&lock);
+    rt_log("ui layout: the dialogue at %d %%", size);
 }
 
 static void load_named(const char *name) {
@@ -201,6 +229,7 @@ void ui_layout_frame(void) {
     int again = atomic_exchange(&reload, 0);
     if ((!read_once || again || cfg_set_version() != seen) && ui_layout_available()) {
         seen = cfg_set_version();
+        dialog_size();
         const char *want = cfg_get("TOTK_UI_LAYOUT");
         if (!want || !cfg_bool("TOTK_INVENTORY_PLUS")) want = "";   // the page's switch turns it off with the rest
         if (again || (!read_once ? *want != 0 : strncmp(want, name, sizeof name - 1) != 0)) {

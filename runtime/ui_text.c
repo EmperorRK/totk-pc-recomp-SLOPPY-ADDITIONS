@@ -1859,6 +1859,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                 "pages yourself. Applies at once.",
     [UI_MENU_TEXT_SPEED_GAME] = "Game's own", [UI_MENU_TEXT_SPEED_2X] = "2x", [UI_MENU_TEXT_SPEED_4X] = "4x",
     [UI_MENU_TEXT_SPEED_INSTANT] = "Instant",
+    [UI_MENU_TEXT_SIZE] = "Dialogue text size",
+    [UI_MENU_TEXT_SIZE_DESC] = "How large the text is when someone speaks, with its box, and the subtitles of cutscenes. 100 % is the game's own size.",
     [UI_MENU_HIDE_DIALOGUE_HINT] = "Hide quest hint in speech bubbles",
     [UI_MENU_HIDE_DIALOGUE_HINT_DESC] = "Hide the red quest icon and its shadow in NPC speech bubbles. Text, map markers "
                                        "and quest notifications stay visible. Restart to apply.",

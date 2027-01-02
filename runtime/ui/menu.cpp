@@ -4619,6 +4619,8 @@ static void tab_qol(float scale) {
     opt_toggle("TOTK_EXIT_BUTTONS", UI_MENU_EXIT_BUTTONS, UI_MENU_EXIT_BUTTONS_DESC);
     static const UiTextId text_speed[] = {UI_MENU_TEXT_SPEED_GAME, UI_MENU_TEXT_SPEED_2X, UI_MENU_TEXT_SPEED_4X, UI_MENU_TEXT_SPEED_INSTANT};
     opt_choice("TOTK_TEXT_SPEED", UI_MENU_TEXT_SPEED, text_speed, 4, UI_MENU_TEXT_SPEED_DESC);
+    if (ui_layout_available())
+        opt_slider("TOTK_TEXT_SIZE", UI_MENU_TEXT_SIZE, 85, 150, UI_MENU_TEXT_SIZE_DESC, 5, "%.0f %%");
 
     opt_group(UI_MENU_GRP_QOL_VISUAL_CLUTTER);
     opt_toggle("TOTK_HIDE_DIALOGUE_HINT", UI_MENU_HIDE_DIALOGUE_HINT, UI_MENU_HIDE_DIALOGUE_HINT_DESC);

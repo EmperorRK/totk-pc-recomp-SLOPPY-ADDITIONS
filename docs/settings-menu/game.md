@@ -34,6 +34,7 @@
 | Faster quick menus | [`fast_quick_menu`](../settings.md#fast_quick_menu) | on/off | 0 | Faster quick menus: the weapon, bow, shield and material menus open without their opening animation, and they and the ability wheel close as soon as the d-pad is let go, without waiting for the equip to finish, close to Breath of the Wild's speed. |
 | Exit to Desktop in the game's menus | [`exit_buttons`](../settings.md#input) | on/off | 0 | Exit to Desktop in the game's own menus, 1.4.3 only. |
 | Dialogue text speed | [`text_speed`](../../totk.ini.example) | choice | 1 | How fast the words appear when someone speaks: 1 = the game's own speed, 2 or 4 times as fast, or instant, which shows each page at once (pages are still turned with the button, and lines whose timing belongs to a scene keep it). |
+| Dialogue text size | [`text_size`](../../totk.ini.example) | slider | 100 | How large the text is when someone speaks, in percent of the game's own size (85 to 150), together with the box it stands in, the replies to choose from and the subtitles of cutscenes. |
 | **Less clutter** | | | | |
 | Skip the Blood Moon cutscene | [`skip_blood_moon`](../settings.md#skip_blood_moon) | on/off | 0 | Skip the Blood Moon cutscene: its movie ends right after it starts. |
 | Sparkle on items | [`hide_item_sparkle`](../../totk.ini.example) | on/off | 0 | Hide item sparkle: the glint on items lying on the ground goes (1 = hidden); the items stay and can still be picked up. |

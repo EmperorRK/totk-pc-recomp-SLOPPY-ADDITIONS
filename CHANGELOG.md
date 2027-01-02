@@ -203,6 +203,8 @@ The latest setup includes the features below. Each dated entry records what chan
 - **ZGW headgear without the mask:** 15 new switches in *F1 › Mods › ZGW patches › Take masks off* leave the mask out of the Rubber
   Mask, Sheikah Mask, Majora's Mask, Yiga Mask and others, so that Zelda's face and hair show. Each is off by default and
   applies at the next start. The models are the ZGW team's work, changed on your PC. Suggested by kaido981 on Discord.
+- **Dialogue text size:** the text when someone speaks, its box and the subtitles of cutscenes from 85 to 150 % of the
+  game's size (*F1 › Game › Quality of life*, `text_size`, 100 by default). On 1.2.1 and 1.4.3.
 
 ## 2.0.3 — 2027-01-01
 

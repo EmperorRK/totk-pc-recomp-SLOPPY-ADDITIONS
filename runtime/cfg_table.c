@@ -849,6 +849,7 @@ const CfgMeta cfg_rows[] = {
     {"DESCEND", "1", "0|1", LIVE, "cheats"},   // the built-in Descend (QOL tab; menu.cpp qol_apply, mods_exefs.c descend_apply)
     {"DESCEND_OWN", "0", "0|1", RESTART, "cheats"},   // the port's own Descend, in development (descend.c descend_init)
     {"TEXT_SPEED", "1", "1|2|4|instant", LIVE, "cheats"},   // world_tune.c: the patch sets text_speed and text_instant
+    {"TEXT_SIZE", "100", "85..150", LIVE, "cheats"},   // ui_layout.c: the dialogue box with its text, percent
     {"HIDE_DIALOGUE_HINT", "0", "0|1", RESTART, "cheats"},
     // rom_made.c hidden_elements (hud_elements.h): single HUD elements hidden in the served UI layout archive
     {"HUD_HIDE_CLOCK", "0", "0|1", RESTART, "display"},

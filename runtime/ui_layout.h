@@ -161,6 +161,36 @@ static inline void ui_panel_apply(const UiPanel *p, const float *parent, float m
     }
 }
 
+// The dialogue at percent of the game's size (TOTK_TEXT_SIZE, 85 to 150): the text box under a talk with its text, and the
+// subtitles of a cutscene. The box is scaled as a whole, so lines break where the game breaks them, and keeps its place at
+// the bottom of the screen. The replies to choose from stand right of the box; once it has grown to where they are, they
+// move above it, and they grow less, so that six of them fit there. 100: no panels.
+#define UI_DIALOG_PANELS 10
+static inline void ui_dialog_panels(int percent, UiPreset *out) {
+    // units of a 1920x1080 screen from its middle, y up (the layouts MessageDialog_00 and MessageDemo_00)
+    const float bottom = -474, name_top = -238, right = 459;                 // the box with the button mark under it
+    const float reply_y = 70, reply_x = 30, reply_w = 186, reply_low = 544;  // the replies' pane: its height, their middle and half width in it, the sixth's lower edge
+    const float caption_low = -462;                                          // the subtitles' lower edge in their pane
+    static const char *const box[] = {"N_NameBase_00", "N_SystemBase_00", "N_PadBase_00", "N_NameS_00", "N_Type_00", "N_Type_01", "N_Type_02", "N_Type_03"};
+    float s = (float)percent / 100.0f;
+    memset(out, 0, sizeof *out);
+    if (percent == 100) return;
+    for (int i = 0; i < 8; i++) {
+        UiPanel *p = &out->panel[out->n++];
+        strcpy(p->layout, "MessageDialog_00"), strcpy(p->pane, box[i]);
+        p->y = bottom - bottom * s, p->sx = p->sy = s;
+    }
+    UiPanel *p = &out->panel[out->n++];
+    strcpy(p->layout, "MessageDialog_00"), strcpy(p->pane, "N_BtnNum_00");
+    p->sx = p->sy = s > 1.2f ? 1.2f : s;
+    p->x = (reply_x + reply_w) * (1 - p->sx);   // the right edge stays
+    if (right * s > 660 + p->x + (reply_x - reply_w) * p->sx)
+        p->y = bottom + (name_top - bottom) * s - reply_y + reply_low * p->sy;
+    p = &out->panel[out->n++];
+    strcpy(p->layout, "MessageDemo_00"), strcpy(p->pane, "N_Pos_00");
+    p->y = caption_low - caption_low * s, p->sx = p->sy = s;
+}
+
 // ---- the editor's arithmetic. Places are fractions of the game's picture, 0..1 from the top left.
 // One panel as it is on the screen: at the preset's values its place was computed with, x0..y1 the box around what it
 // shows, ux and uy how far one unit of at.x and at.y moves it (uy is negative: the game's y goes up), ox and oy its
@@ -226,7 +256,7 @@ extern const UiPanelInfo ui_layout_panels[];
 extern const int ui_layout_panel_count;
 int ui_layout_available(void);       // this build has the hook sites (game 1.2.1 and 1.4.3)
 void ui_layout_frame(void);          // once per pad read on the game thread: finds the preset's panes
-void ui_layout_set(const UiPreset *preset);   // shows a preset that is not saved (the editor); any thread
+void ui_layout_set(const UiPreset *preset);   // shows a preset that is not saved (the editor); any thread. The dialogue's size stays
 void ui_layout_reload(void);         // reads the chosen preset's file again, dropping what ui_layout_set showed
 void ui_layout_edit(int on);         // the editor is open: ui_layout_views is kept up to date
 int ui_layout_views(UiPanelView *out, int max);   // the offered panels on the screen now; out NULL: how many

@@ -57,6 +57,29 @@ int main(void) {
     ui_panel_apply(&v, root, got);
     assert(!memcmp(want, got, sizeof got));
 
+    // the dialogue's size: nothing at 100; the box keeps its lower edge; the replies stay on the picture, and clear of the
+    // box once it reaches them
+    static UiPreset d;
+    ui_dialog_panels(100, &d);
+    assert(!d.n);
+    for (int percent = 85; percent <= 150; percent++) {
+        if (percent == 100) continue;
+        ui_dialog_panels(percent, &d);
+        assert(d.n == UI_DIALOG_PANELS && d.n <= UI_LAYOUT_MAX);
+        const UiPanel *box = &d.panel[0], *reply = &d.panel[8], *caption = &d.panel[9];
+        for (int i = 0; i < d.n; i++) assert(ui_panel_ok(&d.panel[i]) && !ui_panel_is_vanilla(&d.panel[i]));
+        for (int i = 1; i < 8; i++) assert(d.panel[i].y == box->y && d.panel[i].sx == box->sx && d.panel[i].sy == box->sx);
+        assert(!strcmp(reply->pane, "N_BtnNum_00") && !strcmp(caption->layout, "MessageDemo_00"));
+        assert(box->sx == (float)percent / 100 && fabsf(-474 * box->sy + box->y + 474) < 1e-3f);
+        assert(fabsf(-462 * caption->sy + caption->y + 462) < 1e-3f);
+        // the game's numbers: six replies 30 right of a pane at 660 70, 186 wide to each side, from 74 to 544 below it
+        float left = 660 + reply->x + (30 - 186) * reply->sx, edge = 660 + reply->x + (30 + 186) * reply->sx;
+        float top = 70 + reply->y - 74 * reply->sy, low = 70 + reply->y - 544 * reply->sy, name = -238 * box->sy + box->y;
+        assert(fabsf(edge - 876) < 1e-2f && top < 540 && low > -540);
+        assert(left >= 459 * box->sx || low >= name - 1e-2f);
+        if (percent < 106) assert(reply->y == 0);   // beside the box, as in the game
+    }
+
     // the editor: a panel in the middle of the picture, 1920x1080 units, its origin at its centre
     UiPanelView w = {0, {"Pouch_00", "A", 10, 20, 1.2f, 1}, .3f, .2f, .5f, .6f, 1 / 1920.0f, -1 / 1080.0f, .4f, .4f};
     UiPanel q;
