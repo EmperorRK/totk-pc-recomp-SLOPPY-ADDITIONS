@@ -19,7 +19,7 @@
 | **DualSense (PS5)** | | | | |
 | Adaptive triggers | [`dualsense_triggers`](../settings.md#dualsense) | on/off | 0 | DualSense adaptive triggers (PS5 DualSense only; no effect on Xbox, Switch or other controllers). |
 | ↳ Adaptive trigger strength | [`dualsense_trigger_strength`](../settings.md#dualsense) | slider | 70 | DualSense adaptive trigger resistance strength in percent (0 to 100; 0 turns off resistance). |
-| Lightbar color | [`dualsense_led`](../settings.md#dualsense) | choice | default | DualSense lightbar colour (PS5 DualSense only): default leaves the controller LED untouched; off turns it off; green, blue, gold or crimson sets the lightbar colour. |
+| Lightbar color | [`dualsense_led`](../settings.md#dualsense) | choice | default | Lightbar colour of a PS5 DualSense or a PS4 controller: default leaves it untouched; off turns it off; green, blue, gold or crimson sets that colour; hearts follows Link's hearts from green over yellow to red, pulses at a quarter of them or less, and is blue while there is no Link, as on the title screen. |
 
 ## Motion and rumble
 

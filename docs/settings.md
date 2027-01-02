@@ -980,10 +980,10 @@ Patch set `native_durability`, 1.2.1 main+0x835F58, main+0x836440 and main+0x1B7
 
 ## DualSense
 
-Options for a PlayStation 5 DualSense controller over USB or Bluetooth (`runtime/gamepad_dualsense.c`). All are off or untouched by default and have no effect on Xbox, Switch or other controllers. Game audio is never routed to the controller speaker.
+Options for a PlayStation 5 DualSense controller over USB or Bluetooth (`runtime/gamepad_dualsense.c`). All are off or untouched by default and have no effect on Xbox, Switch or other controllers; only `dualsense_led` also works with a PlayStation 4 controller. Game audio is never routed to the controller speaker.
 
 | Setting | What it does | Effect of changing it | Safety |
 | --- | --- | --- | --- |
 | `dualsense_triggers` (default `0`) | `1` enables DualSense adaptive trigger resistance via `SDL_SendGamepadEffect`: bow-draw section resistance on ZR (R2) and lighter continuous resistance on ZL (L2) whenever those triggers are pressed (not gated on equipped gear). Resistance clears while the F1 menu or text entry is open. | Applies at once; `0` clears both trigger motors. No effect on non-DualSense controllers. | Safe |
 | `dualsense_trigger_strength` (default `70`) | Scales DualSense adaptive trigger force from `0` to `100` percent (`0` disables resistance). | Applies at once while `dualsense_triggers = 1`. | Safe |
-| `dualsense_led` (default `default`) | Sets the DualSense lightbar via `SDL_SetGamepadLED`: `default` leaves the controller LED untouched, `off` sets RGB `(0, 0, 0)`, and `green`, `blue`, `gold` or `crimson` sets that colour. | Applies at once on a connected DualSense; no effect on other controllers. | Safe |
+| `dualsense_led` (default `default`) | Sets the lightbar via `SDL_SetGamepadLED`: `default` leaves the controller LED untouched, `off` sets RGB `(0, 0, 0)`, `green`, `blue`, `gold` or `crimson` sets that colour, and `hearts` follows Link's hearts: green when full, yellow at half, then red, pulsing once a second at a quarter or less; dark blue while no world is loaded. | Applies at once on a connected DualSense or PlayStation 4 controller; no effect on other controllers. | Safe |

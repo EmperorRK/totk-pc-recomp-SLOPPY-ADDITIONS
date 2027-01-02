@@ -2025,8 +2025,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DUALSENSE_TRIGGER_STRENGTH] = "Adaptive trigger strength",
     [UI_MENU_DUALSENSE_TRIGGER_STRENGTH_DESC] = "Scales the DualSense adaptive trigger resistance (0 to 100%).",
     [UI_MENU_DUALSENSE_LED] = "Lightbar colour",
-    [UI_MENU_DUALSENSE_LED_DESC] = "Sets the DualSense lightbar LED colour. Default leaves the controller LED "
-                                   "untouched; Off turns it off. No effect on other controllers.",
+    [UI_MENU_DUALSENSE_LED_DESC] = "Sets the lightbar colour of a DualSense or PlayStation 4 controller. Default leaves "
+                                   "it untouched; Off turns it off. Hearts follows Link's hearts: green, yellow, red, "
+                                   "and pulsing when few are left.",
     [UI_MENU_DUALSENSE_LED_DEFAULT] = "Default",
     [UI_MENU_DUALSENSE_LED_OFF] = "Off",
     [UI_MENU_DUALSENSE_LED_GREEN] = "Green",

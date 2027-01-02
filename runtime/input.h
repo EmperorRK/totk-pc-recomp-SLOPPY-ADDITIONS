@@ -241,6 +241,9 @@ int input_rumble_hd(const uint8_t data[8]);
 enum { PAD_POWER_NONE, PAD_POWER_BATTERY, PAD_POWER_CHARGING, PAD_POWER_CHARGED };
 int input_dualsense_connected(void);
 int input_dualsense_battery(int *percent, int *power_state);
+// The light bar of a PlayStation controller that shows Link's hearts (dualsense_led = hearts)
+int input_light_hearts_wanted(void);
+void input_light_hearts(int quarters, int most);   // what he has of the most he can have; 0, 0: he is not there
 
 // Motion sensors. What they say goes to motion_global() (motion.h)
 int input_motion_enabled(void);                 // TOTK_MOTION. Off: the game sees a controller at rest

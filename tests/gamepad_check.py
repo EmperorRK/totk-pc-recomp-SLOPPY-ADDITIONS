@@ -33,7 +33,7 @@ typedef enum { SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BU
 typedef enum { SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN, SDL_GAMEPAD_BUTTON_LABEL_A, SDL_GAMEPAD_BUTTON_LABEL_B, SDL_GAMEPAD_BUTTON_LABEL_X, SDL_GAMEPAD_BUTTON_LABEL_Y, SDL_GAMEPAD_BUTTON_LABEL_CROSS,
     SDL_GAMEPAD_BUTTON_LABEL_CIRCLE, SDL_GAMEPAD_BUTTON_LABEL_SQUARE, SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE } SDL_GamepadButtonLabel;
 typedef enum { SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_COUNT } SDL_GamepadAxis;
-typedef enum { SDL_GAMEPAD_TYPE_XBOXONE = 3, SDL_GAMEPAD_TYPE_PS5 = 6, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT,
+typedef enum { SDL_GAMEPAD_TYPE_UNKNOWN, SDL_GAMEPAD_TYPE_XBOXONE = 3, SDL_GAMEPAD_TYPE_PS4 = 5, SDL_GAMEPAD_TYPE_PS5 = 6, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT,
     SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR } SDL_GamepadType;
 typedef enum { SDL_POWERSTATE_ERROR = -1, SDL_POWERSTATE_UNKNOWN, SDL_POWERSTATE_ON_BATTERY, SDL_POWERSTATE_NO_BATTERY, SDL_POWERSTATE_CHARGING, SDL_POWERSTATE_CHARGED } SDL_PowerState;
 typedef enum { SDL_SENSOR_ACCEL = 1, SDL_SENSOR_GYRO } SDL_SensorType;
@@ -44,6 +44,7 @@ enum { SDL_JOYSTICK_TYPE_GAMEPAD = 1, SDL_INIT_GAMEPAD = 0x2000, SDL_HINT_OVERRI
 #define SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"
 #define SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN "SDL.joystick.cap.rumble"
 #define SDL_STANDARD_GRAVITY 9.80665f
+#define SDL_min(a, b) ((a) < (b) ? (a) : (b))
 #define SDL_clamp(x, a, b) (((x) < (a)) ? (a) : (((x) > (b)) ? (b) : (x)))
 bool SDL_Init(uint32_t); void SDL_free(void *); const char *SDL_GetError(void); bool SDL_SetHint(const char *, const char *); bool SDL_SetHintWithPriority(const char *, const char *, int); void SDL_SetEventEnabled(uint32_t, bool);
 SDL_JoystickID *SDL_GetGamepads(int *); SDL_Gamepad *SDL_OpenGamepad(SDL_JoystickID); void SDL_CloseGamepad(SDL_Gamepad *); bool SDL_GamepadConnected(SDL_Gamepad *); SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *);
@@ -293,6 +294,18 @@ int main(void) {
     for (int i = 0; i < 5; i++) { set("DUALSENSE_LED", lights[i].name); step(); snprintf(want, 128, "light %u %s;", ds->id, lights[i].does); SAW(want); step(); NOT("light"); } set("DUALSENSE_LED", "default"); step(); NOT("light");
     set("DUALSENSE_TRIGGER_STRENGTH", "50"); step(); set("DUALSENSE_LED", "gold"); step(); fresh(); CHECK(!input_dualsense_connected() && !input_dualsense_battery(&percent, &power) && percent == -1); ds = add("DualSense", SDL_GAMEPAD_TYPE_PS5, 0x54c, 0xce6); wait_ms(1010); CHECK(count(did, "effect") == 1 && count(did, "light") == 1);
 
+    // A light bar that shows the hearts, also of a PlayStation 4 controller, which has nothing else here
+    static const struct { int life, most; const char *does; } hearts[] = {{12, 12, "0 180 0"}, {20, 12, "0 180 0"}, {9, 12, "110 180 0"}, {6, 12, "220 180 0"}, {4, 12, "220 118 0"}, {0, 0, "0 40 120"}};
+    for (int pad = 0; pad < 2; pad++) {
+        set("DUALSENSE_LED", "green"); set("DUALSENSE_TRIGGERS", "1"); fresh(); CHECK(!input_light_hearts_wanted()); ds = add("Pad", pad ? SDL_GAMEPAD_TYPE_PS5 : SDL_GAMEPAD_TYPE_PS4, 0x54c, 0x9cc); wait_ms(1010); snprintf(want, 128, "light %u 0 180 70;", ds->id); SAW(want); CHECK(input_dualsense_connected() == pad && !!strstr(did, "effect") == pad && !input_light_hearts_wanted());
+        set("DUALSENSE_LED", "hearts"); step(); CHECK(input_light_hearts_wanted());
+        for (int i = 0; i < 6; i++) { did[0] = 0; input_light_hearts(hearts[i].life, hearts[i].most); wait_ms(110); snprintf(want, 128, "light %u %s;", ds->id, hearts[i].does); if (i != 1) { SAW(want); CHECK(count(did, "light") == 1); } else NOT("light"); did[0] = 0; wait_ms(500); NOT("light"); }
+        input_light_hearts(1, 12); wait_ms(110); did[0] = 0; wait_ms(1000); CHECK(count(did, "light") >= 8 && count(did, "light") <= 11); input_light_hearts(-3, 12); wait_ms(110); did[0] = 0; wait_ms(1000); CHECK(count(did, " 0 0;") == count(did, "light") && count(did, "light") >= 8);
+        set("DUALSENSE_LED", "default"); step(); did[0] = 0; wait_ms(500); NOT("light"); CHECK(!input_light_hearts_wanted());
+    }
+    set("DUALSENSE_LED", "hearts"); fresh(); struct Device *other = add("Box", SDL_GAMEPAD_TYPE_XBOXONE, 0x45e, 1); (void)other; wait_ms(1500); NOT("light"); CHECK(!input_light_hearts_wanted());
+    fresh(); ds = add("Pad", SDL_GAMEPAD_TYPE_PS4, 0x54c, 0x9cc); wait_ms(1010); CHECK(input_light_hearts_wanted()); ds->connected = 0; wait_ms(1010); CHECK(!input_light_hearts_wanted()); set("DUALSENSE_LED", "gold");
+
     // Steam. Its list, broken in every way, and long
     const char *mine = "0x2dc8/0x6012";
     fresh(); steam(mine); set("MOTION", "0"); take_steams_list(); CHECK(!hidden_count && !strcmp(hint_list, "-")); set("MOTION", "1"); steam("bad,,/,0x1/,5"); take_steams_list(); CHECK(!hidden_count && !hidden && !strcmp(hint_list, "-"));
@@ -524,7 +537,7 @@ FAULTS = [
     ('silence is renewed', 'memcmp(data, rest.hd, sizeof rest.hd) ?', '1 ?'),
     ('the handle is never given back', '    SDL_CloseGamepad(g);\n}\n\nstatic void pass_all_on', '}\n\nstatic void pass_all_on'),
     # gamepad_dualsense.c
-    ('every gamepad is a DualSense', 'SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5 && ', ''),
+    ('every gamepad is a DualSense', 'type == SDL_GAMEPAD_TYPE_PS5 ? g', 'g ? g'),
     ('triggers are stiff in the menu', 'input_off_limits() ? 0 : strength', 'strength'),
     ('triggers stay stiff after the game', 'applied_strength > 0) send_triggers', '0) send_triggers'),
     ('a new one is not told', '    applied_strength = 0;\n    applied_led = DS_LED_DEFAULT;', ''),
@@ -533,7 +546,15 @@ FAULTS = [
     ('the battery is read once', 'if (now >= next_battery_ns)', 'if (!next_battery_ns)'),
     ('the battery is read at every pass', 'next_battery_ns = now + 2000000000;', ''),
     ('a full battery is unknown', 'case SDL_POWERSTATE_CHARGED: state = PAD_POWER_CHARGED; break;', ''),
-    ('the light blinks', '        applied_led = led;\n', ''),
+    ('the light blinks', '    applied_led = led;\n', ''),
+    ('only a DualSense has a light', 'g_current || type == SDL_GAMEPAD_TYPE_PS4', 'g_current'),
+    ('every gamepad has a light', 'g_current || type == SDL_GAMEPAD_TYPE_PS4', 'g_current || type'),
+    ('the hearts are shown once', '(led != DS_LED_HEARTS || now < next_hearts_ns)', '1'),
+    ('the same hearts are told again', 'if (!changed && !memcmp(rgb, applied_color, sizeof rgb)) return;', ''),
+    ('more hearts than the most are another color', 'SDL_min((hearts >> 16) * 100 / most, 100)', '(hearts >> 16) * 100 / most'),
+    ('few hearts do not breathe', 'if (part > 25) return;', 'return;'),
+    ('the hearts are always asked for', 'plat_xchg32(&hearts_wanted, led == DS_LED_HEARTS);', 'plat_xchg32(&hearts_wanted, 1);'),
+    ('the hearts are asked for after the controller has gone', '    plat_xchg32(&hearts_wanted, 0);\n', ''),
 ]
 # What the checks cannot tell from the right code: a strength below 0 loosens the triggers just the same
 

@@ -205,6 +205,9 @@ The latest setup includes the features below. Each dated entry records what chan
 - **ZGW headgear without the mask:** 15 new switches in *F1 › Mods › ZGW patches › Take masks off* leave the mask out of the Rubber
   Mask, Sheikah Mask, Majora's Mask, Yiga Mask and others, so that Zelda's face and hair show. Each is off by default and
   applies at the next start. The models are the ZGW team's work, changed on your PC. Suggested by kaido981 on Discord.
+- **Lightbar that follows Link's hearts:** *Lightbar colour › Hearts* on *F1 › Controls › Controller* turns a DualSense's
+  light from green over yellow to red, and pulses when few hearts are left. The row now also works with a PS4 controller.
+  The default still leaves the light as it is (`dualsense_led = hearts`).
 
 ## 2.0.3 — 2027-01-01
 

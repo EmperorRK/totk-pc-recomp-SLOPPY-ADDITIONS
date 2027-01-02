@@ -83,6 +83,11 @@ void fps_scene_guest(void) { strcat(order, "fps_scene "); }
 void world_state_poll(void) { strcat(order, "world_state "); }
 void animals_calm_guest(void) { strcat(order, "animals "); }
 void glue_hide_guest(void) { strcat(order, "glue "); }
+uint64_t plat_now_ns(void) { return now; }
+static int light_wanted, there = 1, life_reads, lights, light_quarters, light_most;   // Link's hearts for the light bar
+int input_light_hearts_wanted(void) { return light_wanted; }
+int game_player_life(int *quarters, int *most) { life_reads++; if (there) *quarters = 7, *most = 24; return there; }
+void input_light_hearts(int quarters, int most) { lights++, light_quarters = quarters, light_most = most; }
 void mirror_world_pad(int32_t l[2], int32_t r[2]) { (void)l, (void)r; }   // off: mirror_world_test.c has its own checks
 void mirror_world_motion(MotionState *s, int count) { (void)s, (void)count; }
 void vk_reflex_marker(int m, uint64_t id) { if (m == 6 && id == 9) strcat(order, "reflex"); }
@@ -132,6 +137,19 @@ int main(void) {
     CHECK(call(pads[0], P(&s), 16, P(&player), 0) == 1 && s.on == 1 && s.number == first + 1 && s.buttons == 0x123 && s.s[0] == 1 && s.s[1] == -2 && s.s[2] == 3 && s.s[3] == -4);
     CHECK(!strcmp(order, "true_pause_guest fps_scene input quicksave_guest m1_durability_guest map_travel_guest map_hints_guest freecam_subject_guest freecam_warp_guest "
                          "menu_cam_guest bench_flight_guest world_env_guest world_state look_auto_guest spawner_guest actor_path_guest actors_guest animals glue actor_tools_guest reflex"));
+
+    // Link's hearts for the light bar: read only when it shows them, ten times a second; gone after a second without any
+    #define READ() call(pads[0], P(&s), 1, P(&player), 0)
+    CHECK(!life_reads && !lights);
+    light_wanted = 1, READ(); CHECK(life_reads == 1 && lights == 1 && light_quarters == 7 && light_most == 24);
+    now += 99999999, READ(); CHECK(life_reads == 1); now += 1, READ(); CHECK(life_reads == 2 && lights == 2);
+    there = 0, now += 100000000, READ(); CHECK(life_reads == 3 && lights == 2);
+    now += 900000000, READ(); CHECK(life_reads == 4 && lights == 2);
+    now += 100000000, READ(); CHECK(life_reads == 5 && lights == 3 && !light_quarters && !light_most);
+    there = 1, now += 100000000, READ(); CHECK(lights == 4 && light_most == 24);
+    there = 0, now += 1000000000, READ(); CHECK(lights == 4);   // the second counts from the last hearts
+    light_wanted = 0, there = 1, now += 1000000000, READ(); CHECK(life_reads == 7 && lights == 4);
+
     polls = 0;
     for (int i = 1; i < 5; i++) CHECK(call(pads[i], P(&s), 1, P(&player), 0) == 1 && !s.on && !s.buttons);
     CHECK(call(pads[0], P(&s), 1, P(&console), 0) == 1 && !s.on && !polls);
@@ -328,6 +346,12 @@ FAULTS = [   # file, what is broken, the text, its replacement
     ('ov_input', 'every kind of controller has the state', '(styles_of(id) & style) != 0', 'styles_of(id) != 0'),
     ('ov_input', 'the pause comes late', '    true_pause_guest(c);        // first: the pause begins and ends here, before anything below moves Link\n    fps_scene_guest(); ',
      '    fps_scene_guest(); true_pause_guest(c);'),
+    ('ov_input', 'hearts read for no light', '!input_light_hearts_wanted() || ', ''),
+    ('ov_input', 'hearts read at every call', ' || now < next', ''),
+    ('ov_input', 'hearts read too seldom', 'next = now + 100000000;', 'next = now + 100000001;'),
+    ('ov_input', 'a failed read takes the hearts away', 'else if (now - seen > 1000000000)', 'else'),
+    ('ov_input', 'the hearts stay when Link is gone', 'else if (now - seen > 1000000000) input_light_hearts(0, 0);', ''),
+    ('ov_input', 'the second does not start again', ', seen = now;', ', seen = seen ? seen : now;'),
     ('ov_input', 'states have no number', '{.number = next_number(), .connected', '{.connected'),
     ('ov_input', 'nothing asked, one state given', 'if ((int32_t)arg_x(c, 1) <= 0) return ret_x(c, 0);\n    PadState', 'PadState'),
     ('ov_input', 'the applet knows only player 1', '.player_1 = our_id()', '.player_1 = 0'),

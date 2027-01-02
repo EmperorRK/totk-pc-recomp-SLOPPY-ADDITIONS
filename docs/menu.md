@@ -276,7 +276,8 @@ Xbox, Western or automatic), Button prompts. **Motion:** motion controls, gyro b
 gyro drift learning at rest. **Vibration:** strength, curve, trigger vibration (Xbox). **Mouse:** mouse capture (off frees the cursor for other programs while you play with a gamepad), mouse camera,
 sensitivity, mouse in the game's menus, left click on the map, clicks in dialogue, game pointer. **Sticks:** left and right dead zone, stick camera speed.
 **DualSense (PS5):** adaptive triggers (off by default) and their strength, the lightbar colour and the controller's
-battery level. Other controllers ignore these rows.
+battery level. *Hearts* makes the lightbar follow Link's hearts; the lightbar row also works with a PS4 controller. Other
+controllers ignore these rows.
 
 ## Keybinds
 

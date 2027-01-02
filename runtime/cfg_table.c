@@ -194,7 +194,7 @@ const CfgMeta cfg_rows[] = {
     {"ACH_REPORT", "0", "0|1", LIVE, "achievements"},   // launcher_report.c
     {"DUALSENSE_TRIGGERS", "0", "0|1", LIVE, "input"},
     {"DUALSENSE_TRIGGER_STRENGTH", "70", "0..100", LIVE, "input"},
-    {"DUALSENSE_LED", "default", "default|off|green|blue|gold|crimson", LIVE, "input"},
+    {"DUALSENSE_LED", "default", "default|off|green|blue|gold|crimson|hearts", LIVE, "input"},
     {"PAD_LAYOUT", "auto", "auto|nintendo|xbox|western", LIVE, "input"},
     {"PAD_BACKGROUND", "auto", "auto|0|1", RESTART, "input"},   // gamepad.c set_background_hint: does the gamepad work while another window is in front
     {"PROMPTS", "nintendo", "nintendo|xbox|playstation|pc", RESTART, "input"},

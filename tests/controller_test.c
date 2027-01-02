@@ -33,6 +33,9 @@ void world_state_poll(void) { per_read++; }
 void animals_calm_guest(void) { per_read++; }
 void map_hints_guest(Cpu *c) { (void)c; }   // map_hints_test.c has its own checks
 void glue_hide_guest(void) { per_read++; }
+int input_light_hearts_wanted(void) { return 0; }   // controller_check.py has the checks of the light bar's hearts
+int game_player_life(int *quarters, int *most) { (void)quarters, (void)most; return 0; }
+void input_light_hearts(int quarters, int most) { (void)quarters, (void)most; }
 uint64_t vk_reflex_frame(void) { return 77; }
 void vk_reflex_marker(int marker, uint64_t frame) { if (marker == 6 && frame == 77) per_read++; }
 enum { FEATURES = 19 };

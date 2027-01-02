@@ -337,8 +337,8 @@ warns about conflicts, resets to defaults and lists the fixed shortcuts.
   the free camera by default.
 - **Cursor key (F9):** frees the mouse cursor without opening the menu, so the mouse can go to another window.
 - **DualSense (PS5):** adaptive trigger resistance (off by default; the bow's draw on ZR, lighter shield resistance on
-  ZL) with a strength slider, the lightbar colour, and the battery level on *Controls › Controller*. Other controllers are
-  unaffected.
+  ZL) with a strength slider, the lightbar colour, and the battery level on *Controls › Controller*. The lightbar can
+  follow Link's hearts, also on a PS4 controller. Other controllers are unaffected.
 - **Restart now:** a button at the bottom of every page once a changed setting needs a restart.
 - **Frame rate limit:** a list on *Graphics › Frame rate* with the usual rates (72 and 80 fps included) and the monitor's
   rate, and an *Exact frame rate* box under it that takes any rate from 30 to 360 fps (240 at most without frame generation).
