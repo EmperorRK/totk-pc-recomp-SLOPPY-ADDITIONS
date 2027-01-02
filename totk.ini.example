@@ -1760,6 +1760,14 @@
 # held materials, or of the weapon, bow or shield from the inventory, that you drop, 0 to 20. The tab's hearts,
 # stamina, heal and defeat rows act at once and are not settings.
 # damage_taken = 1
+# Perfect dodge (runtime/dodge_window.c; 1.2.1 and 1.4.3): dodge_window is how long before a hit a side hop or backflip still
+# counts as a perfect dodge, in per cent of the game's own time, 0 (never) to 500. The hop has to fit the attack as ever.
+# dodge_slowdown = 0: no slow motion after one; the flurry rush is still offered.
+# dodge_window = 100
+# dodge_slowdown = 1
+# Perfect guard (runtime/parry_window.c; 1.2.1 and 1.4.3): how long a parry wards off attacks while Link keeps guarding, in
+# per cent of the game's own time, 100 to 3000.
+# parry_window = 100
 # health_regen = 0
 # health_regen_delay = 5
 # drop_copies = 0

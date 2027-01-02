@@ -13,6 +13,7 @@
 #include "animals_calm.h"
 #include "bench_flight.h"
 #include "cfg.h"
+#include "dodge_window.h"
 #include "fps_scene.h"
 #include "gfx.h"
 #include "glue_hide.h"
@@ -109,6 +110,7 @@ static void read_and_work(Cpu *c, PadState *s) {
     actors_guest(c);            // the list of loaded actors, while something shows it
     animals_calm_guest();       // animals that do not notice Link
     glue_hide_guest();          // the green glue of Ultrahand builds, drawn or not
+    dodge_window_guest(c);      // how close to a hit a hop counts as a perfect dodge
     actor_tools_guest(c);       // what the actor watcher does to one
     vk_reflex_marker(6, vk_reflex_frame());   // VK_LATENCY_MARKER_INPUT_SAMPLE_NV
 }

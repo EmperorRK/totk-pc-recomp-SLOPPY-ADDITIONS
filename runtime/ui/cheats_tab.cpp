@@ -162,6 +162,12 @@ static void link_rows(void) {
     need();
     opt_slider("TOTK_DAMAGE_TAKEN", UI_MENU_LINK_TAKEN, 0, 10, UI_MENU_LINK_TAKEN_DESC, 0.1f, "%.1fx");
     need();
+    opt_slider("TOTK_DODGE_WINDOW", UI_MENU_DODGE_WINDOW, 0, 500, UI_MENU_DODGE_WINDOW_DESC, 10, "%.0f %%");
+    need();
+    opt_toggle("TOTK_DODGE_SLOWDOWN", UI_MENU_DODGE_SLOWDOWN, UI_MENU_DODGE_SLOWDOWN_DESC);
+    need();
+    opt_slider("TOTK_PARRY_WINDOW", UI_MENU_PARRY_WINDOW, 100, 3000, UI_MENU_PARRY_WINDOW_DESC, 50, "%.0f %%");
+    need();
     opt_slider("TOTK_HEALTH_REGEN", UI_MENU_LINK_REGEN, 0, 40, UI_MENU_LINK_REGEN_DESC, 0.25f, "%.2f");
     if (ok && cfg_double("TOTK_HEALTH_REGEN") > 0)
         opt_slider("TOTK_HEALTH_REGEN_DELAY", UI_MENU_LINK_REGEN_DELAY, 0, 60, UI_MENU_LINK_REGEN_DELAY_DESC, 1, "%.0f s");

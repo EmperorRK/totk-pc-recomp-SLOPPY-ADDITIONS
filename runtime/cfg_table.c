@@ -884,6 +884,9 @@ const CfgMeta cfg_rows[] = {
     // player_cheats.c, the Cheats tab's Link and enemies group; CHEAT_DAMAGE 0 is the game's own too, as before it was a slider
     {"CHEAT_DAMAGE", "1", "0..100", LIVE, "cheats"},
     {"DAMAGE_TAKEN", "1", "0..10", LIVE, "cheats"},
+    {"DODGE_WINDOW", "100", "0..500", LIVE, "cheats"},   // dodge_window.c: per cent of the game's
+    {"DODGE_SLOWDOWN", "1", "0|1", LIVE, "cheats"},
+    {"PARRY_WINDOW", "100", "100..3000", LIVE, "cheats"},   // parry_window.c: per cent of the game's
     {"HEALTH_REGEN", "0", "0..40", LIVE, "cheats"},   // quarter hearts a second
     {"HEALTH_REGEN_DELAY", "5", "0..60", LIVE, "cheats"},   // seconds since the last hit
     {"DROP_COPIES", "0", "0..20", LIVE, "cheats"},

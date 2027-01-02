@@ -203,6 +203,12 @@ The latest setup includes the features below. Each dated entry records what chan
 - **ZGW headgear without the mask:** 15 new switches in *F1 › Mods › ZGW patches › Take masks off* leave the mask out of the Rubber
   Mask, Sheikah Mask, Majora's Mask, Yiga Mask and others, so that Zelda's face and hair show. Each is off by default and
   applies at the next start. The models are the ZGW team's work, changed on your PC. Suggested by kaido981 on Discord.
+- **Perfect dodge window:** choose how long before a hit a hop still counts as a perfect dodge, from 0 to 500 % of the
+  game's own time, and switch its slow motion off (*F1 › Game › Cheats*, `dodge_window`, `dodge_slowdown`). Without the slow
+  motion the flurry rush is still offered, but its button prompt stays for only about 0.25 s instead of 2 s. The window is the
+  same at every frame rate. On 1.2.1 and 1.4.3.
+- **Perfect guard window:** choose how long a parry wards off attacks, from 100 to 3000 % of the game's own time
+  (*F1 › Game › Cheats*, `parry_window`). The same at every frame rate. On 1.2.1 and 1.4.3.
 
 ## 2.0.3 — 2027-01-01
 

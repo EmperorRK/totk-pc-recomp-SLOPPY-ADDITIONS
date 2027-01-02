@@ -1554,6 +1554,12 @@ site native_durability main 1b73a14 1b09a148 1b09a3e8   # msub w8, w10, w9, w8 -
 set durability_mult TOTK_DURABILITY_MULT 0
 site durability_mult main 64b48c 0b090109 @host:ef0   # add w9, w8, w9 -> bl page+0xef0
 
+# Perfect guard window (TOTK_PARRY_WINDOW; runtime/parry_window.c): both reads of the animation event "just guard", in the
+# player's state function and in the behaviour tree's question, go to calls that keep it on for longer.
+set parry_window TOTK_PARRY_WINDOW 0
+site parry_window main 835028 39411e88 @host:880   # ldrb w8, [x20, #0x47] -> bl page+0x880
+site parry_window main 1f86384 b9404416 @host:890   # ldr w22, [x0, #0x44] -> bl page+0x890
+
 # Master Sword recharge time (TOTK_SWORD_RECHARGE, the Gear row "Master Sword recharge"; runtime/sword_recharge.c): the
 # timer manager's update takes the frame's length (s8) from the frames the sword still sleeps (s0); the call to
 # page+0xde0 lowers a longer wait to the setting first.
