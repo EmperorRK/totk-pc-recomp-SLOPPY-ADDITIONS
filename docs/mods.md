@@ -49,6 +49,21 @@ needed. Restart the game after changing it.
 
 How it works is described at the top of `runtime/pouch_slots.c`, `runtime/pouch_schema.c` and `runtime/pouch_save.c`.
 
+## Swap when the pouch is full
+
+*F1 › Game › Gear › Weapons › Swap when the pouch is full* (`full_pouch_swap = 1`, off by default) lets you trade for a weapon,
+bow or shield on the ground when there is no room for it, on game 1.2.1 and 1.4.3. Restart the game after changing it.
+
+- Pick the thing up as always. Its card says that you cannot carry any more, and then the game's own screen from the treasure
+  chests asks which one to drop. Drop one and Link gets the new one; close the screen and it stays on the ground.
+- What you drop lies at Link's feet with its modifier, its wear and what is fused to it, so you can trade back.
+- The game's rules for dropping hold there too: what it does not let you drop in the quick menu cannot be traded.
+- A mod that replaces the event for picking things up wins: the game then refuses as always, and the log says so.
+
+Treasure chests have this screen without the setting, and the quick menu of the game has dropping (X) and sorting (Y).
+
+How it works is described at the top of `runtime/full_pouch.c` and `runtime/full_pouch_flow.c`.
+
 ## Install a mod
 
 1. Open the settings menu (F1, Esc, or Minus and Plus together on a controller), go to the Mods tab and choose

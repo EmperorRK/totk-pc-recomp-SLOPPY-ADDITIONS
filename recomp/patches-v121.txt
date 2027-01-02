@@ -2381,5 +2381,12 @@ site coopdrop main 16b3ac0 9400000c @host:1840   # bl 0x16b3af0 -> +0x1840: an o
 set hithook  TOTK_HIT_HOOK       0
 site hithook main 9def04 94003b5f @host:1850   # bl 0x9edc80 -> +0x1850: Link takes this frame's hits
 
+# Swapping at a full pouch (runtime/full_pouch.c; menu row "Swap when the pouch is full"), in main+0x1628c08, where Link gets a thing
+# from the ground. With the setting on, a weapon, bow or shield that finds its pouch full starts the event for picking things up,
+# which then has the swap screen of the treasure chests. Off when that event is not served (full_pouch_served).
+set full_pouch TOTK_FULL_POUCH_SWAP 0
+site full_pouch main 1628d34 39400008 @host:6b0   # ldrb w8, [x0] -> bl page+0x6b0: does it show its card?
+site full_pouch main 1628d5c 97fd71aa @host:6c0   # bl 0x1585404 -> bl page+0x6c0: does it fit?
+
 # No function-entry hooks: only 1.4.3's resolution change during play uses g_fnprof (runtime/resolution.c res_init).
 hook none

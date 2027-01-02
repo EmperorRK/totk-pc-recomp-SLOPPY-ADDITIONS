@@ -9,6 +9,7 @@
 #include "dialogue_hint.h"
 #include "dream_home.h"
 #include "fs.h"
+#include "full_pouch.h"
 #include "host.h"
 #include "hud_elements.h"
 #include "mods.h"
@@ -434,6 +435,11 @@ void rom_made_grown(void) {
                   pouch_slots_schema_build, "pouch", "weapon, bow and shield save layout", "the pouches keep the game's places");
     grown(list);
     pouch_slots_served(list != NULL);
+    // the event for picking things up, with the swap screen of the treasure chests (full_pouch.c)
+    Overlay *event = change(NAMES("Event/EventFlow/DmF_SY_Get.bfevfl.zs"), full_pouch_build, "pouch", "swapping at a full pouch",
+                            "a full pouch refuses things on the ground");
+    grown(event);
+    full_pouch_served(event != NULL);
     randomizer();
     mimics();
 }

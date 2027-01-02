@@ -4433,6 +4433,8 @@ static void tab_gameplay(float scale) {
     } else if (rt_patch_set("pouch_slots") >= 0) {
         opt_toggle("TOTK_POUCH_SLOTS", UI_MENU_POUCH_SLOTS, UI_MENU_POUCH_SLOTS_DESC);
     }
+    if (rt_patch_set("full_pouch") >= 0)   // runtime/full_pouch.c; the event it needs is made at start
+        opt_toggle("TOTK_FULL_POUCH_SWAP", UI_MENU_FULL_POUCH_SWAP, UI_MENU_FULL_POUCH_SWAP_DESC);
     if (rt_patch_set("auto_attach") >= 0)   // runtime/auto_attach.c; not on a table without the set (1.1.0)
         opt_toggle("TOTK_AUTO_ATTACH", UI_MENU_AUTO_ATTACH, UI_MENU_AUTO_ATTACH_DESC);
     if (rt_patch_set("armor_sets") >= 0) {   // runtime/fuse_hide.c runs from that set's site

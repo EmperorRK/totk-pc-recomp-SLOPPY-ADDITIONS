@@ -409,6 +409,7 @@ const char *search_aliases(const char *key) {
         {"TOTK_FAST_QUICK_MENU", "quick menu shortcut d-pad dpad weapon wheel fast"},
         {"TOTK_CHEAT_ANIMALS", "animal animals wildlife hunt hunting bird deer boar fox fish blupee run away flee scared photo phantom"},
         {"TOTK_DREAM_HOME", "house home housing rooms"},
+        {"TOTK_FULL_POUCH_SWAP", "full pouch swap drop discard replace exchange weapon bow shield ground pick up pickup inventory"},
         {"TOTK_POUCH_SLOTS", "weapon weapons bow bows shield shields slot slots pouch inventory space korok hestu more 100 expand"},
         {"TOTK_CHEAT_DAMAGE", "damage multiplier attack power strength stronger one hit kill"},
         {"TOTK_DAMAGE_TAKEN", "damage multiplier defense defence armor armour god mode invincible hard mode difficulty"},

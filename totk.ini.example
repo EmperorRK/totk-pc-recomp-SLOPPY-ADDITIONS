@@ -2009,6 +2009,10 @@
 # in an older version of this game: they would lose those items. The save backups keep a copy from before (pre-slots). Off:
 # items in the extra places stay in the save, but no new ones fit there. Game versions 1.2.1 and 1.4.3.
 # pouch_slots = 0
+# Swap when the pouch is full: picking up a weapon, bow or shield from the ground with a full pouch opens the game's own
+# screen for dropping one, as a treasure chest does, and then gives Link the new one. Closing it leaves the thing on the
+# ground. Restart required. Game versions 1.2.1 and 1.4.3.
+# full_pouch_swap = 0
 # Auto-attach to arrows: after a shot, the material last attached goes on the next arrow too, and again when the bow
 # comes out. Every arrow still uses one from the pouch; putting the bow away gives an unused one back. Picking another
 # material switches, removing it stops, and so does running out. A while aiming (ZR held, not on a horse, where A spurs)

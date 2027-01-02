@@ -97,6 +97,7 @@ from arm64 import Encodings, bits, branch_target, ones, pc_relative
 #   +0x300..0x32f   host calls of the limits for loose items (runtime/loot_limit.c, set dropped_items)
 #   +0x400..0x66f   host calls of the larger Dream Home (runtime/dream_home.c, set dream_home)
 #   +0x670..0x6af   host calls of the longer pouches (runtime/pouch_slots.c, set pouch_slots)
+#   +0x6b0..0x6cf   host calls of swapping at a full pouch (runtime/full_pouch.c, set full_pouch)
 #   +0x700..0x76f   host calls of the movement settings (runtime/movement.c, sets move_speed and stamina_cost), also
 #                   +0x7b0..0x7bf
 #   +0x770..0x7af   the pose menu's host calls on the ability wheel (runtime/zgw_wheel.c, set zgw_wheel)

@@ -2198,3 +2198,10 @@ set new_clothes TOTK_ZGW_NEW_CLOTHES_SITES 0
 site new_clothes main 4c4e94 eb09015f @call:main+3adf7d0 eb09015f   # cmp x10, x9: the top's name
 site new_clothes main 4c529c eb09015f @call:main+3adf7d0 eb09015f   # cmp x10, x9: the trousers' name
 site new_clothes main 1b75748 eb08013f @call:main+3adf7e0 eb08013f   # cmp x9, x8: ZGW hooks the instruction before it
+
+# Swapping at a full pouch (runtime/full_pouch.c; menu row "Swap when the pouch is full"), in main+0x1bd80b8, where Link gets a thing
+# from the ground. With the setting on, a weapon, bow or shield that finds its pouch full starts the event for picking things up,
+# which then has the swap screen of the treasure chests. Off when that event is not served (full_pouch_served).
+set full_pouch TOTK_FULL_POUCH_SWAP 0
+site full_pouch main 1bd8390 39400008 @host:6b0   # ldrb w8, [x0] -> bl page+0x6b0: does it show its card?
+site full_pouch main 1bd83b8 941357a9 @host:6c0   # bl 0x20ae25c -> bl page+0x6c0: does it fit?

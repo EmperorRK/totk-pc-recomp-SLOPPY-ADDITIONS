@@ -3017,6 +3017,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "extra places stay, but no new ones fit there.",
     [UI_MENU_POUCH_SLOTS_REFUSED] = "Off for this start: a mod changes the same game code or save data, so you keep the "
                                     "game's own number of places.",
+    [UI_MENU_FULL_POUCH_SWAP] = "Swap when the pouch is full",
+    [UI_MENU_FULL_POUCH_SWAP_DESC] = "Pick up a weapon, bow or shield with a full pouch, and the game asks which one to drop for "
+                                     "it, as it does at a treasure chest. Close that screen to leave it on the ground. Restart "
+                                     "required.",
     [UI_MENU_QOL_ULTRAHAND] = "Ultrahand part unlimited",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand keeps taking parts past 21; the cap is gone (128 parts). Off is vanilla, where a 22nd part is refused. Builds past ~40 are untested.",
     [UI_MENU_QOL_DROPPED_ITEMS] = "More dropped items",
