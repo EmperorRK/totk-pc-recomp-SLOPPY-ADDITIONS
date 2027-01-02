@@ -3422,6 +3422,9 @@ static void tab_controls(float scale) {
                                       UI_MENU_PAD_LAYOUT_WESTERN};
     opt_toggle("TOTK_GAMEPAD_ONLY", UI_MENU_GAMEPAD_ONLY, UI_MENU_GAMEPAD_ONLY_DESC);
     opt_toggle("TOTK_TAP_SPRINT", UI_MENU_TAP_SPRINT, UI_MENU_TAP_SPRINT_DESC);
+    opt_toggle("TOTK_TAP_GUARD", UI_MENU_TAP_GUARD, UI_MENU_TAP_GUARD_DESC);
+    opt_toggle("TOTK_TAP_AIM", UI_MENU_TAP_AIM, UI_MENU_TAP_AIM_DESC);
+    opt_slider("TOTK_MENU_CURSOR_SPEED", UI_MENU_CURSOR_SPEED, 1, 2, UI_MENU_CURSOR_SPEED_DESC, 0.25f, "%.2fx");
     opt_choice("TOTK_PAD_LAYOUT", UI_MENU_PAD_LAYOUT, layout, 4, UI_MENU_PAD_LAYOUT_DESC, pad_layout_note());
     static const UiTextId prompts[] = {UI_MENU_PROMPTS_NINTENDO, UI_MENU_PROMPTS_XBOX, UI_MENU_PROMPTS_PLAYSTATION,
                                        UI_MENU_PROMPTS_PC};

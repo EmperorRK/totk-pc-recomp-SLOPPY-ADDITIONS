@@ -83,6 +83,17 @@ static uint64_t pointer(uint64_t base, uint64_t offset) {
     return base && read_to(&p, base + offset, sizeof p) ? p : 0;
 }
 
+// What the first two animation layers, the body's and the arms', are for; 0 without a Link
+int link_verbs(uint32_t verb[2]) {
+    uint64_t invoker = pointer(pointer(frame_player_actor(), PARTS), INVOKER);
+    for (int i = 0; i < 2; i++) {
+        uint64_t action = pointer(invoker, ACTION + 8 * (uint64_t)i);
+        if (!action || !read_to(&verb[i], action + VERB, 4)) return 0;
+        if (verb[i] == DOES_INVOKER && !read_to(&verb[i], action + VERB_INVOKED, 4)) return 0;
+    }
+    return 1;
+}
+
 static int link_does(void) {
     uint64_t parts = pointer(frame_player_actor(), PARTS), state = pointer(parts, STATE);
     uint64_t action = pointer(pointer(parts, INVOKER), ACTION);

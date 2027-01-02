@@ -149,7 +149,7 @@ static std::vector<DockPage> kDock = {
         {kNoText, "COOP_PING_HUD ##coop_report", false},
         {kNoText, "", false, TAB_CONNECTION}}, 760},
     {UI_MENU_TAB_CONTROLS, UI_MENU_GRP_CONTROLLER, {
-        {kNoText, "PAD_LAYOUT PROMPTS ##prompts_prepare ##restart GAMEPAD_ONLY TAP_SPRINT", false},
+        {kNoText, "PAD_LAYOUT PROMPTS ##prompts_prepare ##restart GAMEPAD_ONLY TAP_SPRINT TAP_GUARD TAP_AIM MENU_CURSOR_SPEED", false},
         {UI_MENU_DOCK_GRP_STICKS, "LSTICK_DEADZONE RSTICK_DEADZONE STICK_SENS", false},
         {UI_MENU_GROUP_DUALSENSE, "##dualsense_battery DUALSENSE_TRIGGERS DUALSENSE_TRIGGER_STRENGTH DUALSENSE_LED", false}}},
     {UI_MENU_TAB_CONTROLS, UI_MENU_GRP_MOTION, {

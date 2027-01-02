@@ -21,6 +21,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TAP_SPRINT] = "Tap to sprint",
     [UI_MENU_TAP_SPRINT_DESC] = "Tap the sprint button and Link keeps sprinting until you let go of the left stick or press it again. "
                                 "Holding the button still works.",
+    [UI_MENU_TAP_GUARD] = "Tap to guard",
+    [UI_MENU_TAP_GUARD_DESC] = "Tap ZL and Link keeps his shield up and faces his target until you press ZL again. Opening a menu, climbing, gliding or swimming ends it too. Holding the button still works.",
+    [UI_MENU_TAP_AIM] = "Tap to aim",
+    [UI_MENU_TAP_AIM_DESC] = "Tap ZR and Link keeps the bow drawn. Press ZR again to shoot, or B to put the arrow away. Holding the button still works.",
+    [UI_MENU_CURSOR_SPEED] = "Menu cursor speed",
+    [UI_MENU_CURSOR_SPEED_DESC] = "How fast the cursor moves on through the game's menus while you hold a direction. 1 is the game's own speed.",
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
     // The SDL text entry draws with SDL's ASCII debug font, so these three exist in English only (the other rows fall
     // back to it).

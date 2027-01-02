@@ -1122,6 +1122,16 @@
 # it again stops him too, as do aiming, a shield, the quick menus, climbing, gliding, swimming and an empty stamina wheel.
 # Holding the button works as before. Game versions 1.2.1 and 1.4.3. Changes while the game runs take effect at once.
 # tap_sprint = 0
+# Tap to guard (1 = on): a short press of ZL keeps the shield up and Link turned to his target until ZL is pressed again.
+# Opening a menu, climbing, gliding and swimming end it too. Holding ZL works as before. Game versions 1.2.1 and 1.4.3.
+# Changes while the game runs take effect at once.
+# tap_guard = 0
+# Tap to aim (1 = on): a short press of ZR draws the bow and keeps it drawn; the next press shoots. B puts the arrow away.
+# Holding ZR and letting go works as before. Game versions 1.2.1 and 1.4.3. Changes while the game runs take effect at once.
+# tap_aim = 0
+# Menu cursor speed (1 to 2): how fast the cursor moves on through the game's menus while a direction is held.
+# 1 is the game's own speed. Changes while the game runs take effect at once.
+# menu_cursor_speed = 1
 # Gamepad motion controls (0 = off) and vibration (0 = off).
 # motion = 1
 # Gyro bias calibration (1 = on): the Controls tab's "Calibrate gyro" row measures the controller's resting drift over

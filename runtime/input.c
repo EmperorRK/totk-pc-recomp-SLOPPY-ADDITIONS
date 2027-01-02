@@ -38,7 +38,9 @@
 #include "nvn_api.h"
 #include "platform/platform.h"
 #include "problem_report.h"
+#include "tap_hold.h"
 #include "tap_sprint.h"
+#include "menu_repeat.h"
 #include "ui/menu.h"
 #include "ui_layout.h"
 #include "zgw_play.h"
@@ -353,6 +355,7 @@ static Mix poll(void) {
     int quick = (up ? QUICK_UP : 0) | (down ? QUICK_DOWN : 0) | (m.buttons >> B_A & 1 ? QUICK_SEND : 0) |
                 (m.buttons >> B_B & 1 ? QUICK_LEAVE : 0);
     zgw_wheel_input(&m.buttons, !off_limits);
+    m.buttons = tap_hold_input(m.buttons, !off_limits);
     uint64_t sprint = tap_sprint_input(m.buttons, m.left, !off_limits);
     plat_mutex_unlock(&lock);
 
@@ -391,6 +394,7 @@ void input_poll(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_
     ui_layout_frame();
     menu_ui_over_poll();
     if (!input_off_limits()) descend_input(&m.buttons);
+    if (!input_off_limits() && !loading) menu_repeat_poll(&m.buttons, m.left);
     give(&m, buttons, lx, ly, rx, ry);
     // A quick load goes on when a menu opens over it, or its still picture would never end
     if ((loading || !input_off_limits()) && quicksave_poll(buttons, lx, ly, rx, ry)) return;

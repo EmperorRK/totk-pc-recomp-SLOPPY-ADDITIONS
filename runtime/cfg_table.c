@@ -186,6 +186,8 @@ const CfgMeta cfg_rows[] = {
     {"RUMBLE_TRIGGERS", "0", "0|1", LIVE, "input"},
     {"RUMBLE_HD", "1", "0|1", LIVE, "input"},
     {"GAMEPAD_ONLY", "0", "0|1", LIVE, "input"},
+    {"TAP_GUARD", "0", "0|1", LIVE, "input"},   // tap_hold.c
+    {"TAP_AIM", "0", "0|1", LIVE, "input"},
     {"TAP_SPRINT", "0", "0|1", LIVE, "input"},   // tap_sprint.c
     {"ACHIEVEMENTS", "0", "0|1", LIVE, "achievements"},   // achievements.c, as the next four
     {"ACH_SOUND", "1", "0|1", LIVE, "achievements"},
@@ -202,6 +204,7 @@ const CfgMeta cfg_rows[] = {
     {"STICK_SENS", "1", "0.1..3", RESTART, "input"},
     {"CAM_SPEED_X", "1", "0.1..3", LIVE, "input"},   // world_tune.c, with the two below
     {"CAM_SPEED_Y", "1", "0.1..3", LIVE, "input"},
+    {"MENU_CURSOR_SPEED", "1", "1..2", LIVE, "input"},   // menu_repeat.c
     {"MAP_CURSOR_SPEED", "1", "0.25..4", LIVE, "input"},
     {"LSTICK_DEADZONE", "", "0..50", LIVE, "input"},
     {"RSTICK_DEADZONE", "", "0..50", LIVE, "input"},

@@ -203,6 +203,11 @@ The latest setup includes the features below. Each dated entry records what chan
 - **ZGW headgear without the mask:** 15 new switches in *F1 › Mods › ZGW patches › Take masks off* leave the mask out of the Rubber
   Mask, Sheikah Mask, Majora's Mask, Yiga Mask and others, so that Zelda's face and hair show. Each is off by default and
   applies at the next start. The models are the ZGW team's work, changed on your PC. Suggested by kaido981 on Discord.
+- **Tap to guard and tap to aim:** tap ZL and the shield stays up, tap ZR and the bow stays drawn, until you press again;
+  that second press lowers the shield or shoots. Holding works as before (*F1 › Controls › Controller*, `tap_guard` and
+  `tap_aim`, off by default). On 1.2.1 and 1.4.3.
+- **Menu cursor speed:** the cursor moves up to twice as fast through the game's menus while you hold a direction
+  (*F1 › Controls › Controller*, `menu_cursor_speed`, 1 by default).
 
 ## 2.0.3 — 2027-01-01
 
