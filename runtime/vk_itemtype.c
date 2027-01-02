@@ -1,5 +1,5 @@
 // Gloss per type of item (vk_itemtype.h): the noted texture files and their content ids, the live values, and the
-// G-buffer draws' shader copies.
+// G-buffer draws' shader copies, which also mark what gets an outline (vk_outline.h).
 #include "vk_itemtype.h"
 
 #include <math.h>
@@ -207,10 +207,11 @@ void vk_itemtype_opened(uint64_t index, const char *rel) {
 enum { VALUES = VK_ITEM_TYPES + VK_PICK_LEVELS - 1 };
 static struct {
     float gloss[VK_ITEM_TYPES];
-    int types_on;   // a type's value is not 0
+    uint8_t line[VK_ITEM_TYPES];   // the mark of a type that gets an outline, 0 for none
+    int types_on;   // a type's value or mark is not 0
     int on;         // or a surface is picked
     PlatMutex lock;
-    VkImage img;   // VALUES layers of one texel (value, mark / 255, gloss bits for a mark that is there)
+    VkImage img;   // VALUES layers of one texel (value, mark / 255, gloss bits for a mark that is there, outline mark / 255)
     VmaAllocation alloc;
     VkImageView view[VALUES];
     int state;   // 0 not made, 1 ready, 2 failed
@@ -224,17 +225,33 @@ float vk_itemtype_gloss(int type) {
     return g;
 }
 
+// V.lock held, after a change; 1 when a type is in use.
+static int types_changed(void) {
+    V.types_on = 0;
+    for (int t = 0; t < VK_ITEM_TYPES; t++) V.types_on |= V.gloss[t] != 0 || V.line[t];
+    V.dirty = 1;
+    __atomic_store_n(&V.on, V.types_on || vk_itempick_any(), __ATOMIC_RELEASE);
+    return V.types_on;
+}
+
 void vk_itemtype_set(int type, float g) {
     if (type < 0 || type >= VK_ITEM_TYPES || !(g == g)) return;
     g = g < -1 ? -1 : g > 1 ? 1 : fabsf(g) < 0.004f ? 0 : g;
     plat_once(&once, init, NULL);
     plat_mutex_lock(&V.lock);
     __atomic_store(&V.gloss[type], &g, __ATOMIC_RELAXED);
-    V.types_on = 0;
-    for (int t = 0; t < VK_ITEM_TYPES; t++) V.types_on |= V.gloss[t] != 0;
-    int learn = V.types_on;
-    V.dirty = 1;
-    __atomic_store_n(&V.on, V.types_on || vk_itempick_any(), __ATOMIC_RELEASE);
+    int learn = types_changed();
+    plat_mutex_unlock(&V.lock);
+    if (learn) vk_itemtype_learn();
+}
+
+void vk_itemtype_outline(int enemies, int items) {
+    plat_once(&once, init, NULL);
+    plat_mutex_lock(&V.lock);
+    __atomic_store_n(&V.line[VK_ITEM_ENEMY], enemies ? VK_ITEM_LINE_ENEMY : 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&V.line[VK_ITEM_ITEM], items ? VK_ITEM_LINE_ITEM : 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&V.line[VK_ITEM_WEAPON], items ? VK_ITEM_LINE_ITEM : 0, __ATOMIC_RELAXED);
+    int learn = types_changed();
     plat_mutex_unlock(&V.lock);
     if (learn) vk_itemtype_learn();
 }
@@ -306,7 +323,8 @@ static void sync_values(void) {
         }
         for (int t = 0; t < VK_ITEM_TYPES; t++) {
             float mark = V.gloss[t] != 0 && t < VK_ITEM_MARKS ? (float)(VK_ITEM_MARK + t) / 255.0f : 0;
-            dst[2 * t] = half_of(V.gloss[t]) | (uint32_t)half_of(mark) << 16, dst[2 * t + 1] = 0;
+            dst[2 * t] = half_of(V.gloss[t]) | (uint32_t)half_of(mark) << 16;
+            dst[2 * t + 1] = (uint32_t)half_of((float)V.line[t] / 255.0f) << 16;
         }
         VkImageMemoryBarrier2 b = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
                                    .srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -363,7 +381,8 @@ static uint32_t put(Emit *e, uint32_t op, uint32_t type, int n, uint32_t a, uint
 // the value v in x of a new 1x1 texture at binding nb (set 0), and blue of the output at Location 0 becomes the mark in
 // its y on a character pixel that has none, or, where z is above 0, the material mark there takes z as its gloss (the low
 // three bits, vk_matlayer.h): a picked part of an outfit keeps its material. The smoothness is bits 2..7 of the 8-bit
-// alpha; the two flag bits stay.
+// alpha; the two flag bits stay. Where w is above 0 it becomes the alpha at Location 0, the outline's mark, but not on
+// Link and what Link wears and holds (class green 253).
 //   v > 0: s + v * max(TOP - s, 0), so a shinier surface keeps its shine; v < 0: s * (1 + v); v = 0: s
 // TOP is step 58 of 63. A character's step 63 means eyes and nails (cel_off.glsl), and above 0.925 a surface of class
 // green 32 counts as still water (water.comp).
@@ -416,7 +435,7 @@ static uint32_t *gloss_spirv(const uint32_t *w, uint64_t n, uint32_t nb, uint64_
         goto out;
     uint32_t vt = id[ptr[1]].pointee, ft = id[vt].comp;
     if ((var[0] && id[ptr[0]].pointee != vt) || id[vt].count != 4 || !id[ft].f32) goto out;
-    o = malloc((n + 200 + 500ull * returns) * 4);   // at most 111 words of types and constants, 391 per return
+    o = malloc((n + 200 + 500ull * returns) * 4);   // at most 111 words of types and constants, 467 per return
     if (!o) goto out;
     Emit e = {o, bound, first_dec};
     memcpy(o, w, first_dec * 4);
@@ -484,6 +503,8 @@ static uint32_t *gloss_spirv(const uint32_t *w, uint64_t n, uint32_t nb, uint64_
                 uint32_t marked = AND(AND(person, ours), AND(LESS(c[HALF], have), LESS(have, c[KINDS])));
                 uint32_t kept = PICK(AND(marked, LESS(c[ZERO], z)), OP2(OP_FMUL, OP2(OP_FADD, kind, z), c[INV255]), blue);
                 uint32_t r0 = put(&e, OP_COMPOSITE_INSERT, vt, 3, PICK(bare, mark, kept), c0, 2, 0);
+                uint32_t line = PART(t, 3), lined = AND(LESS(c[ZERO], line), NOT(NEAR(green, c[G2], c[HALF])));
+                r0 = put(&e, OP_COMPOSITE_INSERT, vt, 3, PICK(lined, line, PART(c0, 3)), r0, 3, 0);
                 o[e.k++] = 3u << 16 | OP_STORE, o[e.k++] = var[0], o[e.k++] = r0;
                 a2 = PICK(ours, a2, alpha);
             }
@@ -629,11 +650,13 @@ int vk_itemtype_draw(VkExec *ex, VkFxDraw *d) {
     uint64_t id = 0;
     if (m->n) type = draw_type(ex, m, &at, &level, armed ? &id : NULL);
     if (armed) ex->pick_note = vk_itempick_note(ex, id, type, d->fs);
-    if (at < 0 || (!level && (type == VK_ITEM_NONE || vk_itemtype_gloss(type) == 0))) return 0;
+    int gloss = level || (type != VK_ITEM_NONE && vk_itemtype_gloss(type) != 0);
+    // a picked surface has its own gloss, but no outline: its value has no room for both
+    if (at < 0 || !(gloss || (type != VK_ITEM_NONE && __atomic_load_n(&V.line[type], __ATOMIC_RELAXED)))) return 0;
     const GfxShader *v = copy_of(d->fs);
     if (!v) return 0;
     // Weapons, enemies and what people wear are shaded as characters, where the material view paints a gloss without a material.
-    if (type <= VK_ITEM_PEOPLE) vk_matlayer_debug_gloss();
+    if (gloss && type <= VK_ITEM_PEOPLE) vk_matlayer_debug_gloss();
     d->fs_meanwhile = d->fs;
     d->fs = v;
     d->texture_slot2 = SLOT;

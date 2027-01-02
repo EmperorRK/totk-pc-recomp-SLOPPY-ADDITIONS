@@ -203,6 +203,8 @@ The latest setup includes the features below. Each dated entry records what chan
 - **ZGW headgear without the mask:** 15 new switches in *F1 › Mods › ZGW patches › Take masks off* leave the mask out of the Rubber
   Mask, Sheikah Mask, Majora's Mask, Yiga Mask and others, so that Zelda's face and hair show. Each is off by default and
   applies at the next start. The models are the ZGW team's work, changed on your PC. Suggested by kaido981 on Discord.
+- **Outlines:** a line around every enemy in view, and one around materials and weapons to pick up, each in one of eight
+  colours (*F1 › Game › HUD*, `outline_enemies` and `outline_items`, off by default). On 1.2.1 and 1.4.3.
 
 ## 2.0.3 — 2027-01-01
 

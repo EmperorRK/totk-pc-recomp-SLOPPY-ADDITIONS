@@ -4538,6 +4538,9 @@ static void rows_teleport(void) {
     }
 }
 static const UiTextId kReadoutLooks[] = {UI_MENU_OFF, UI_MENU_READOUT_BAR, UI_MENU_READOUT_NUMBER, UI_MENU_READOUT_BOTH};
+// The names of the values of outline_enemies and outline_items: red, orange, yellow, green, light blue, blue, pink, white.
+static const UiTextId kOutlineColors[] = {UI_MENU_OFF, UI_MENU_DYE_2, UI_MENU_DYE_10, UI_MENU_DYE_3, UI_MENU_DYE_7,
+                                          UI_MENU_DYE_8, UI_MENU_DYE_1, UI_MENU_DYE_11, UI_MENU_DYE_4};
 
 static void tab_qol(float scale) {
     opt_begin("##qol", scale);
@@ -4641,6 +4644,8 @@ static void tab_qol(float scale) {
         opt_choice("TOTK_ENEMY_HEALTH", UI_MENU_ENEMY_HEALTH, kReadoutLooks, 4, UI_MENU_ENEMY_HEALTH_DESC);
         if (strcmp(cfg_value("TOTK_ENEMY_HEALTH"), "0"))
             opt_slider("TOTK_ENEMY_HEALTH_RANGE", UI_MENU_ENEMY_HEALTH_RANGE, 10, 150, UI_MENU_ENEMY_HEALTH_RANGE_DESC, 5, "%.0f m");
+        opt_choice("TOTK_OUTLINE_ENEMIES", UI_MENU_OUTLINE_ENEMIES, kOutlineColors, 9, UI_MENU_OUTLINE_ENEMIES_DESC);
+        opt_choice("TOTK_OUTLINE_ITEMS", UI_MENU_OUTLINE_ITEMS, kOutlineColors, 9, UI_MENU_OUTLINE_ITEMS_DESC);
         opt_toggle("TOTK_DAMAGE_METER", UI_MENU_DAMAGE_METER, UI_MENU_DAMAGE_METER_DESC);
         opt_choice("TOTK_STAMINA_BAR", UI_MENU_STAMINA_BAR, kReadoutLooks, 4, UI_MENU_STAMINA_BAR_DESC);
         opt_toggle("TOTK_DURABILITY_HUD", UI_MENU_DURABILITY_HUD, UI_MENU_DURABILITY_HUD_DESC);

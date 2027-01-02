@@ -32,6 +32,7 @@
 #include "vk_beams.h"
 #include "vk_exposure.h"
 #include "vk_mblur.h"
+#include "vk_outline.h"
 #include "scene_motion.h"
 #include "true_pause.h"
 #include "vk_post.h"
@@ -741,6 +742,7 @@ static const struct {
     {"screen-space reflections", vk_ssrt_exec, vk_ssrt_wanted, 1},     // Hi-Z SSR and SSGI
     {"wet surfaces", vk_wet_exec, vk_wet_wanted, 0},                   // rain on ground, stone and grass, puddles
     {"distance fade-in", vk_distfade_exec, vk_distfade_wanted, 0},     // smooth fade-in for newly appearing distant scenery
+    {"outlines", vk_outline_exec, vk_outline_wanted, 0},               // around enemies and things to pick up
     {"depth of field", vk_dof_exec, vk_dof_wanted, 0},                 // photo-mode bokeh
 };
 
@@ -889,6 +891,7 @@ void vk_scene_release(void) {
     vk_wlight_release();
     vk_eyelight_release();
     vk_distfade_release();
+    vk_outline_release();
     vk_dof_release();
     VkCtx *c = vk_ctx();
     if (!c || !S.tried) return;

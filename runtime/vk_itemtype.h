@@ -21,6 +21,8 @@
 //
 // Single surfaces can have a value of their own, picked by aiming at them (vk_itempick.h). They go the same way with a
 // texture and marks of their own, VK_ITEM_PICK_MARK + level - 1, whose gloss stands in row 3 from column 8.
+//
+// The same copies mark enemies and things to pick up for their outline (vk_outline.h), in the alpha of slot 0.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -31,6 +33,7 @@ enum {
     VK_ITEM_ARMOR, VK_ITEM_WEAPON, VK_ITEM_ENEMY, VK_ITEM_PEOPLE, VK_ITEM_ITEM, VK_ITEM_OBJECT, VK_ITEM_METAL, VK_ITEM_WOOD,
     VK_ITEM_CLOTH, VK_ITEM_STONE, VK_ITEM_TERRAIN, VK_ITEM_PLANT, VK_ITEM_TYPES, VK_ITEM_NONE = 255,
 };
+enum { VK_ITEM_LINE_ENEMY = 65, VK_ITEM_LINE_ITEM = 66 };   // slot 0 alpha; the game writes 0 and 1 there (outline.comp)
 enum { VK_ITEM_MARK = 248, VK_ITEM_MARKS = 8, VK_ITEM_PICK_MARK = 144 };   // 144 to 151: kind 18, which no pixel is marked with
 
 typedef struct VkExec VkExec;
@@ -50,7 +53,9 @@ void vk_itemtype_set(int type, float gloss);   // live; vk_matlayer_profile_save
 const char *vk_itemtype_key(int type);         // "stone": its name in materials.ini after "type_"
 int vk_itemtype_key_of(const char *key);       // -1 for no type's name
 
-int vk_itemtype_on(void);   // 1 while a type is away from 0 or a surface is picked
+void vk_itemtype_outline(int enemies, int items);   // which of them get marked: enemies, items with weapons
+
+int vk_itemtype_on(void);   // 1 while a type is away from 0 or outlined, or a surface is picked
 int vk_itemtype_draw(VkExec *ex, VkFxDraw *d);
 int vk_itemtype_can(const GfxShader *fs);   // whether a surface drawn with fs can take a gloss
 void vk_itemtype_picks_changed(void);       // the list of vk_itempick.c changed

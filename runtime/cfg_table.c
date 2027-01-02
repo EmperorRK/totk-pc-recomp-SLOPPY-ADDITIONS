@@ -823,6 +823,8 @@ const CfgMeta cfg_rows[] = {
     {"DAMAGE_METER", "0", "0|1", LIVE, "cheats"},   // damage_meter.c
     {"ENEMY_HEALTH", "0", "0|bar|number|both", LIVE, "cheats"},   // ui/game_hud.cpp health_draw
     {"ENEMY_HEALTH_RANGE", "40", "10..150", LIVE, "cheats"},
+    {"OUTLINE_ENEMIES", "0", "0|red|orange|yellow|green|lightblue|blue|pink|white", LIVE, "cheats"},   // vk_outline.c: a coloured line around them
+    {"OUTLINE_ITEMS", "0", "0|red|orange|yellow|green|lightblue|blue|pink|white", LIVE, "cheats"},
     {"ACTOR_WATCHER", "0", "0|1", LIVE, "cheats"},   // ui/actor_page.cpp
     {"AUTO_ATTACH", "0", "0|1", LIVE, "cheats"},   // auto_attach.c: the last material goes on the next arrow
     {"ARMOR_PREVIEW", "0", "0|1", LIVE, "cheats"},

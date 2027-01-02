@@ -168,6 +168,7 @@ Leaves out every draw whose fragment shader it names, in the form `skip_cs` take
 | `fuse_hide_weapon`, `fuse_hide_shield` (default `0`) | `1`: what is fused to the weapon or the shield Link carries is not drawn, so it keeps its own look; the fuse still works (Gear page). [More](#fuse_hide_weapon-fuse_hide_shield) | Off: fuses show as in the game. | Safe |
 | `actor_watcher` (default `0`) | `1` turns on the Actors page's live list of everything loaded around Link: search, sort, follow one on the screen, freeze, hide, move or delete it (Actors page). [More](#actor_watcher) | Off: nothing is read and the page is empty. | Risky: a deleted or moved actor can matter to a quest; save first. |
 | `enemy_health` (default `0`), `enemy_health_range` (default `40`) | Health above the enemies near Link: `bar`, `number` or `both`, up to that many metres away (HUD page). [More](#enemy_health-enemy_health_range) | `0`: nothing is drawn or read. | Safe |
+| `outline_enemies`, `outline_items` (default `0`) | A coloured line around the enemies in view, and around materials and weapons to pick up: `red`, `orange`, `yellow`, `green`, `lightblue`, `blue`, `pink` or `white` (HUD page). [More](#outline_enemies-outline_items) | `0`: nothing is marked or drawn. | Safe |
 | `damage_meter` (default `0`) | `1` shows the damage per second of the fight going on, with the total and the last hit (HUD page). [More](#damage_meter) | Off: nothing is drawn or read. | Safe |
 | `stamina_bar` (default `0`) | Link's stamina always at the left of the screen: `bar`, `number` or `both` (HUD page). [More](#stamina_bar) | `0`: nothing is drawn or read. | Safe |
 | `durability_hud` (default `0`) | `1` keeps the uses left on Link's weapon, bow and shield on the screen (HUD page). [More](#durability_hud) | Off: nothing is drawn or read. | Safe |
@@ -279,6 +280,12 @@ The list is read ten times a second from the game's own table of live actors (`r
 Draws the health of every enemy within `enemy_health_range` metres of Link (`10` to `150`) above it: `bar`, `number` (health left and full health) or `both`. The bar turns orange below half and yellow below a quarter. The numbers are the game's own life values, read from its live actors each frame (`runtime/actors.c`) and drawn by the port over the picture (`runtime/ui/game_hud.cpp`), so they show through walls. They hide with the HUD (free camera, photos) and where the game draws no world, such as the map. Game versions 1.2.1 and 1.4.3.
 
 **Effect of changing it.** `0`: nothing is drawn or read. A change takes effect at once.
+
+#### `outline_enemies`, `outline_items`
+
+Draws a line around what is hard to see against grass, rocks or the dark: `outline_enemies` around every enemy, `outline_items` around materials and weapons that can be picked up. Each has its own colour: `red`, `orange`, `yellow`, `green`, `lightblue`, `blue`, `pink` or `white`. What stands in front stays as it is, so nothing shows through a wall. Weapons in the hands of enemies and other people count as items; Link and his gear never get a line, and neither do chests, animals and plants still growing. What a thing is comes from the names of its textures, as for the gloss per type of item, so a mod's model with textures named otherwise gets none, nor does a surface with a gloss of its own from the gloss key. `runtime/vk_itemtype.c` marks the pixels while the game draws them and `runtime/vk_outline.c` draws the line before the game's fog and tone mapping, as bright as the scene calls for. It needs a picture without MSAA. Game versions 1.2.1 and 1.4.3.
+
+**Effect of changing it.** `0`: nothing is marked or drawn. A change takes effect at once.
 
 #### `damage_meter`
 

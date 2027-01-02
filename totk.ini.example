@@ -2031,6 +2031,12 @@
 # Game versions 1.2.1 and 1.4.3. Changes while the game runs take effect at once.
 # enemy_health = 0
 # enemy_health_range = 40
+# Outlines: a coloured line around every enemy in view (outline_enemies) and around materials and weapons to pick up
+# (outline_items), so that they stand out. Each is 0 off, red, orange, yellow, green, lightblue, blue, pink or white. Not
+# through walls, and not with MSAA. Weapons in the hands of enemies count as items; Link's gear gets no line. Off by
+# default. Game versions 1.2.1 and 1.4.3. Changes while the game runs take effect at once.
+# outline_enemies = 0
+# outline_items = 0
 # Damage per second: in a fight, how much health the enemies near Link lose per second, with the total and the last hit.
 # It counts from the first hit to the last and goes away five seconds of game time after that. Health lost to anything
 # counts (fire, a fall, a sage). Off by default. Game versions 1.2.1 and 1.4.3. Changes take effect at once.

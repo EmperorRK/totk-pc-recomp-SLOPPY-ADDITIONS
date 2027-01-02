@@ -77,6 +77,7 @@ typedef enum {
     PROF_CONTACT,  // contact shadows (vk_contact.c): the march, in one pass
     PROF_EYELIGHT, // eye light (vk_eyelight.c): the catchlights and the floor in one pass
     PROF_DIST_FADE,// smooth distance fade-in (vk_distfade.c)
+    PROF_OUTLINE,  // outlines around enemies and items (vk_outline.c)
     // Tier 1 SSRT (Milestone 5)
     PROF_SSRT_SSR,
     PROF_SSRT_SSGI,

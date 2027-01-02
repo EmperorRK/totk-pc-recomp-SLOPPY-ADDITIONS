@@ -1,0 +1,69 @@
+#version 450
+// Outlines around enemies and things to pick up (runtime/vk_outline.c). Two passes of this shader:
+// 0: the scene's brightness, a mean of log2(luminance) over an even grid of 32 x 32 points, smoothed over time.
+// 1: a pixel without a mark that has a marked one beside it takes that mark's colour.
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(binding = 0) uniform sampler2D u_scene;
+layout(binding = 1) uniform sampler2D u_class;   // G-buffer slot 0; its alpha holds the marks (vk_itemtype.h)
+layout(binding = 2) uniform sampler2D u_depth;   // linear, 1 at the far plane
+layout(binding = 4, r11f_g11f_b10f) uniform writeonly image2D u_out;   // the scene again
+layout(binding = 6, std430) buffer State { float mean; } st;           // log2 of the scene's brightness
+
+layout(push_constant) uniform Params {
+    vec4 size;    // width, height, the outline's width in pixels, how far to move toward the new brightness (0..1)
+    vec4 enemy;   // colour; w: the pass
+    vec4 item;    // colour; w: metres at depth 1
+} pc;
+
+const int ENEMY = 65, ITEM = 66;   // VK_ITEM_LINE_ENEMY, VK_ITEM_LINE_ITEM
+
+shared int s_sum;   // log2 luminance in 1/256
+
+void measure() {
+    if (gl_LocalInvocationIndex == 0) s_sum = 0;
+    barrier();
+    int sum = 0;
+    for (int i = 0; i < 4; i++) {
+        vec2 uv = (vec2(gl_LocalInvocationID.xy) * 2.0 + vec2(i & 1, i >> 1) + 0.5) / 32.0;
+        float l = dot(textureLod(u_scene, uv, 0.0).rgb, vec3(0.2126, 0.7152, 0.0722));
+        // one lamp or a black corner must not decide; !(l > 0) is also true for what is not a number
+        sum += int((l > 0.0 ? clamp(log2(l), -10.0, 6.0) : -10.0) * 256.0);
+    }
+    atomicAdd(s_sum, sum);
+    barrier();
+    if (gl_LocalInvocationIndex != 0) return;
+    float now = float(s_sum) / (256.0 * 1024.0);
+    st.mean = pc.size.w >= 1.0 ? now : mix(st.mean, now, pc.size.w);
+}
+
+int mark(ivec2 p) {
+    int m = int(texelFetch(u_class, p, 0).a * 255.0 + 0.5);
+    return m == ENEMY && pc.enemy.r + pc.enemy.g > 0.0 || m == ITEM && pc.item.r + pc.item.g > 0.0 ? m : 0;
+}
+
+void main() {
+    if (pc.enemy.w < 0.5) {
+        measure();
+        return;
+    }
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), last = ivec2(pc.size.xy) - 1;
+    if (p.x > last.x || p.y > last.y || mark(p) != 0) return;
+    // eight directions at the full width, then at half of it, so that a thin sword is not stepped over
+    const vec2 dir[8] = vec2[](vec2(1, 0), vec2(0, 1), vec2(-1, 0), vec2(0, -1),
+                               vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(-0.707, -0.707), vec2(0.707, -0.707));
+    float here = texelFetch(u_depth, p, 0).r * pc.item.w;
+    for (int ring = 0; ring < 2; ring++) {
+        float r = ring == 0 ? max(pc.size.z * 0.5, 1.0) : pc.size.z;
+        for (int i = 0; i < 8; i++) {
+            ivec2 q = clamp(p + ivec2(round(dir[i] * r)), ivec2(0), last);
+            int m = mark(q);
+            if (m == 0) continue;
+            float there = texelFetch(u_depth, q, 0).r * pc.item.w;
+            if (here < there - 0.25 - there * 0.01) continue;   // this pixel stands in front of it
+            float bright = clamp(exp2(st.mean) * 14.0, 0.08, 64.0);
+            imageStore(u_out, p, vec4((m == ENEMY ? pc.enemy.rgb : pc.item.rgb) * bright, 1.0));
+            return;
+        }
+    }
+}

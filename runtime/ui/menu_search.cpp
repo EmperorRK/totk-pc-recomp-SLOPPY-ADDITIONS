@@ -399,6 +399,8 @@ const char *search_aliases(const char *key) {
         {"TOTK_STAMINA_BAR", "stamina bar number numeric wheel endurance percent hud ultracam"},
         {"TOTK_DAMAGE_METER", "dps damage per second counter meter combat fight hit numbers total ultracam"},
         {"TOTK_ENEMY_HEALTH", "enemy health bar hp life hit points numbers boss display hud ultracam"},
+        {"TOTK_OUTLINE_ENEMIES", "outline outlines highlight high visibility contour edge glow enemy enemies monsters color colour accessibility"},
+        {"TOTK_OUTLINE_ITEMS", "outline outlines highlight high visibility contour edge glow item items materials weapons pickup loot color colour accessibility"},
         {"TOTK_ACTOR_WATCHER", "actor watcher actors list enemies npc animals objects entity entities spawned loaded freeze hide delete move teleport focus"},
         {"TOTK_AUTO_ATTACH", "arrow arrows bow fuse material attach again repeat reattach automatic last"},
         {"TOTK_MORE_DROPPED_ITEMS", "drop limit no unlimited items materials weapons ground despawn vanish disappear 21"},

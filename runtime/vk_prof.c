@@ -88,6 +88,7 @@ static const ScopeMeta SCOPE_META[PROF_SCOPE_COUNT] = {
     [PROF_CONTACT]        = {"Contact shadows: March",      PROF_GRP_SCENE},
     [PROF_EYELIGHT]       = {"Eye light: Shade",            PROF_GRP_SCENE},
     [PROF_DIST_FADE]      = {"Distance fade-in",            PROF_GRP_SCENE},
+    [PROF_OUTLINE]        = {"Outlines: Measure, Draw",     PROF_GRP_SCENE},
 
     [PROF_SSRT_SSR]       = {"SSRT: Hi-Z SSR Trace",         PROF_GRP_SSRT},
     [PROF_SSRT_SSGI]      = {"SSRT: Multi-Bounce SSGI",      PROF_GRP_SSRT},
