@@ -820,6 +820,7 @@ const CfgMeta cfg_rows[] = {
     {"FUSE_HIDE_SHIELD", "0", "0|1", LIVE, "cheats"},
     {"DURABILITY_HUD", "0", "0|1", LIVE, "cheats"},   // ui/game_hud.cpp gear_draw
     {"STAMINA_BAR", "0", "0|bar|number|both", LIVE, "cheats"},   // ui/game_hud.cpp stamina_draw
+    {"HEALTH_BAR", "0", "0|bar|number|both", LIVE, "cheats"},   // ui/game_hud.cpp life_draw
     {"DAMAGE_METER", "0", "0|1", LIVE, "cheats"},   // damage_meter.c
     {"ENEMY_HEALTH", "0", "0|bar|number|both", LIVE, "cheats"},   // ui/game_hud.cpp health_draw
     {"ENEMY_HEALTH_RANGE", "40", "10..150", LIVE, "cheats"},
@@ -851,6 +852,8 @@ const CfgMeta cfg_rows[] = {
     {"TEXT_SPEED", "1", "1|2|4|instant", LIVE, "cheats"},   // world_tune.c: the patch sets text_speed and text_instant
     {"HIDE_DIALOGUE_HINT", "0", "0|1", RESTART, "cheats"},
     // rom_made.c hidden_elements (hud_elements.h): single HUD elements hidden in the served UI layout archive
+    {"DYNAMIC_HUD", "0", "0|1", LIVE, "display"},   // hud_fade.c: hearts, minimap and corner icons fade while nothing happens
+    {"DYNAMIC_HUD_DELAY", "5", "1..60", LIVE, "display"},   // seconds until they do
     {"HUD_HIDE_CLOCK", "0", "0|1", RESTART, "display"},
     {"HUD_HIDE_WEATHER", "0", "0|1", RESTART, "display"},
     {"HUD_HIDE_MINIMAP", "0", "0|1", RESTART, "display"},

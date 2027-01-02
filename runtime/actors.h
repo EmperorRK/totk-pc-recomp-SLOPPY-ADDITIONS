@@ -25,6 +25,7 @@ typedef struct {
 typedef struct { char name[64]; int uses, uses_max, extra; } ActorGear;
 typedef struct {
     float stamina, stamina_extra, stamina_max;   // 1000 a wheel; extra: the yellow part; max 0: not known
+    int life, life_max, life_extra, broken;      // quarter hearts; extra: the yellow ones; broken: taken by gloom; max 0: not known
     ActorGear gear[3];                           // the weapon, bow and shield Link carries
 } ActorLink;
 

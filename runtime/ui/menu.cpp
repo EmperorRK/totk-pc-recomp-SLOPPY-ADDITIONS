@@ -4626,6 +4626,11 @@ static void tab_qol(float scale) {
 
     // single HUD elements (rom_made.c hidden_elements), applied to the UI layout archive at the next start
     opt_group(UI_MENU_GRP_HUD_ELEMENTS);
+    if (actors_supported()) {   // live, by hud_fade.c
+        opt_toggle("TOTK_DYNAMIC_HUD", UI_MENU_DYNAMIC_HUD, UI_MENU_DYNAMIC_HUD_DESC);
+        if (cfg_bool("TOTK_DYNAMIC_HUD"))
+            opt_slider("TOTK_DYNAMIC_HUD_DELAY", UI_MENU_DYNAMIC_HUD_DELAY, 1, 60, UI_MENU_DYNAMIC_HUD_DELAY_DESC, 1, "%.0f s");
+    }
     opt_toggle("TOTK_HUD_HIDE_CLOCK", UI_MENU_HUD_HIDE_CLOCK, UI_MENU_HUD_HIDE_CLOCK_DESC);
     opt_toggle("TOTK_HUD_HIDE_WEATHER", UI_MENU_HUD_HIDE_WEATHER, UI_MENU_HUD_HIDE_WEATHER_DESC);
     opt_toggle("TOTK_HUD_HIDE_MINIMAP", UI_MENU_HUD_HIDE_MINIMAP, UI_MENU_HUD_HIDE_MINIMAP_DESC);
@@ -4642,6 +4647,7 @@ static void tab_qol(float scale) {
         if (strcmp(cfg_value("TOTK_ENEMY_HEALTH"), "0"))
             opt_slider("TOTK_ENEMY_HEALTH_RANGE", UI_MENU_ENEMY_HEALTH_RANGE, 10, 150, UI_MENU_ENEMY_HEALTH_RANGE_DESC, 5, "%.0f m");
         opt_toggle("TOTK_DAMAGE_METER", UI_MENU_DAMAGE_METER, UI_MENU_DAMAGE_METER_DESC);
+        opt_choice("TOTK_HEALTH_BAR", UI_MENU_HEALTH_BAR, kReadoutLooks, 4, UI_MENU_HEALTH_BAR_DESC);
         opt_choice("TOTK_STAMINA_BAR", UI_MENU_STAMINA_BAR, kReadoutLooks, 4, UI_MENU_STAMINA_BAR_DESC);
         opt_toggle("TOTK_DURABILITY_HUD", UI_MENU_DURABILITY_HUD, UI_MENU_DURABILITY_HUD_DESC);
         opt_toggle("TOTK_ACTOR_WATCHER", UI_MENU_ACTOR_WATCHER, UI_MENU_ACTOR_WATCHER_DESC);

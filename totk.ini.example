@@ -355,6 +355,13 @@
 # and output_res, with the selected button prompts. full creates no capped layouts. After changing this setting,
 # prepare a missing layout in the Screen tab or rerun setup, then restart. A missing capped folder keeps the full HUD.
 # hud_width = full
+# Dynamic HUD (1 = on): the hearts, the minimap, the quick menu icons and the corner's clock, weather, temperature, noise
+# meter and sensor fade out after dynamic_hud_delay seconds (1 to 60) in which nothing happened. They come back when
+# Link's hearts change, on an attack, a guard, aiming or throwing, and on L or the D-pad. With a quarter of the hearts or
+# fewer left the hearts stay. Button prompts, popups and the stamina wheel are not touched. Off by default. Game versions
+# 1.2.1 and 1.4.3. Changes while the game runs take effect at once.
+# dynamic_hud = 0
+# dynamic_hud_delay = 5
 # Single HUD elements, each 0 (shown, the default) or 1 (hidden); the game's own HUD setting shows all of them or none.
 # The port edits the UI layout archive it serves at start (runtime/hud_elements.h), so a change applies after a restart.
 # A mod whose layout the port does not recognise keeps that element, and the log says which.
@@ -2035,6 +2042,10 @@
 # It counts from the first hit to the last and goes away five seconds of game time after that. Health lost to anything
 # counts (fire, a fall, a sage). Off by default. Game versions 1.2.1 and 1.4.3. Changes take effect at once.
 # damage_meter = 0
+# Health bar: Link's exact health always at the left of the screen: 0 off, bar, number or both. It counts quarter hearts,
+# so a heart is 4; extra yellow hearts are shown apart and hearts broken by gloom are left out. The game's own hearts stay
+# as they are. Off by default. Game versions 1.2.1 and 1.4.3. Changes while the game runs take effect at once.
+# health_bar = 0
 # Stamina bar: Link's stamina always at the left of the screen: 0 off, bar, number or both. One full wheel is 100;
 # the extra yellow stamina is shown apart. The game's own wheel stays as it is. Off by default. Game versions 1.2.1 and
 # 1.4.3. Changes while the game runs take effect at once.

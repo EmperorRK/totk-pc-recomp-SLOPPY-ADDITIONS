@@ -203,6 +203,10 @@ The latest setup includes the features below. Each dated entry records what chan
 - **ZGW headgear without the mask:** 15 new switches in *F1 › Mods › ZGW patches › Take masks off* leave the mask out of the Rubber
   Mask, Sheikah Mask, Majora's Mask, Yiga Mask and others, so that Zelda's face and hair show. Each is off by default and
   applies at the next start. The models are the ZGW team's work, changed on your PC. Suggested by kaido981 on Discord.
+- **Your health in numbers:** a bar, a number exact to a quarter heart, or both at the left of the screen (*F1 › Game › HUD*,
+  `health_bar`, off by default). On 1.2.1 and 1.4.3.
+- **Dynamic HUD:** the hearts, the minimap and the icons in the corners fade out while nothing happens and come back when
+  something does (*F1 › Game › HUD*, `dynamic_hud`, off by default). On 1.2.1 and 1.4.3.
 
 ## 2.0.3 — 2027-01-01
 

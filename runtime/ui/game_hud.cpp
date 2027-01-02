@@ -1,6 +1,6 @@
 // The port's own displays over the game's screen: health over enemies (TOTK_ENEMY_HEALTH), damage a second
-// (TOTK_DAMAGE_METER), Link's stamina (TOTK_STAMINA_BAR), the uses left on his gear (TOTK_DURABILITY_HUD) and the marker
-// on the actor chosen in the actor watcher. They are drawn from what actors.c reads and change nothing in the game.
+// (TOTK_DAMAGE_METER), Link's life (TOTK_HEALTH_BAR) and stamina (TOTK_STAMINA_BAR), the uses left on his gear
+// (TOTK_DURABILITY_HUD) and the marker on the actor chosen in the actor watcher. They are drawn from what actors.c reads and change nothing in the game.
 //
 // They show only while the game draws its world with the HUD on: not on the map or a loading screen (no scene camera),
 // and not while the HUD is hidden for the free camera or a photo. A place in the world is brought to the screen with the
@@ -52,18 +52,18 @@ static int looks(const char *key) {   // "0", "bar", "number" or "both"
     return !strcmp(v, "bar") ? AS_BAR : !strcmp(v, "number") ? AS_NUMBER : !strcmp(v, "both") ? AS_BAR | AS_NUMBER : 0;
 }
 
-struct Wants { int health, stamina; bool damage, gear, mark; };
+struct Wants { int health, life, stamina; bool damage, gear, mark; };
 static Wants wants(void) {
     if (!actors_supported()) return {};
-    return {looks("TOTK_ENEMY_HEALTH"), looks("TOTK_STAMINA_BAR"), cfg_bool("TOTK_DAMAGE_METER") != 0,
+    return {looks("TOTK_ENEMY_HEALTH"), looks("TOTK_HEALTH_BAR"), looks("TOTK_STAMINA_BAR"), cfg_bool("TOTK_DAMAGE_METER") != 0,
             cfg_bool("TOTK_DURABILITY_HUD") != 0, cfg_bool("TOTK_ACTOR_WATCHER") && g_mark.id != ACTOR_NO_ID};
 }
 
 static VkSceneCam g_cam;
 bool game_hud_live(void) {
     Wants w = wants();
-    if (!w.health && !w.stamina && !w.damage && !w.gear && !w.mark) return false;
-    actors_want((w.health || w.damage ? ACTORS_ENEMIES : 0) | (w.stamina || w.gear ? ACTORS_LINK : 0));
+    if (!w.health && !w.life && !w.stamina && !w.damage && !w.gear && !w.mark) return false;
+    actors_want((w.health || w.damage ? ACTORS_ENEMIES : 0) | (w.life || w.stamina || w.gear ? ACTORS_LINK : 0));
     // The game draws its world for a moment behind the end of a loading screen, so wait until it has for a while
     static uint64_t since;
     uint64_t now = plat_now_ns();
@@ -160,9 +160,31 @@ static void damage_draw(const Pen &p) {
     p.text(right - p.width(ls, small), y + fs + 2 * p.s, ls, IM_COL32(230, 230, 220, 225), small);
 }
 
-static void stamina_draw(const Pen &p, int look, const ActorLink &l) {
+// Above the stamina: what gloom took is a dark end of the bar, yellow hearts a second, thin one
+static void life_draw(const Pen &p, int look, const ActorLink &l) {
+    if (l.life_max <= 0) return;
+    float x = p.x + 60 * p.s, y = p.y + 310 * p.s, bw = 260 * p.s, bh = 12 * p.s, full = (float)l.life_max;
+    if (look & AS_BAR) {
+        p.bar(x, y, bw, bh, (float)l.life / full, IM_COL32(226, 62, 52, 235));
+        if (l.broken > 0) {
+            float w = bw * (float)l.broken / full;
+            p.dl->AddRectFilled(ImVec2(x + bw - w, y), ImVec2(x + bw, y + bh), IM_COL32(110, 24, 64, 235), bh * .35f);
+        }
+        if (l.life_extra > 0) p.bar(x, y + bh + 3 * p.s, bw * fminf(1.f, (float)l.life_extra / full), bh * .6f, 1, IM_COL32(250, 206, 60, 235));
+        x += bw + 12 * p.s;
+    }
+    if (look & AS_NUMBER) {
+        char text[64];
+        int n = snprintf(text, sizeof text, "%d / %d", l.life, l.life_max - l.broken);
+        if (l.life_extra > 0) snprintf(text + n, sizeof text - (size_t)n, " + %d", l.life_extra);
+        float fs = 24 * p.s;
+        p.text(x, y + bh / 2 - fs / 2, fs, IM_COL32(255, 214, 206, 240), text);
+    }
+}
+
+static void stamina_draw(const Pen &p, int look, const ActorLink &l, bool below_life) {
     if (l.stamina_max <= 0) return;
-    float x = p.x + 60 * p.s, y = p.y + 310 * p.s, bw = 260 * p.s, bh = 12 * p.s;
+    float x = p.x + 60 * p.s, y = p.y + (below_life ? 344 : 310) * p.s, bw = 260 * p.s, bh = 12 * p.s;
     if (look & AS_BAR) {
         p.bar(x, y, bw, bh, l.stamina / l.stamina_max, IM_COL32(112, 214, 82, 235));
         for (float at = 1000; at < l.stamina_max; at += 1000)   // a mark at each full wheel
@@ -240,8 +262,9 @@ void game_hud_draw(const MenuTarget *t, float scale) {
         if (w.damage) damage_draw(p);
     }
     ActorLink l;
-    if ((w.stamina || w.gear) && actors_link(&l)) {
-        if (w.stamina) stamina_draw(p, w.stamina, l);
+    if ((w.life || w.stamina || w.gear) && actors_link(&l)) {
+        if (w.life) life_draw(p, w.life, l);
+        if (w.stamina) stamina_draw(p, w.stamina, l, w.life != 0);
         // The free camera's readout (menu_freecam.inc) stands in the same corner
         if (w.gear && !(freecam_state() != FREECAM_OFF && cfg_bool("TOTK_FREECAM_READOUT"))) gear_draw(p, l);
     }

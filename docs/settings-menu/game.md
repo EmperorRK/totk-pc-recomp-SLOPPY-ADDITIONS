@@ -101,6 +101,8 @@ _This page's rows are actions or are built at run time, so there are no ini keys
 | Row | ini key | Control | Default | What it does | GPU cost |
 |---|---|---|---|---|---|
 | **On screen** | | | | | |
+| Dynamic HUD | [`dynamic_hud`](../../totk.ini.example) | on/off | 0 | Dynamic HUD (1 = on): the hearts, the minimap, the quick menu icons and the corner's clock, weather, temperature, noise meter and sensor fade out after dynamic_hud_delay seconds (1 to 60) in which nothing happened. |  |
+| ↳ Fade out after | [`dynamic_hud_delay`](../../totk.ini.example) | slider | 5 | Dynamic HUD (1 = on): the hearts, the minimap, the quick menu icons and the corner's clock, weather, temperature, noise meter and sensor fade out after dynamic_hud_delay seconds (1 to 60) in which nothing happened. |  |
 | Hearts | [`hud_hide_hearts`](../../totk.ini.example) | on/off | 0 | Hide the heart gauge in the top-left corner. |  |
 | Minimap | [`hud_hide_minimap`](../../totk.ini.example) | on/off | 0 | Hide the minimap. |  |
 | Clock | [`hud_hide_clock`](../../totk.ini.example) | on/off | 0 | Hide the clock (time of day) in the bottom-right corner. |  |
@@ -114,6 +116,7 @@ _This page's rows are actions or are built at run time, so there are no ini keys
 | Enemy health | [`enemy_health`](../../totk.ini.example) | choice | 0 | Enemy health on the screen, above every enemy near Link: 0 off, bar, number or both. |  |
 | ↳ Enemy health distance | [`enemy_health_range`](../../totk.ini.example) | slider | 40 | Enemy health on the screen, above every enemy near Link: 0 off, bar, number or both. |  |
 | Damage per second | [`damage_meter`](../settings.md#damage_meter) | on/off | 0 | Damage per second: in a fight, how much health the enemies near Link lose per second, with the total and the last hit. |  |
+| Health bar | [`health_bar`](../settings.md#health_bar) | choice | 0 | Health bar: Link's exact health always at the left of the screen: 0 off, bar, number or both. |  |
 | Stamina bar | [`stamina_bar`](../settings.md#stamina_bar) | choice | 0 | Stamina bar: Link's stamina always at the left of the screen: 0 off, bar, number or both. |  |
 | Durability always visible | [`durability_hud`](../settings.md#durability_hud) | on/off | 0 | Durability always visible: the uses left on the weapon, bow and shield Link carries, on the screen all the time. |  |
 | Actor watcher | [`actor_watcher`](../settings.md#actor_watcher) | on/off | 0 | Actor watcher (menu page Game, Actors): a live list of every actor the game has loaded, with a search, a type filter and sorting by name, distance, type or health. |  |

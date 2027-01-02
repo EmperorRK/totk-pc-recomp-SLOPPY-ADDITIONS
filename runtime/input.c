@@ -39,6 +39,7 @@
 #include "platform/platform.h"
 #include "problem_report.h"
 #include "tap_sprint.h"
+#include "hud_fade.h"
 #include "ui/menu.h"
 #include "ui_layout.h"
 #include "zgw_play.h"
@@ -390,6 +391,7 @@ void input_poll(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_
     if (!input_off_limits() && !loading) m.buttons = map_hints_buttons(m.buttons, plat_now_ms());
     ui_layout_frame();
     menu_ui_over_poll();
+    hud_fade_poll(m.buttons);
     if (!input_off_limits()) descend_input(&m.buttons);
     give(&m, buttons, lx, ly, rx, ry);
     // A quick load goes on when a menu opens over it, or its still picture would never end

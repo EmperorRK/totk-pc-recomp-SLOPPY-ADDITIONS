@@ -34,8 +34,8 @@ enum {
     PART_LIFE = 0x2f8, PART_PLAYER = 0x3a8, PART_EQUIPMENT = 0x230, PART_OWNER = 0x18,
     // The life component's pointers to its value, to the maximum and to the extra life that damage takes first (a fused
     // weapon's added uses); the last two may be 0. Each points to an object of VALUE_SIZE bytes with its number, an s32,
-    // at VALUE. The maximum's object usually lies right behind the value's, but nothing promises that.
-    LIFE_NOW = 0x1830, LIFE_MAX = 0x1838, LIFE_EXTRA = 0x1840, VALUE = 8, VALUE_SIZE = 0x10,
+    // at VALUE. LIFE_BROKEN, of Link's: what gloom took off the maximum. The maximum's object usually lies right behind the value's, but nothing promises that.
+    LIFE_NOW = 0x1830, LIFE_MAX = 0x1838, LIFE_EXTRA = 0x1840, LIFE_BROKEN = 0x1848, VALUE = 8, VALUE_SIZE = 0x10,
     EQUIPMENT_LINKS = 0x20, LINK_SIZE = 0x18, LINK_RECORD = 8, LINK_ID = 0x10,
     STAMINA_NOW = 0x74, STAMINA_EXTRA = 0x78, STAMINA_MAX_HASH = 0x68,
     MAX_RECORDS = 65536,                   // more than that is not a sane count
@@ -221,7 +221,7 @@ int actors_find(ActorRef r, ActorInfo *out) {
     return 1;
 }
 
-// ---- Link's stamina and gear
+// ---- Link's life, stamina and gear
 
 // A saved float value by its name's hash, 0 when it is not there: the table of hashes at +0x1a0 (pairs of hash and
 // index, tried in turn from hash % size, 0 an empty place) leads to the entries at +0x198, 0x28 bytes each.
@@ -255,6 +255,9 @@ static int read_link(const Game *g, ActorLink *out) {
         if (isfinite(v[0]) && isfinite(v[1]) && v[0] >= 0 && v[0] < 20000 && v[1] >= 0 && v[1] < 20000 && max > 0 && max < 20000)
             out->stamina = v[0], out->stamina_extra = v[1], out->stamina_max = max;
     }
+    int32_t broken;
+    read_life(player, &out->life, &out->life_max, &out->life_extra);
+    if (read_value(actor_part(player, PART_LIFE) + LIFE_BROKEN, &broken) && broken > 0 && broken < out->life_max) out->broken = broken;
     static const int place[3] = {0, 3, 4};   // the weapon, the bow, the shield
     uint64_t gear = actor_part(player, PART_EQUIPMENT);
     for (int i = 0; gear && i < 3; i++) {

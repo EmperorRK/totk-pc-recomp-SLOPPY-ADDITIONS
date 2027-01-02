@@ -171,6 +171,7 @@ int (coop_lost_down)(void) { return lost; }
 void zgw_wheel_input(uint64_t *b, int ok) { act("poses %llx %d;", (unsigned long long)*b, ok); }
 static uint64_t sprint;
 uint64_t tap_sprint_input(uint64_t b, const int32_t l[2], int ok) { act("sprint %llx %d %d;", (unsigned long long)b, l[0], ok); return sprint; }
+void hud_fade_poll(uint64_t b) { act("hud %llx;", (unsigned long long)b); }
 void zgw_play_step(int b) { act("play %d;", b); }
 void anim_live(void) {}
 void map_chests_poll(void) { act("chests;"); }
@@ -418,11 +419,11 @@ static void shares(void) {   // who is asked, in which order, with what
     script_buttons = BIT(B_UP) | BIT(B_B) | BIT(B_STICK_R); go(); SAW("quick 9;"); CHECK(b == (BIT(B_UP) | BIT(B_B))); script_buttons = BIT(B_DOWN) | BIT(B_A); go(); SAW("quick 6;");
     script_buttons = 0; script_stick = 0; pad_there = 1; axes[1] = -26000; go(); SAW("quick 1;"); axes[1] = 26000; go(); SAW("quick 2;"); axes[1] = 19000; go(); SAW("quick 0;"); axes[1] = -19000; go(); SAW("quick 0;"); rest(); pad_there = 0; go();
     SAW("chat 001 1;"); SAW("act 7 0;"); SAW("fly 7 0;"); SAW("poses 0 1;"); SAW("play 0;"); SAW("freecam 0 0 0 0.0800 0"); input_menu(1); go(); SAW("chat 001 0;"); SAW("poses 0 0;"); SAW(" 0.0800 1 "); input_menu(0); rest();
-    const char *order[] = {"record ", "report ", "freecam ", "run 1", "inventory ", "run 2", "poses ", "sprint ", "fly ", "act ", "quick ", "chat ", "play ", "chests;", "cursor poll", "hints;", "descend", "quicksave"}, *at = did;
-    for (int i = 0; i < 18; i++) { const char *next = strstr(at, order[i]); CHECK(next); if (next) at = next; }
+    const char *order[] = {"record ", "report ", "freecam ", "run 1", "inventory ", "run 2", "poses ", "sprint ", "fly ", "act ", "quick ", "chat ", "play ", "chests;", "cursor poll", "hints;", "hud ", "descend", "quicksave"}, *at = did;
+    for (int i = 0; i < 19; i++) { const char *next = strstr(at, order[i]); CHECK(next); if (next) at = next; }
     // The button held for the player reaches the game, not those who ask what the player holds, and nobody while down
     sprint = BIT(B_B); go(); CHECK(b == BIT(B_B) && !input_buttons_last()); SAW("sprint 0 0 1;"); lies = 1; go(); CHECK(!b); lies = 0; lost = 1; go(); CHECK(!b); lost = 0;
-    input_menu(1); go(); SAW("sprint 0 0 0;"); input_menu(0); sprint = 0; rest();
+    input_menu(1); go(); SAW("sprint 0 0 0;"); SAW("hud "); input_menu(0); sprint = 0; rest();
 }
 
 int main(void) {
