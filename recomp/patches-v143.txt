@@ -1475,6 +1475,11 @@ site durability_mult main 44039c 0b090109 @host:ef0   # add w9, w8, w9 -> bl pag
 set sword_recharge TOTK_SWORD_RECHARGE 0
 site sword_recharge main 5b9220 1e283800 @host:de0   # fsub s0, s0, s8 -> bl page+0xde0
 
+# More targets for the Purah Pad's sensor (TOTK_SENSOR_KOROKS and TOTK_SENSOR_SHRINES; runtime/sensor_targets.c), as on
+# 1.2.1: the same unlock, with the choice in other registers.
+set sensor_targets TOTK_SENSOR_KOROKS 0
+site sensor_targets main 7a1be0 aa1503e0 @host:870   # mov x0, x21 -> bl page+0x870
+
 set native_arrows TOTK_CHEAT_ARROWS 0
 site native_arrows main 1b78cd0 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: an arrow use asks to take 0
 set native_zonai TOTK_CHEAT_ZONAI 0

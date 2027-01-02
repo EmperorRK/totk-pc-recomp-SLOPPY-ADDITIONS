@@ -61,6 +61,10 @@ int map_hints_live(void);
 int map_hints_snapshot(int *mode_out, float *alpha_out, MapHintDot *out, int max,
                        char *hovered_label, int hovered_cap, MapHintRegionStats *region_out);
 
+// The nearest place of these kinds (1 << MH_KIND_*) within range metres of a point that the loaded save has not found yet.
+// 0 when there is none, -1 without the companion's list or a loaded save. A shrine counts as found once it is a place to travel to. id tells one place from another.
+int map_hints_nearest(unsigned kinds, const float from[3], float range, float out[3], uint32_t *id);
+
 // Pure fuzzy offset helper (deterministic from hash; keeps real spot inside the circle, not at center).
 void map_hints_fuzzy_offset(uint64_t hash, float radius_world, float *dx, float *dz);
 

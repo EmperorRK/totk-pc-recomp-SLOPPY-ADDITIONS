@@ -188,6 +188,8 @@ Leaves out every draw whose fragment shader it names, in the form `skip_cs` take
 | `map_zgw_chests` (default `0`) | `1`: while the Purah Pad's world map is open, a chest is drawn at each of ZGW's own chests the save has opened, on the layer the map shows (QOL tab, offered with ZGW on). [More](#map_zgw_chests) | Off: the game's map alone. Nothing is written to the save either way. | Safe |
 | `map_hints` (default `off`) | `fuzzy` or `exact`: holding D-pad Down on the Purah Pad's map shows the places not found yet, as circles around them or as dots on them, with a count for the region. [More](#map_hints) | Off: the map alone, and D-pad Down goes to the game at once. | Safe |
 | `map_hints_koroks`, `map_hints_shrines`, `map_hints_caves`, `map_hints_bosses` (default `1`), `map_hints_chests` (default `0`) | `1`: the map hints show and count this kind of place; `map_hints_caves` stands for caves and wells. | `0`: that kind stays out of the hints and the count. | Safe |
+| `sensor_koroks` (default `off`) | `also` or `only`: the Purah Pad's sensor reacts to the nearest Korok not found yet, beside the target chosen in the game or in its place. [More](#sensor_koroks) | Off: the game's own targets. Nothing is written to the save either way. | Safe |
+| `sensor_shrines` (default `0`) | `1`: the sensor also reacts to shrines not found yet while it is set to something else. [More](#sensor_koroks) | Off: shrines only while they are the chosen target. | Safe |
 | `quick_travel` (default `0`) | `1`: quick fast travel (QOL tab). The animations before and after a fast travel's load play about five times shorter; the load is the same. [More](#quick_travel) | Off: the game's animations. Read at start. | Safe |
 | `skip_blood_moon` (default `0`) | `1`: the movie of a Blood Moon ends right after it starts (QOL tab). [More](#skip_blood_moon) | Off: the game's cutscene. The Blood Moon comes either way. | Safe |
 | `mirror_world` (default `0`) | `1`: the whole world is shown left for right, with the map, the minimap and the marks over the world, and the controls match it (QOL tab). [More](#mirror_world) | Off: the game's picture. Nothing is written to the save either way. | Safe |
@@ -333,6 +335,15 @@ While the Purah Pad's world map is open, holding D-pad Down for a moment fades i
 What is found comes from the loaded save, read each second while the map is open; nothing is written to it. The list of places comes from the companion: when its Map tab opens, it writes `build-cache/map-hints.txt` in the install (`installer/companion/api_map.py` `write_game_hints`). The row stays greyed until that list exists.
 
 **Effect of changing it.** Off: the game's map alone. Live.
+
+#### `sensor_koroks`
+
+With `also`, the sensor picks whichever is closer: the nearest Korok the save has not found, or the target chosen in the game. With `only`, it leaves that target out. `sensor_shrines` adds the shrines not found yet while the sensor is set to something else; the game looks for them only while they are its target. The beeping, the glow, the sound for a new target and the reach of 300 m are the game's own (`runtime/sensor_targets.c`, patch set `sensor_targets`). The icon beside the minimap keeps showing the target chosen in the game.
+
+The sensor has to be unlocked and switched on, and works where the game lets it: not inside shrines. A Korok who wants to go to his friend counts at the friend's place. The list of places is the one of [`map_hints`](#map_hints), written by the companion when its Map tab opens; `map_hints` itself may stay off. Without the list the rows are greyed and the sensor is the game's.
+
+**Effect of changing it.** Off: the game's sensor; the patch set is off while both settings are. Live.
+
 #### `map_fog`
 
 A Skyview Tower reveals its whole region of the map at once. With `map_fog` above 0, everything on the Purah Pad's world map that Link has not been near stays shaded: clear within 110 m of his way, fading out to 190 m. The value is the darkness in percent; around 60 the terrain under it stays readable. The sky, the surface and the Depths each have their own fog, icons and names are not dimmed, and a shrine's floor map and the minimap are left alone.

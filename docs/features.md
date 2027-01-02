@@ -123,6 +123,7 @@ Press **F1** to open settings; *Where* names the tab and page. “Both” means 
 | [Room for 100 weapons, bows and shields](mods.md#room-for-100-weapons-bows-and-shields) | Game › Gear | both | off |
 | [ZGW chests on the game's map](settings-menu/game.md#quality-of-life) | Game › Quality of life | both, ZGW | off |
 | [Map hints](settings-menu/game.md#quality-of-life): Koroks, shrines, caves and more you have not found, on the Purah Pad's map | Game › Quality of life | both | off |
+| [Koroks and shrines for the sensor](settings.md#sensor_koroks): it reacts to those you have not found, beside your own target | Game › Quality of life | both | off |
 | [Mirrored world](settings-menu/game.md#quality-of-life): all of Hyrule left for right | Game › Quality of life | both | off |
 | [Start settings, safe start and a new look](companion.md) | Companion → Play | both | — |
 

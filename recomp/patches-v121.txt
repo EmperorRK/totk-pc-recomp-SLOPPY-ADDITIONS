@@ -1560,6 +1560,12 @@ site durability_mult main 64b48c 0b090109 @host:ef0   # add w9, w8, w9 -> bl pag
 set sword_recharge TOTK_SWORD_RECHARGE 0
 site sword_recharge main 198c3b4 1e283800 @host:de0   # fsub s0, s0, s8 -> bl page+0xde0
 
+# More targets for the Purah Pad's sensor (TOTK_SENSOR_KOROKS and TOTK_SENSOR_SHRINES, the rows "Sensor: Koroks" and
+# "Sensor: shrines too"; runtime/sensor_targets.c): the sensor manager has chosen its target, and where it lets go of the
+# manager's data the runtime may put a nearer place in the registers.
+set sensor_targets TOTK_SENSOR_KOROKS 0
+site sensor_targets main e40744 aa1503e0 @host:870   # mov x0, x21 -> bl page+0x870
+
 # M1 durability probe (PLAN-ADDITIONS.md, Phase 3 M1): the wear site calls runtime/m1_wear.c at page+0xf40, logs the
 # registers and runs the original msub. A hidden research switch (TOTK_M1_WEAR=1), off by default, kept for the M10
 # surf-drain hunt. The native durability set above patches the same sites and wins while it is on (first in the file).

@@ -2130,6 +2130,13 @@
 # map_hints_caves = 1
 # map_hints_bosses = 1
 # map_hints_chests = 0
+# Koroks for the sensor: the Purah Pad's sensor reacts to the nearest Korok not found yet: also (to it or to the target
+# chosen in the game, whichever is closer) or only (to Koroks and nothing else). The sensor has to be unlocked and switched
+# on in the game, and it hears 300 m far, as always. Needs the same list as the map hints. Nothing is written to the save.
+# Game versions 1.2.1 and 1.4.3. Off by default. Changes while the game runs take effect at once.
+# sensor_koroks = off
+# Shrines for the sensor: it also reacts to shrines not found yet while it is set to something else. Otherwise as above.
+# sensor_shrines = 0
 # For tests: travel to places in turn, as a ground stamp does: x,z or x,z,y in the game's coordinates (the placement
 # data's, e.g. the Gerudo Desert -3763,2534 or a Hebra snowfield -2830,-2416), several separated by ";". The first
 # trip starts ten seconds after a save is loaded, each next one two minutes after the one before. Link is set down on

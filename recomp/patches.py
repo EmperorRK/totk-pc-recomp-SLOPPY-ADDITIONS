@@ -103,6 +103,7 @@ from arm64 import Encodings, bits, branch_target, ones, pc_relative
 #   +0x7c0..0x7cf   ZGW's read of its hidden gear (runtime/zgw_play.c)
 #   +0x7d0..0x7ef   host calls of ZGW's Princess' New Clothes (runtime/zgw_clothes.c, set new_clothes)
 #   +0x7f0..0x7ff   the line of Hero's Path in the mirrored world (runtime/ui_layout.c, set ui_layout)
+#   +0x870..0x87f   the sensor's target (runtime/sensor_targets.c, set sensor_targets)
 #   +0xc00..0xcff   host calls of Descend (runtime/descend.c, set descend_own), also +0xd20..0xd3f
 #   +0xd40..0xd6f   the moved menu panels (runtime/ui_layout.c, set ui_layout)
 #   +0xd70..0xd7f   the head turn's host call (runtime/photo_look.c, set photolook)

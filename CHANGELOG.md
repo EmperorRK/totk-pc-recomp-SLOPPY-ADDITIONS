@@ -98,6 +98,9 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Map hints:** hold D-pad Down on the Purah Pad's map to see the Koroks, shrines, caves, wells, mini-bosses and chests
   you have not found yet, as areas or exact spots, with a count for the region. Only regions whose Skyview Tower is
   active are shown. Open the Companion's Map tab once first. Off by default. *F1 › Game › Quality of life* (`map_hints`)
+- **Koroks for the sensor:** the Purah Pad's sensor can react to the nearest Korok you have not found, beside your own
+  target or alone, and can keep reacting to shrines while it is set to something else. Open the Companion's Map tab once
+  first. Off by default. *F1 › Game › Quality of life* (`sensor_koroks`, `sensor_shrines`)
 - **Mirrored world:** play all of Hyrule left for right (*F1 › Game › Quality of life*, `mirror_world`, off by default).
   The map, the minimap and the marks over enemies and items are mirrored too, the sticks, mouse and motion aiming
   follow the picture, and texts stay readable.

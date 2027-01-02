@@ -846,6 +846,8 @@ const CfgMeta cfg_rows[] = {
     {"MAP_HINTS_CAVES", "1", "0|1", LIVE, "cheats"},
     {"MAP_HINTS_BOSSES", "1", "0|1", LIVE, "cheats"},
     {"MAP_HINTS_CHESTS", "0", "0|1", LIVE, "cheats"},   // about 1,300, more than all the rest: off until asked for
+    {"SENSOR_KOROKS", "off", "off|also|only", LIVE, "cheats"},   // sensor_targets.c: the sensor reacts to Koroks not found yet
+    {"SENSOR_SHRINES", "0", "0|1", LIVE, "cheats"},   // sensor_targets.c: and to shrines while it is set to something else
     {"MIRROR_WORLD", "0", "0|1", LIVE, "cheats"},   // mirror_world.c: the 3D picture left for right, and the controls with it
     {"DESCEND", "1", "0|1", LIVE, "cheats"},   // the built-in Descend (QOL tab; menu.cpp qol_apply, mods_exefs.c descend_apply)
     {"DESCEND_OWN", "0", "0|1", RESTART, "cheats"},   // the port's own Descend, in development (descend.c descend_init)

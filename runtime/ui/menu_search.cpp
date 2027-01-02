@@ -392,6 +392,8 @@ const char *search_aliases(const char *key) {
         {"TOTK_MAP_FOG", "fog of war map unexplored unvisited visited explored exploration dark shade tower hero's path purah pad"},
         {"TOTK_MAP_ZGW_CHESTS", "zgw chest chests treasure map marker markers icons opened armor armour purah pad"},
         {"TOTK_MAP_HINTS", "map hints hint korok seed shrine cave well chest collectible missing undiscovered completion region purah pad"},
+        {"TOTK_SENSOR_KOROKS", "korok koroks seed sensor sensor+ plus target tracker radar detector purah pad undiscovered missing"},
+        {"TOTK_SENSOR_SHRINES", "shrine shrines sensor sensor+ plus target tracker radar detector purah pad undiscovered missing"},
         {"##zgw_chests_off", "zgw chest chests treasure map marker markers icons opened armor armour purah pad"},
         {"TOTK_FUSE_HIDE_WEAPON", "fuse fused fusion invisible hide material weapon sword spear look appearance transmog cosmetic"},
         {"TOTK_FUSE_HIDE_SHIELD", "fuse fused fusion invisible hide material shield look appearance transmog cosmetic"},

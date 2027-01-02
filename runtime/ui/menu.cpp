@@ -96,6 +96,7 @@ extern "C" {
 #include "inv_bg.h"
 #include "map_chests.h"
 #include "map_hints.h"
+#include "sensor_targets.h"
 #include "menu_cam.h"
 #include "mods.h"
 #include "texpacks.h"
@@ -3779,9 +3780,10 @@ static void qol_apply(void) {
         {"sword_recharge", "TOTK_SWORD_RECHARGE"},
         {"full_set_bonus", "TOTK_FULL_SET_BONUS"},
         {"map_travel", "TOTK_MAP_TRAVEL"},
+        {"sensor_targets", "TOTK_SENSOR_KOROKS"},
         {"auto_attach", "TOTK_AUTO_ATTACH"},
         {"descend", "TOTK_DESCEND"}};
-    static int applied[sizeof owned / sizeof *owned] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+    static int applied[sizeof owned / sizeof *owned] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     for (size_t i = 0; i < sizeof owned / sizeof *owned; i++) {
         // the built-in Descend runs only where mods.c could store its data and no enabled mod replaces it
         // (mods_exefs.c descend_apply) and the port's own Descend is off (descend.c descend_init, DESCEND_OWN); otherwise its
@@ -3791,6 +3793,7 @@ static void qol_apply(void) {
         // Sword's 600 seconds are the game's wait
         const bool on = !strcmp(owned[i].set, "durability_mult")  ? cfg_double(owned[i].key) > 1.0
                         : !strcmp(owned[i].set, "sword_recharge") ? cfg_double(owned[i].key) < 600.0
+                        : !strcmp(owned[i].set, "sensor_targets") ? sensor_targets_on() != 0   // two settings share it
                                                                   : cfg_bool(owned[i].key) != 0;
         const int set = rt_patch_set(owned[i].set), want = usable && on ? 1 : 0;
         if (set >= 0 && applied[i] != want) {
@@ -4408,6 +4411,17 @@ static void tab_qol(float scale) {
     } else {
         opt_disable_next_text("");
         opt_toggle_text("##map_hints_off", menu_text(UI_MENU_MAP_HINTS), menu_text(UI_MENU_MAP_HINTS_NO_LIST), false);
+    }
+    // The sensor reacts to places of the same list (runtime/sensor_targets.c)
+    if (rt_patch_set("sensor_targets") >= 0) {
+        if (map_hints_available()) {
+            static const UiTextId modes[] = {UI_MENU_OFF, UI_MENU_SENSOR_KOROKS_ALSO, UI_MENU_SENSOR_KOROKS_ONLY};   // in cfg_table.c's order
+            opt_choice("TOTK_SENSOR_KOROKS", UI_MENU_SENSOR_KOROKS, modes, 3, UI_MENU_SENSOR_KOROKS_DESC);
+            opt_toggle("TOTK_SENSOR_SHRINES", UI_MENU_SENSOR_SHRINES, UI_MENU_SENSOR_SHRINES_DESC);
+        } else {
+            opt_disable_next_text("");
+            opt_toggle_text("##sensor_targets_off", menu_text(UI_MENU_SENSOR_KOROKS), menu_text(UI_MENU_MAP_HINTS_NO_LIST), false);
+        }
     }
 
     rows_teleport();

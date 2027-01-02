@@ -1566,6 +1566,15 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MAP_HINTS_CHESTS] = "Chests",
     [UI_MENU_MAP_HINTS_KIND_DESC] = "Whether the map hints show these places and count them.",
     [UI_MENU_MAP_HINTS_COMPLETE] = "All found",
+    [UI_MENU_SENSOR_KOROKS] = "Sensor: Koroks",
+    [UI_MENU_SENSOR_KOROKS_DESC] = "The Purah Pad's sensor reacts to Koroks you have not found yet. Also: to the nearest of "
+                                   "them or your own target, whichever is closer. Only: to Koroks and nothing else. The "
+                                   "sensor has to be unlocked and switched on in the game.",
+    [UI_MENU_SENSOR_KOROKS_ALSO] = "Also",
+    [UI_MENU_SENSOR_KOROKS_ONLY] = "Only",
+    [UI_MENU_SENSOR_SHRINES] = "Sensor: shrines too",
+    [UI_MENU_SENSOR_SHRINES_DESC] = "The Purah Pad's sensor keeps reacting to shrines you have not found yet while it is set "
+                                    "to something else.",
     [UI_MENU_QUICK_TRAVEL] = "Quick fast travel",
     [UI_MENU_QUICK_TRAVEL_DESC] = "Shortens the animations of a fast travel: Link leaves and arrives in about a second "
                                   "each instead of about five. The loading in between stays the same.",

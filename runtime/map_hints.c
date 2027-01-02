@@ -13,6 +13,8 @@
 //   - rule 'B': 32-bit hash of a bool flag
 //   - rule 'C': 32-bit hash of an enum flag that is CLEAR (1654019904)
 //   - rule 'O': 32-bit hash of an enum flag that is OPEN (404286466)
+//
+// The sensor's Koroks and shrines (sensor_targets.c) come from the same list: map_hints_nearest.
 #include "map_hints.h"
 
 #include <math.h>
@@ -30,6 +32,7 @@
 #include "map_view.h"
 #include "mirror_world.h"
 #include "platform/platform.h"
+#include "sensor_targets.h"
 
 #define GMD_KEYS_COUNT 0xC58
 #define GMD_KEYS 0xC60
@@ -43,13 +46,14 @@
 
 #define ENUM_CLEAR 1654019904u
 #define ENUM_OPEN 404286466u
+#define ENUM_ENTER 2121473774u   // a shrine the player has been in
 
 #define MAX_HINTS 16384
 #define MAX_REGIONS 24
 
 typedef struct {
     uint64_t hash;
-    float x, z;
+    float x, y, z;
     uint8_t kind;     // MH_KIND_*
     uint8_t layer;    // 0 Sky, 1 Surface, 2 Depths
     uint8_t region;   // 0..MAX_REGIONS-1
@@ -170,15 +174,16 @@ static void load_catalog(void) {
             } else if (buf[0] != '#' && buf[0] != '\0' && n < MAX_HINTS) {
                 char kc = 0, lc = 0, rc = 0;
                 int rid = 0, off = 0;
-                float x = 0, z = 0;
+                float x = 0, y = 0, z = 0;
                 unsigned long long h = 0;
-                if (sscanf(buf, "%c %c %d %f %f %c %llu %n", &kc, &lc, &rid, &x, &z, &rc, &h, &off) >= 7) {
+                if (sscanf(buf, "%c %c %d %f %f %f %c %llu %n", &kc, &lc, &rid, &x, &y, &z, &rc, &h, &off) >= 8) {
                     int k = kind_from_char(kc);
                     if (k >= 0 && (lc == 'S' || lc == 'G' || lc == 'U') && rid >= 0 && rid < MAX_REGIONS &&
-                        isfinite(x) && isfinite(z) && (rc == 'G' || rc == 'B' || rc == 'C' || rc == 'O')) {
+                        isfinite(x) && isfinite(y) && isfinite(z) && (rc == 'G' || rc == 'B' || rc == 'C' || rc == 'O')) {
                         HintItem it = {0};
                         it.hash = (uint64_t)h;
                         it.x = x;
+                        it.y = y;
                         it.z = z;
                         it.kind = (uint8_t)k;
                         it.layer = (uint8_t)(lc == 'S' ? 0 : lc == 'G' ? 1 : 2);
@@ -275,6 +280,18 @@ static const uint8_t *flag_value(const FlagTable *t, uint32_t hash) {
     return NULL;
 }
 
+// Whether the save has found a place. *known: 0 when the game has no flag of that name.
+static int place_done(const HintItem *it, uint64_t ktable, uint64_t kcount, const FlagTable *bools, const FlagTable *enums, int *known) {
+    *known = 1;
+    if (it->rule == 'G') return ktable ? key_used(ktable, kcount, it->hash) : 0;
+    const uint8_t *v = flag_value(it->rule == 'B' ? bools : enums, (uint32_t)it->hash);
+    if (!v) return *known = 0;
+    if (it->rule == 'B') return *v != 0;
+    uint32_t e;
+    memcpy(&e, v, 4);
+    return e == (it->rule == 'C' ? ENUM_CLEAR : ENUM_OPEN);
+}
+
 static void refresh_states(void) {
     uint64_t mgr = get_gmd_mgr(game());
     if (!mgr) return;
@@ -290,17 +307,8 @@ static void refresh_states(void) {
         missing += regions[r].tower_hash && !v;
     }
     for (int i = 0; i < nitems; i++) {
-        const HintItem *it = &items[i];
-        int done = 0;
-        if (it->rule == 'G') {
-            done = ktable ? key_used(ktable, kcount, it->hash) : 0;
-        } else {
-            const uint8_t *v = flag_value(it->rule == 'B' ? &bools : &enums, (uint32_t)it->hash);
-            uint32_t e = 0;
-            if (!v) missing++;
-            else if (it->rule == 'B') done = *v != 0;
-            else memcpy(&e, v, 4), done = e == (it->rule == 'C' ? ENUM_CLEAR : ENUM_OPEN);
-        }
+        int known, done = place_done(&items[i], ktable, kcount, &bools, &enums, &known);
+        missing += !known;
         done_flags[i] = (uint8_t)done;
         found += done;
     }
@@ -311,6 +319,34 @@ static void refresh_states(void) {
     static int logged = -1;
     if (found != logged)
         rt_log("map hints: %d of %d places found, %d regions open, %d flags unknown to the game", found, total, open, missing), logged = found;
+}
+
+int map_hints_nearest(unsigned kinds, const float from[3], float range, float out[3], uint32_t *id) {
+    uint64_t mgr = get_gmd_mgr(game());
+    if (!mgr) return -1;
+    uint64_t kcount = 0, ktable = key_table(mgr, &kcount);
+    FlagTable bools = flag_table(mgr, GMD_BOOLS, BOOL_STRIDE, BOOL_VALUE);
+    FlagTable enums = flag_table(mgr, GMD_ENUMS, ENUM_STRIDE, ENUM_VALUE);
+    float best = range * range;
+    plat_mutex_lock(&lock);
+    int found = nitems ? 0 : -1;
+    for (int i = 0; i < nitems; i++) {
+        const HintItem *it = &items[i];
+        if (!(kinds >> it->kind & 1)) continue;
+        const float dx = it->x - from[0], dy = it->y - from[1], dz = it->z - from[2], d = dx * dx + dy * dy + dz * dz;
+        int known;
+        if (!(d < best) || place_done(it, ktable, kcount, &bools, &enums, &known) || !known) continue;
+        if (it->kind == MH_KIND_SHRINE) {   // one the player has found is a place to travel to, cleared or not
+            uint32_t state;
+            memcpy(&state, flag_value(&enums, (uint32_t)it->hash), 4);
+            if (state == ENUM_OPEN || state == ENUM_ENTER) continue;
+        }
+        best = d, found = 1;
+        out[0] = it->x, out[1] = it->y, out[2] = it->z;
+        *id = (uint32_t)(it->hash ^ it->hash >> 32);
+    }
+    plat_mutex_unlock(&lock);
+    return found;
 }
 
 // Whether one of the map's own lists or views has the D-pad. Its lists (stamps, the sensor's targets, travel) take the
@@ -329,6 +365,7 @@ void map_hints_guest(Cpu *c) {
     (void)c;
     static uint64_t last_poll_ms, last_mark_ms;
     static int was_open;
+    if (sensor_targets_on()) map_hints_available();   // keeps the list fresh for it
     if (parse_mode() == MH_MODE_OFF) {
         map_screen = 0;
         was_open = 0;

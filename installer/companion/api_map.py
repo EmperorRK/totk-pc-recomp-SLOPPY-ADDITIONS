@@ -1083,7 +1083,7 @@ def write_game_hints(install, markers, places):
         if m.get('cat') == 'Skyview Tower' and m.get('track'):
             towers.append((len(towers), float(m['x']), float(m['z']), _track_hash(m['track'][1]),
                            str(m.get('name') or f'Region {len(towers) + 1}').replace('\n', ' ').strip()))
-    lines = ['# Collectible hints for the in-game Purah Pad map: kind layer region x z rule hash name']
+    lines = ['# Collectible hints for the in-game Purah Pad map: kind layer region x y z rule hash name']
     for rid, tx, tz, thash, tname in towers:
         lines.append(f"# REGION {rid} {tx:.2f} {tz:.2f} {thash} {tname}")
     for p in list(markers or ()) + list(places or ()):
@@ -1103,10 +1103,10 @@ def write_game_hints(install, markers, places):
             rcode, hval = 'O', _track_hash(track[1])
         else:
             continue
-        px, pz = float(p['x']), float(p['z'])
+        px, py, pz = float(p['x']), float(p['y']), float(p['z'])
         rid = min(towers, key=lambda t: (t[1] - px) ** 2 + (t[2] - pz) ** 2)[0] if towers else 0
         name = str(p.get('name') or p.get('cat') or '').replace('\n', ' ').replace('\t', ' ').strip()[:64]
-        lines.append(f"{kind} {layer} {rid} {px:.2f} {pz:.2f} {rcode} {hval} {name}")
+        lines.append(f"{kind} {layer} {rid} {px:.2f} {py:.2f} {pz:.2f} {rcode} {hval} {name}")
     text = '\n'.join(lines) + '\n'
     path = folder / GAME_HINTS
     try:
