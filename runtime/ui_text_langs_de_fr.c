@@ -198,7 +198,8 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Sichtfeld",
     [UI_MENU_FOV_DESC] = "Wie viel Prozent der Spielwelt die Kamera einblendet (bezogen auf die Standardeinstellung des Spiels). Spielversionen 1.1.0, 1.2.1 und 1.4.3.",
     [UI_MENU_VERT_PLUS] = "16:9-Breite behalten",
-    [UI_MENU_VERT_PLUS_DESC] = "Auf Bildschirmen, die schmaler als 16:9 sind (Steam Deck, 16:10, 4:3), zeigt die Kamera dieselbe Breite der Welt wie bei 16:9 und mehr darüber und darunter. Bei 16:9 oder breiter ohne Wirkung.",
+    [UI_MENU_VERT_PLUS_DESC] = "Auf schmaleren Displays wie 16:10 oder 4:3 sehen Sie oben und unten mehr, ohne "
+                               "seitlich etwas vom 16:9-Bild zu verlieren. Ab 16:9 bleibt der Bildausschnitt gleich.",
     [UI_MENU_SHADOW_RES] = "Größe der Schattenkarte",
     [UI_MENU_SHADOW_RES_DESC] = "Die Größe, in der das Spiel die Schattenkarte der Sonne zeichnet. Die eigene Größe "
                                 "des Spiels ändert sich mit der Ansicht, nahe am Boden bis etwa 400, daher wirken "
@@ -300,7 +301,9 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "Das stilisierte Cel-/Toon-Shading des Spiels auf Figuren, Rüstungen, Waffen und Gegnern. Aus schaltet sofort auf weiche Beleuchtung um, ohne Leuchteffekte oder Schatten zu stören.",
     [UI_MENU_REFLEX] = "Niedrige Latenz",
-    [UI_MENU_REFLEX_DESC] = "Senkt die Systemlatenz. Ein nutzt NVIDIA Reflex (VK_NV_low_latency2); Ein + Boost hält zusätzlich die NVIDIA-GPU-Takte in CPU-begrenzten Szenen hoch. Automatisch nutzt Reflex auf NVIDIA und AMD Anti-Lag 2 (VK_AMD_anti_lag) auf AMD. Gilt nach einem Neustart.",
+    [UI_MENU_REFLEX_DESC] = "Automatisch reduziert die Eingabeverzögerung mit Reflex auf NVIDIA und Anti-Lag 2 auf "
+                            "AMD. Ein aktiviert NVIDIA Reflex. Ein + Boost hält bei einem CPU-Limit auch den GPU-Takt "
+                            "hoch. Neustart erforderlich.",
     [UI_MENU_REFLEX_AUTO] = "Automatisch",
     [UI_MENU_REFLEX_OFF] = "Aus",
     [UI_MENU_REFLEX_ON] = "Ein",
@@ -313,11 +316,12 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: braucht eine NVIDIA-RTX-GPU",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: " DLSS_FILE " fehlt",
     [UI_MENU_FSR_SHARPNESS] = "FSR-Schärfe",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Nachschärfen der 3D-Szene nach AMD FSR 3.1 oder FSR 4; 0 schaltet es aus.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Regelt die Schärfe nach der Skalierung mit AMD FSR 3.1 oder FSR 4. Bei 0 entfällt "
+                                   "der Filter.",
     [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: für diese GPU nicht angeboten",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: Die FSR-Bibliotheken von AMD fehlen",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: nur unter Windows",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "Diese GPU bietet kein FSR 4 an",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "Für FSR 4 fehlen die AMD-FSR-Bibliotheken",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 erfordert Windows",
     [UI_MENU_FPS_LIMIT] = "Bildratenbegrenzung",
     [UI_MENU_FPS_LIMIT_DESC] = "Die meisten Bilder pro Sekunde, die das Spiel zeichnet: eine der üblichen Raten oder die Rate des Monitors. Genaue Bildrate unten nimmt jede Rate von 30 bis 360. Über 60 ist experimentell und braucht Spieltempo folgt der Uhr (Mods, Eingebaute Korrekturen; standardmäßig an). Ohne Bildgenerierung sind höchstens 240 möglich.",
     [UI_MENU_FPS_30] = "30 FPS",
@@ -768,9 +772,11 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_TIMER_1MS] = "Windows-Timer mit 1 ms",
     [UI_MENU_TIMER_1MS_DESC] = "Erhöht die Auflösung des Systemtimers auf 1 ms für gleichmäßigere Bildzeiten.",
     [UI_MENU_SYNC_AHEAD] = "Ein Bild vor der GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "Das Spiel baut das nächste Bild, während die Grafikkarte noch das vorige zeichnet. Mehr Bilder pro Sekunde, ein Bild mehr Eingabeverzögerung.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "Während die GPU zeichnet, bereitet das Spiel schon das nächste Bild vor. Das erhöht "
+                                "die Bildrate, verzögert Eingaben aber um ein Bild.",
     [UI_MENU_HOST_CHECKPOINT] = "Schnelle Kernübergabe",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "Ein Spiel-Thread gibt seinen virtuellen Kern an einen wichtigeren ab, sobald er den Code des Ports verlässt, nicht erst beim nächsten Systemaufruf.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "Beim Verlassen des Port-Codes wechselt der virtuelle Kern sofort zu einem "
+                                     "Thread mit höherer Priorität, ohne auf den nächsten Systemaufruf zu warten.",
     [UI_MENU_PIPE_WAIT] = "Umgang mit wartenden Draws",
     [UI_MENU_PIPE_WAIT_DESC] = "Standard behält die aktuelle Zeitplanung mit einem reservierten Worker für wartende "
                                "Draws; Alt (Draw) verwendet die vorherige Zeitplanung.",
@@ -4170,7 +4176,8 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Champ de vision",
     [UI_MENU_FOV_DESC] = "Quelle part du monde la caméra montre, en pourcentage de celle du jeu. Versions du jeu 1.1.0, 1.2.1 et 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Garder la largeur 16:9",
-    [UI_MENU_VERT_PLUS_DESC] = "Sur les écrans plus étroits que 16:9 (Steam Deck, 16:10, 4:3), la caméra montre la même largeur du monde qu'en 16:9, et davantage au-dessus et en dessous. Sans effet en 16:9 ou plus large.",
+    [UI_MENU_VERT_PLUS_DESC] = "Sur un écran plus étroit que le 16:9 (16:10 ou 4:3, par exemple), élargit la vue en "
+                               "haut et en bas sans couper les côtés. Aucun changement à partir du 16:9.",
     [UI_MENU_SHADOW_RES] = "Taille de la carte d'ombres",
     [UI_MENU_SHADOW_RES_DESC] = "La taille à laquelle le jeu dessine la carte d'ombres du soleil. La taille du jeu "
                                 "change avec la vue, jusqu'à environ 400 près du sol, d'où des ombres de feuillage "
@@ -4277,7 +4284,9 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "L’ombrage cel/toon stylisé du jeu sur les personnages, armures, armes et ennemis. Désactivé, il passe en direct à un éclairage doux sans abîmer les parties lumineuses ni les ombres.",
     [UI_MENU_REFLEX] = "Faible latence",
-    [UI_MENU_REFLEX_DESC] = "Réduit la latence du système. Activé utilise NVIDIA Reflex (VK_NV_low_latency2) ; Activé + Boost maintient aussi les fréquences du GPU NVIDIA élevées dans les scènes limitées par le CPU. Automatique utilise Reflex sur NVIDIA et AMD Anti-Lag 2 (VK_AMD_anti_lag) sur AMD. S'applique après un redémarrage.",
+    [UI_MENU_REFLEX_DESC] = "Le mode automatique réduit la latence avec Reflex sur NVIDIA et Anti-Lag 2 sur AMD. "
+                            "Activé utilise NVIDIA Reflex. Avec Boost, la fréquence du GPU reste élevée même si le "
+                            "processeur limite le débit. Redémarrage requis.",
     [UI_MENU_REFLEX_AUTO] = "Automatique",
     [UI_MENU_REFLEX_OFF] = "Désactivé",
     [UI_MENU_REFLEX_ON] = "Activé",
@@ -4290,11 +4299,12 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS : demande un GPU NVIDIA RTX",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS : " DLSS_FILE " manquant",
     [UI_MENU_FSR_SHARPNESS] = "Netteté FSR",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Netteté de la scène 3D après AMD FSR 3.1 ou FSR 4 ; 0 la désactive.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Réglez la netteté après la mise à l’échelle AMD FSR 3.1 ou FSR 4. Choisissez 0 "
+                                   "pour désactiver le filtre.",
     [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4 : non proposé pour ce GPU",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "Ce GPU ne prend pas en charge FSR 4",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4 : bibliothèques AMD absentes",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 : Windows uniquement",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 nécessite Windows",
     [UI_MENU_FPS_LIMIT] = "Limite d'images par seconde",
     [UI_MENU_FPS_LIMIT_DESC] = "Nombre maximal d'images par seconde que le jeu dessine : l'une des fréquences usuelles ou celle de l'écran. La fréquence exacte ci-dessous accepte toute valeur de 30 à 360. Au-delà de 60, c'est expérimental et demande Vitesse du jeu selon l'horloge (Mods, Correctifs intégrés ; activé par défaut). Le maximum est de 240 sans génération d'images.",
     [UI_MENU_FPS_30] = "30 IPS",
@@ -4762,9 +4772,11 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_TIMER_1MS] = "Minuteur Windows de 1 ms",
     [UI_MENU_TIMER_1MS_DESC] = "Porte la résolution du minuteur système à 1 ms pour un rythme d'images plus régulier.",
     [UI_MENU_SYNC_AHEAD] = "Une image d'avance sur le GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "Le jeu prépare l'image suivante pendant que la carte graphique dessine encore la précédente. Plus d'images par seconde, une image de latence d'entrée en plus.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "Le jeu prépare une image pendant que le GPU dessine la précédente. Le débit augmente "
+                                "au prix d’une image de retard sur les commandes.",
     [UI_MENU_HOST_CHECKPOINT] = "Passage rapide entre cœurs",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "Un thread du jeu cède son cœur virtuel à un thread plus important dès qu'il quitte le code du portage, et non à son prochain appel système.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "Dès la sortie du code du portage, le cœur virtuel passe au fil d’exécution "
+                                     "prioritaire sans attendre le prochain appel système.",
     [UI_MENU_PIPE_WAIT] = "Gestion des draws en attente",
     [UI_MENU_PIPE_WAIT_DESC] = "Par défaut garde l'ordonnancement actuel avec un worker réservé aux draws en attente "
                                "; Ancien (draw) utilise l'ordonnancement précédent.",

@@ -200,7 +200,8 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Campo de visión",
     [UI_MENU_FOV_DESC] = "Cuánto del mundo muestra la cámara, en porcentaje del que muestra el propio juego. Versiones del juego 1.1.0, 1.2.1 y 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Mantener el ancho de 16:9",
-    [UI_MENU_VERT_PLUS_DESC] = "En pantallas más estrechas que 16:9 (Steam Deck, 16:10, 4:3), la cámara muestra el mismo ancho del mundo que en 16:9, y más por arriba y por abajo. Sin efecto en 16:9 o más ancho.",
+    [UI_MENU_VERT_PLUS_DESC] = "En pantallas más estrechas que 16:9, como 16:10 y 4:3, amplía la vista por arriba y "
+                               "por abajo sin recortar los lados. A partir de 16:9 se conserva la vista original.",
     [UI_MENU_SHADOW_RES] = "Tamaño del mapa de sombras",
     [UI_MENU_SHADOW_RES_DESC] = "El tamaño con el que el juego dibuja el mapa de sombras del sol. El tamaño propio "
                                 "del juego cambia con la vista, hasta unos 400 cerca del suelo, así que las sombras "
@@ -306,7 +307,9 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "El sombreado cel/toon estilizado del juego en personajes, armaduras, armas y enemigos. Desactivado cambia al instante a una iluminación suave sin romper los brillos ni las sombras.",
     [UI_MENU_REFLEX] = "Baja latencia",
-    [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.",
+    [UI_MENU_REFLEX_DESC] = "Automático reduce la latencia con Reflex en NVIDIA y Anti-Lag 2 en AMD. Activado usa "
+                            "NVIDIA Reflex. Con Boost, la GPU mantiene frecuencias altas aunque la CPU limite el "
+                            "rendimiento. Reinicia para aplicar el cambio.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
     [UI_MENU_REFLEX_OFF] = "Desactivado",
     [UI_MENU_REFLEX_ON] = "Activado",
@@ -319,11 +322,12 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: necesita una GPU NVIDIA RTX",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: falta " DLSS_FILE,
     [UI_MENU_FSR_SHARPNESS] = "Nitidez de FSR",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Nitidez de la escena 3D tras AMD FSR 3.1 o FSR 4; 0 la desactiva.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Ajusta la nitidez tras ampliar la escena con AMD FSR 3.1 o FSR 4. El valor 0 "
+                                   "desactiva el filtro.",
     [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: no disponible para esta GPU",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: faltan las bibliotecas FSR de AMD",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: solo en Windows",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "Esta GPU no admite FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "Instala las bibliotecas FSR de AMD para usar FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 requiere Windows",
     [UI_MENU_FPS_LIMIT] = "Límite de fotogramas",
     [UI_MENU_FPS_LIMIT_DESC] = "El máximo de fotogramas por segundo que dibuja el juego: una de las tasas habituales o la del monitor. «Tasa exacta» de abajo admite cualquier tasa de 30 a 360. Por encima de 60 es experimental y necesita Velocidad del juego según el reloj (Mods, Correcciones integradas; activada por defecto). El máximo es 240 sin generación de fotogramas.",
     [UI_MENU_FPS_30] = "30 FPS",
@@ -783,9 +787,11 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_TIMER_1MS_DESC] = "Sube la resolución del temporizador del sistema a 1 ms para un ritmo de fotogramas "
                                "más estable.",
     [UI_MENU_SYNC_AHEAD] = "Un fotograma por delante de la GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "El juego prepara el siguiente fotograma mientras la tarjeta gráfica aún dibuja el anterior. Más fotogramas por segundo, un fotograma más de retraso de entrada.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "Mientras la GPU dibuja un fotograma, el juego prepara el siguiente. Aumentan los FPS "
+                                "y los controles tardan un fotograma más en responder.",
     [UI_MENU_HOST_CHECKPOINT] = "Cesión rápida del núcleo",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "Un hilo del juego cede su núcleo virtual a uno más importante en cuanto sale del código del port, no en su siguiente llamada al sistema.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "Al salir del código del port, el núcleo virtual pasa al hilo de mayor prioridad "
+                                     "sin esperar a la siguiente llamada al sistema.",
     [UI_MENU_PIPE_WAIT] = "Gestión de draws en espera",
     [UI_MENU_PIPE_WAIT_DESC] = "Predeterminado mantiene la planificación actual con un worker reservado para draws en "
                                "espera; Antiguo (draw) usa la planificación anterior.",
@@ -4193,7 +4199,8 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Campo visivo",
     [UI_MENU_FOV_DESC] = "Quanto mondo mostra la telecamera, in percentuale rispetto a quello del gioco. Versioni del gioco 1.1.0, 1.2.1 e 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Mantieni la larghezza 16:9",
-    [UI_MENU_VERT_PLUS_DESC] = "Sugli schermi più stretti di 16:9 (Steam Deck, 16:10, 4:3) la telecamera mostra la stessa larghezza del mondo che in 16:9, e di più sopra e sotto. Nessun effetto a 16:9 o più largo.",
+    [UI_MENU_VERT_PLUS_DESC] = "Sugli schermi più stretti del 16:9, come 16:10 e 4:3, estende la vista in alto e in "
+                               "basso senza tagliare i lati. Dal 16:9 in poi la vista resta invariata.",
     [UI_MENU_SHADOW_RES] = "Dimensione della mappa delle ombre",
     [UI_MENU_SHADOW_RES_DESC] = "La dimensione a cui il gioco disegna la mappa delle ombre del sole. Quella del gioco "
                                 "cambia con la visuale, fino a circa 400 vicino al suolo, perciò le ombre delle "
@@ -4296,7 +4303,9 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "L’ombreggiatura cel/toon stilizzata del gioco su personaggi, armature, armi e nemici. Disattivata passa subito a un’illuminazione morbida senza rovinare le parti luminose né le ombre.",
     [UI_MENU_REFLEX] = "Bassa latenza",
-    [UI_MENU_REFLEX_DESC] = "Riduce la latenza del sistema. Sì usa NVIDIA Reflex (VK_NV_low_latency2); Sì + Boost mantiene inoltre alte le frequenze della GPU NVIDIA nelle scene limitate dalla CPU. Automatico usa Reflex su NVIDIA e AMD Anti-Lag 2 (VK_AMD_anti_lag) su AMD. Si applica dopo un riavvio.",
+    [UI_MENU_REFLEX_DESC] = "Automatico riduce la latenza con Reflex su NVIDIA e Anti-Lag 2 su AMD. Attivo usa NVIDIA "
+                            "Reflex. Con Boost la GPU mantiene frequenze elevate anche quando la CPU limita le "
+                            "prestazioni. Riavvia per applicare.",
     [UI_MENU_REFLEX_AUTO] = "Automatico",
     [UI_MENU_REFLEX_OFF] = "Disattivato",
     [UI_MENU_REFLEX_ON] = "Attivato",
@@ -4309,11 +4318,12 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: richiede una GPU NVIDIA RTX",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: " DLSS_FILE " mancante",
     [UI_MENU_FSR_SHARPNESS] = "Nitidezza FSR",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Nitidezza della scena 3D dopo AMD FSR 3.1 o FSR 4; 0 la disattiva.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Regola la nitidezza dopo il ridimensionamento con AMD FSR 3.1 o FSR 4. Imposta 0 "
+                                   "per escludere il filtro.",
     [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: non disponibile per questa GPU",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: mancano le librerie FSR di AMD",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: solo su Windows",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "Questa GPU non supporta FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "Installa le librerie FSR di AMD per usare FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 richiede Windows",
     [UI_MENU_FPS_LIMIT] = "Limite fotogrammi",
     [UI_MENU_FPS_LIMIT_DESC] = "Il massimo di fotogrammi al secondo che il gioco disegna: una delle frequenze abituali o quella del monitor. Frequenza esatta qui sotto accetta qualsiasi valore da 30 a 360. Sopra 60 è sperimentale e richiede Velocità del gioco secondo l'orologio (Mod, Correzioni integrate; attiva di default). Il massimo è 240 senza generazione di fotogrammi.",
     [UI_MENU_FPS_30] = "30 FPS",
@@ -4779,9 +4789,11 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_TIMER_1MS_DESC] = "Porta la risoluzione del timer di sistema a 1 ms per un ritmo dei fotogrammi più "
                                "regolare.",
     [UI_MENU_SYNC_AHEAD] = "Un fotogramma avanti alla GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "Il gioco prepara il fotogramma successivo mentre la scheda video disegna ancora il precedente. Più fotogrammi al secondo, un fotogramma in più di ritardo dell'input.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "Il gioco prepara il fotogramma successivo mentre la GPU disegna quello corrente. "
+                                "Aumentano gli FPS, ma i comandi rispondono con un fotogramma di ritardo in più.",
     [UI_MENU_HOST_CHECKPOINT] = "Cessione rapida del core",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "Un thread del gioco cede il suo core virtuale a uno più importante appena esce dal codice del port, non alla sua prossima chiamata di sistema.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "All’uscita dal codice del port, il core virtuale passa subito al thread con "
+                                     "priorità maggiore senza attendere la prossima chiamata di sistema.",
     [UI_MENU_PIPE_WAIT] = "Gestione dei draw in attesa",
     [UI_MENU_PIPE_WAIT_DESC] = "Predefinito mantiene la pianificazione attuale con un worker riservato ai draw in "
                                "attesa; Vecchio (draw) usa la pianificazione precedente.",

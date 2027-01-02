@@ -24,10 +24,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
     // The SDL text entry draws with SDL's ASCII debug font, so these three exist in English only (the other rows fall
     // back to it).
-    [UI_SWKBD_SDL_KEYS_HINT] = "Keys: type, Enter OK, Esc cancel",
+    [UI_SWKBD_SDL_KEYS_HINT] = "Type with the keyboard. Enter confirms, Esc cancels",
     // The controller lines: the add and delete buttons' labels, then the case switch's and the cancel button's.
-    [UI_SWKBD_SDL_PAD_HINT1] = "Pad: D-pad move  %s add  %s delete",
-    [UI_SWKBD_SDL_PAD_HINT2] = "%s upper/lower  Start OK  %s cancel",
+    [UI_SWKBD_SDL_PAD_HINT1] = "D-pad to move  %s to insert  %s to erase",
+    [UI_SWKBD_SDL_PAD_HINT2] = "%s change case  Start confirm  %s cancel",
 
     [UI_MENU_TITLE] = "Settings",
     [UI_MENU_GRP_TRANSLATIONS] = "Community translations",
@@ -662,7 +662,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CONTINUE] = "Continue", [UI_MENU_QUIT] = "Quit game",
     [UI_MENU_ON] = "On", [UI_MENU_OFF] = "Off", [UI_MENU_AUTO] = "Automatic", [UI_MENU_DEFAULT_MARK] = "default",
     [UI_MENU_AFTER_RESTART] = "after restart", [UI_MENU_SET_BY_ENV] = "set by environment variable",
-    [UI_MENU_SAVE_FAILED] = "could not save settings",
+    [UI_MENU_SAVE_FAILED] = "Settings could not be saved",
     [UI_MENU_VERSION] = "TOTK: Unbound %s, game %s",
 
     [UI_MENU_FULLSCREEN] = "Fullscreen",
@@ -674,7 +674,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_WM_WINDOWED] = "Windowed",
     [UI_MENU_WM_BORDERLESS] = "Borderless fullscreen",
     [UI_MENU_WM_EXCLUSIVE] = "Exclusive fullscreen",
-    [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Size of the game window when not fullscreen.",
+    [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Sets the window dimensions in windowed mode.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Custom",
     [UI_MENU_BORDERLESS_MONITORS] = "Monitors to fill",
     [UI_MENU_BORDERLESS_MONITORS_DESC] = "Stretches the borderless window over several monitors. They are numbered from "
@@ -958,10 +958,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "restart.",
     [UI_MENU_SCENE_UPSCALER_OFF] = "Off", [UI_MENU_SCENE_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_SCENE_UPSCALER_FSR3] = "AMD FSR 3.1", [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: not offered for this GPU",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: AMD's FSR libraries are missing",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: Windows only",
-    [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: needs an NVIDIA RTX GPU",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4 is unavailable on this GPU",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "Install the AMD FSR libraries to use FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 requires Windows",
+    [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS requires an NVIDIA RTX GPU",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: " DLSS_FILE " is missing",
     [UI_MENU_FSR_SHARPNESS] = "FSR sharpness",
     [UI_MENU_FSR_SHARPNESS_DESC] = "How much the 3D scene is sharpened once AMD FSR 3.1 or FSR 4 has run. 0 is no "
@@ -1187,7 +1187,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                "as many, while the game itself runs at half the frame limit and reacts about half a "
                                "frame later. Meant for displays with 120 Hz or more. Cannot be combined with DLSS or "
                                "HDR. Works right away.",
-    [UI_MENU_REALTIME] = "Game speed follows the clock",
+    [UI_MENU_REALTIME] = "Keep game speed in real time",
     [UI_MENU_REALTIME_DESC] = "The game follows the clock: when a frame takes long, the game does not go into slow "
                               "motion.",
     [UI_MENU_GARMENT_MOTION] = "Flowing garments",
@@ -1201,7 +1201,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CLIMB_FIX] = "Climbing speed fix",
     [UI_MENU_CLIMB_FIX_DESC] = "At more than 60 frames per second Link would climb walls and ladders too slowly to "
                                "reach the top. This gives him the full speed back.",
-    [UI_MENU_GAME_LANG] = "Game language", [UI_MENU_GAME_LANG_DESC] = "Language of the game's text and voices.",
+    [UI_MENU_GAME_LANG] = "Game language", [UI_MENU_GAME_LANG_DESC] = "Choose the language for dialogue and on-screen text.",
     [UI_MENU_GAME_LANG_AUTO] = "Automatic",
     [UI_MENU_PTBR_IMPORT] = "Import 1.4.3 Portuguese (Brazil)",
     [UI_MENU_PTBR_IMPORT_DESC] = "Import Mals/USpt from your own 1.4.3 files (USpt.Product.*.sarc.zs, a 1.4.3 "
@@ -1221,7 +1221,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                           "and restart.",
     [UI_MENU_PTBR_FAILED] = "Import failed: %s",
     [UI_MENU_OPERATION_MODE] = "Console mode",
-    [UI_MENU_OPERATION_MODE_DESC] = "Whether the game thinks it runs docked or handheld.",
+    [UI_MENU_OPERATION_MODE_DESC] = "Tell the game to use its docked or handheld settings.",
     [UI_MENU_MODE_DOCKED] = "Docked", [UI_MENU_MODE_HANDHELD] = "Handheld",
     [UI_MENU_ASSUME_FOCUS] = "Keep running out of focus",
     [UI_MENU_ASSUME_FOCUS_DESC] = "On (the default): the game goes on while you use another window, and ignores the "
@@ -1797,12 +1797,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MODS_OVERLAY_OFF] = "%s: not used, see Mods in the menu", [UI_MODS_OVERLAY_FILES] = "%u files",
     [UI_MODS_OVERLAY_MORE] = "+%d more",
     [UI_MENU_MODS_OPEN_DESC] = "Opens the folder where the game looks for mods, and makes it first if there is none.",
-    [UI_MENU_MODS_ROW_DESC] = "Game files it replaces: %u. New files it adds: %u.",
-    [UI_MENU_MODS_OVERRIDDEN] = "%u of its files come from %s, which is higher in the list.",
+    [UI_MENU_MODS_ROW_DESC] = "Replaced files: %u. Added files: %u.",
+    [UI_MENU_MODS_OVERRIDDEN] = "%u files will load from %s instead because it has higher priority.",
     [UI_MENU_MODS_MOVE_HINT] = "To move it up: Ctrl+Up or the top face button. To move it down: Ctrl+Down or the left "
                                "face button. If two mods change the same file, game data or code, the one higher in "
                                "the list is used. Takes a restart.",
-    [UI_MENU_MODS_EMPTY] = "This folder has no romfs, exefs or cheats files.",
+    [UI_MENU_MODS_EMPTY] = "No mod files found in romfs, exefs or cheats.",
     [UI_MENU_MODS_SUBSDK] = "This mod comes with game code of its own (a subsdk plugin or a replaced main), which the "
                             "port cannot load, so all of the mod is off. To use the rest of it, turn on \"Use ... "
                             "without its code\" below.",
@@ -1976,7 +1976,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                   "the device does. Works right away.",
     [UI_MENU_AUDIO_DEVICE_DEFAULT] = "System default",
 
-    [UI_MENU_MOTION] = "Motion controls", [UI_MENU_MOTION_DESC] = "Aiming with the controller's gyroscope.",
+    [UI_MENU_MOTION] = "Motion controls", [UI_MENU_MOTION_DESC] = "Tilt the controller to adjust your aim.",
     [UI_MENU_GYRO_CALIBRATION] = "Gyro bias calibration",
     [UI_MENU_GYRO_CALIBRATION_DESC] = "Takes the drift of a controller at rest out of its motion data. Measure the "
                                       "drift with the calibrate row below. Turning this off keeps the measured "
@@ -1987,7 +1987,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_CALIBRATE_WAIT] = "Calibrating...",
     [UI_MENU_GYRO_CALIBRATED] = "%s, calibrated",
     [UI_MENU_GYRO_CALIBRATE_FAILED] = "Calibration failed",
-    [UI_MENU_GYRO_CALIBRATE_MOVED] = "Controller moved: hold it still and try again",
+    [UI_MENU_GYRO_CALIBRATE_MOVED] = "Motion detected. Keep the controller still and retry.",
     [UI_MENU_GYRO_AUTO_BIAS] = "Gyro drift learning at rest",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Each time the controller lies still on a table, the port measures what drift is "
                                     "left and corrects it. Try this if your bow aim still slides slowly after "
@@ -1997,12 +1997,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "one grip held lower. Turning still turns the aim sideways. For handhelds; a "
                                     "controller held level aims the same either way.",
     [UI_MENU_RUMBLE_STRENGTH] = "Vibration strength",
-    [UI_MENU_RUMBLE_STRENGTH_DESC] = "How strong the controller vibrates.",
+    [UI_MENU_RUMBLE_STRENGTH_DESC] = "Adjust the intensity of controller vibration.",
     [UI_MENU_RUMBLE_CURVE] = "Vibration curve",
     [UI_MENU_RUMBLE_CURVE_DESC] = "Shapes the vibration: below 1 makes weak vibration stronger, so light effects are "
                                   "felt; 1 follows the game as it is; above 1 keeps weak vibration faint.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Trigger vibration (Xbox)",
-    [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Vibrates the triggers of an Xbox controller too.",
+    [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Include the triggers in Xbox controller vibration.",
     [UI_MENU_RUMBLE_HD] = "HD rumble (Switch controllers)",
     [UI_MENU_RUMBLE_HD_DESC] = "A Switch Pro Controller or Joy-Con plays the game's own vibration, as on the Switch. Off: the same rumble as other controllers.",
     [UI_MENU_GROUP_DUALSENSE] = "DualSense (PS5)",
@@ -2061,14 +2061,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_FAILED] = "prompt files damaged: run the setup again",
     [UI_MENU_PROMPTS_RESTART] = "prompts change after restart",
     [UI_MENU_PROMPTS_OFF_SHAPE] = "off at this game resolution (no layout made for it)",
-    [UI_MENU_OUTPUT_RES_NO_LAYOUT] = "no layout made for this shape: run the setup again",
-    [UI_MENU_OUTPUT_RES_PREPARING] = "layout being made in the background; used at the next start",
-    [UI_MENU_PROMPTS_PREPARING] = "prompt files being made in the background; used at the next start",
+    [UI_MENU_OUTPUT_RES_NO_LAYOUT] = "run Setup again to create a layout for this aspect ratio",
+    [UI_MENU_OUTPUT_RES_PREPARING] = "preparing the layout for your next launch",
+    [UI_MENU_PROMPTS_PREPARING] = "preparing button prompts for your next launch",
     [UI_MENU_PREPARE_RETRY] = "Try again",
     [UI_MENU_PREPARE_RETRY_DESC] = "Files for the interface layout or the button hints are missing. This runs the "
                                    "setup's tools once more to make them, while you play on. The game uses them from "
                                    "its next start.",
-    [UI_MENU_SHAPE_PREPARE_FAILED] = "the setup's tools did not start: run the setup again",
+    [UI_MENU_SHAPE_PREPARE_FAILED] = "run Setup again to start the missing tools",
     [UI_MENU_PROMPTS_OFF_MODS] = "off: a RomFS mod replaces their files",
     [UI_MENU_PROMPTS_OFF_PATCHES] = "off while TOTK_ROMFS_PATCHES is set",
     [UI_MENU_PROMPTS_MODS_MAKING] = "fitted to your mods: on after a restart",
@@ -2188,7 +2188,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_QS_SAVED] = "Game saved",
     [UI_QS_LOADING] = "Loading the quick save",
     [UI_QS_NOT_NOW] = "Quick save is not possible right now",
-    [UI_QS_NONE] = "There is no quick save yet (the quick save key makes one)",
+    [UI_QS_NONE] = "Use the quick save key to create your first quick save.",
     [UI_QS_FAILED] = "Quick save failed: see totk.log",
     [UI_QS_LOAD_FAILED] = "Quick load failed: see totk.log",
     [UI_MENU_SCREENSHOT_PAD] = "Screenshot button",
@@ -2643,10 +2643,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                       "for the same action, such as a back paddle, and the first one keeps working.",
     [UI_BINDS_COL_KEY1] = "Key 1", [UI_BINDS_COL_KEY2] = "Key 2", [UI_BINDS_COL_PAD] = "Controller",
     [UI_BINDS_GROUP_BUTTONS] = "Buttons", [UI_BINDS_GROUP_MOVE] = "Movement", [UI_BINDS_GROUP_CAMERA] = "Camera",
-    [UI_BINDS_PRESS_KEY] = "Press a key or mouse button for %s",
-    [UI_BINDS_PRESS_PAD] = "Press a controller button for %s",
-    [UI_BINDS_CANCEL_HINT] = "Esc cancels, or wait %d s",
-    [UI_BINDS_TAKEN] = "%s was taken from %s", [UI_BINDS_SWAPPED] = "%s swapped with %s",
+    [UI_BINDS_PRESS_KEY] = "Choose a key or mouse button for %s",
+    [UI_BINDS_PRESS_PAD] = "Choose a gamepad button for %s",
+    [UI_BINDS_CANCEL_HINT] = "Cancel with Esc or wait %d s",
+    [UI_BINDS_TAKEN] = "%s is no longer bound to %s", [UI_BINDS_SWAPPED] = "%s swapped with %s",
     [UI_BINDS_RESET] = "Reset all buttons",
     [UI_BINDS_RESET_DESC] = "Restores all default keys and controller buttons. Controller buttons you moved ignore "
                             "the button layout above; after this reset they follow it again.",
@@ -2659,7 +2659,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_BIND_LSTICK_DOWN] = "Move back",
     [UI_BIND_RSTICK_LEFT] = "Camera left", [UI_BIND_RSTICK_UP] = "Camera up", [UI_BIND_RSTICK_RIGHT] = "Camera right",
     [UI_BIND_RSTICK_DOWN] = "Camera down",
-    [UI_BIND_DESC_A] = "Interact, pick up, talk.", [UI_BIND_DESC_B] = "Run, cancel, go back.",
+    [UI_BIND_DESC_A] = "Talk, pick up items or interact.", [UI_BIND_DESC_B] = "Sprint, cancel or go back.",
     [UI_BIND_DESC_X] = "Jump.", [UI_BIND_DESC_Y] = "Attack.", [UI_BIND_DESC_LCLICK] = "Crouch.",
     [UI_BIND_DESC_RCLICK] = "First-person view.", [UI_BIND_DESC_L] = "Abilities.",
     [UI_BIND_DESC_R] = "Throw a weapon.", [UI_BIND_DESC_ZL] = "Shield, lock on.", [UI_BIND_DESC_ZR] = "Bow.",
@@ -2694,30 +2694,30 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AMIIBO_OPEN] = "Open",
     [UI_MENU_AMIIBO_DEFAULT_DIR] = "Default folder",
     [UI_MENU_AMIIBO_REFRESH] = "Refresh",
-    [UI_MENU_AMIIBO_PICK] = "Amiibo dumps (540-byte .bin or .nfc files):",
-    [UI_MENU_AMIIBO_NO_DIR] = "Cannot open the folder %s",
+    [UI_MENU_AMIIBO_PICK] = "Choose a 540-byte amiibo file (.bin or .nfc):",
+    [UI_MENU_AMIIBO_NO_DIR] = "Could not open %s",
     [UI_MENU_AMIIBO_READER] = "NFC reader",
     [UI_MENU_AMIIBO_STATE] = "Reader:",
     [UI_MENU_AMIIBO_STATE_IDLE] = "ready",
-    [UI_MENU_AMIIBO_STATE_SEARCHING] = "the game is waiting for an amiibo",
-    [UI_MENU_AMIIBO_STATE_FOUND] = "amiibo on the reader",
-    [UI_MENU_AMIIBO_STATE_MOUNTED] = "the game is reading the amiibo",
+    [UI_MENU_AMIIBO_STATE_SEARCHING] = "waiting for an amiibo to be placed",
+    [UI_MENU_AMIIBO_STATE_FOUND] = "amiibo detected on reader",
+    [UI_MENU_AMIIBO_STATE_MOUNTED] = "reading amiibo data",
     [UI_MENU_AMIIBO_STATE_OFF] = "off",
     [UI_MENU_AMIIBO_FILE] = "Selected file:",
     [UI_MENU_AMIIBO_NO_FILE] = "(no file selected)",
     [UI_MENU_AMIIBO_TAP] = "Tap the amiibo",
     [UI_MENU_AMIIBO_REMOVE] = "Lift the amiibo",
-    [UI_MENU_AMIIBO_AUTO_REMOVE] = "Lift the amiibo by itself after a tap",
+    [UI_MENU_AMIIBO_AUTO_REMOVE] = "Remove the amiibo automatically after scanning",
     [UI_MENU_AMIIBO_HOLD] = "Time on the reader",
     [UI_MENU_AMIIBO_SECONDS] = "%.1f s",
     [UI_MENU_AMIIBO_TAG] = "Amiibo on the reader:",
-    [UI_MENU_AMIIBO_NO_TAG] = "No amiibo on the reader.",
+    [UI_MENU_AMIIBO_NO_TAG] = "The amiibo reader is empty.",
     [UI_MENU_AMIIBO_TAG_FILE] = "File: %s",
-    [UI_MENU_AMIIBO_TAG_ID] = "Character %s, series %02x, number %04x, type %02x",
+    [UI_MENU_AMIIBO_TAG_ID] = "%s (series %02x, ID %04x, type %02x)",
     [UI_MENU_AMIIBO_TAG_UID] = "UID: %s",
     [UI_MENU_AMIIBO_READY] = "Ready",
     [UI_MENU_AMIIBO_TAPPED] = "Tapped: %s",
-    [UI_MENU_AMIIBO_LOAD_FAILED] = "Not an amiibo dump (540-byte NTAG215): %s",
+    [UI_MENU_AMIIBO_LOAD_FAILED] = "Expected a 540-byte NTAG215 amiibo file: %s",
     [UI_MENU_AMIIBO_REMOVED] = "Amiibo lifted",
     [UI_MENU_AMIIBO_STATUS] = "Status: %s",
     [UI_MENU_TAB_AUTOBUILD] = "Autobuild",
@@ -2754,7 +2754,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_AB_ST_ALL_FAVS] = "History is full and every card is a favourite: unmark one in Autobuild first",
     [UI_MENU_AB_ST_NEEDS_SAVE] = "History is full: save the game once, then try again",
     [UI_MENU_AB_ST_WRITE] = "Nothing was changed",
-    [UI_MENU_MENU_LANG] = "Menu language", [UI_MENU_MENU_LANG_DESC] = "Language of this menu and the overlay.",
+    [UI_MENU_MENU_LANG] = "Menu language", [UI_MENU_MENU_LANG_DESC] = "Choose the language for the overlay and this menu.",
     [UI_MENU_MENU_LANG_AUTO] = "Automatic",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
     [UI_MENU_DISCORD_RPC_DESC] = "Your friends on Discord see \"Playing TOTK: Unbound\" and for how long, while the "
@@ -2850,9 +2850,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GROUP_TEXMEM] = "Textures and memory", [UI_MENU_GROUP_FIXES] = "Render fixes",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Diagnostics",
     [UI_MENU_ASYNC_PREEMPT] = "Virtual core preemption",
-    [UI_MENU_ASYNC_PREEMPT_DESC] = "Lets a game thread interrupt another one on the same virtual core.",
+    [UI_MENU_ASYNC_PREEMPT_DESC] = "Allow one game thread to take over a virtual core from another.",
     [UI_MENU_PREEMPT_OFF] = "Off", [UI_MENU_PREEMPT_ON] = "On", [UI_MENU_PREEMPT_INHERIT] = "Inheritance only",
-    [UI_MENU_REPLAY_ASYNC] = "GPU frame prep on its own thread",
+    [UI_MENU_REPLAY_ASYNC] = "Prepare GPU frames separately",
     [UI_MENU_REPLAY_ASYNC_DESC] = "Takes the work of preparing frames for the GPU off the game's thread and gives it "
                                   "a thread of its own. Input can arrive up to one frame later.",
     [UI_MENU_REPLAY_WORKERS] = "GPU frame prep threads",
@@ -2873,16 +2873,16 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PIPE_WAIT_DESC] = "Default: draws that wait have a worker reserved for them. Old (draw): the way it was "
                                "planned before.",
     [UI_MENU_PIPE_WAIT_DEFAULT] = "Default", [UI_MENU_PIPE_WAIT_DRAW] = "Old (draw)",
-    [UI_MENU_PIPE_SKIP] = "Draws skipped while a pipeline builds",
-    [UI_MENU_PIPE_SKIP_DESC] = "Which draws are dropped instead of waiting for their pipeline.",
+    [UI_MENU_PIPE_SKIP] = "Skip draws during pipeline builds",
+    [UI_MENU_PIPE_SKIP_DESC] = "Select which draws can be skipped while their pipelines compile.",
     [UI_MENU_PIPE_SKIP_STRICT] = "Strict", [UI_MENU_PIPE_SKIP_ANY] = "Any",
     [UI_MENU_PIPE_SKIP_FULLSCREEN] = "Fullscreen passes",
     [UI_MENU_LIB_PREBUILD] = "Stage library prebuild",
-    [UI_MENU_LIB_PREBUILD_DESC] = "Builds shader stage libraries ahead of time in the background.",
-    [UI_MENU_LIB_PREBUILD_THREADS] = "Stage library prebuild threads",
+    [UI_MENU_LIB_PREBUILD_DESC] = "Compile shader stage libraries in the background before a draw needs them.",
+    [UI_MENU_LIB_PREBUILD_THREADS] = "Threads for stage library builds",
     [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "How many threads do this work. Automatic decides by your CPU.",
     [UI_MENU_PIPE_PREBUILD] = "Pipeline prebuild",
-    [UI_MENU_PIPE_PREBUILD_DESC] = "Builds known pipelines ahead of time.",
+    [UI_MENU_PIPE_PREBUILD_DESC] = "Compile known pipelines before the game needs them.",
     [UI_MENU_PREWARM_XLATE] = "Translator prewarm",
     [UI_MENU_PREWARM_XLATE_DESC] = "How many threads translate the shaders the port already knows when the game "
                                    "starts. Automatic: half of your CPU's threads, 16 at most.",
@@ -2920,7 +2920,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_C0_DESC] = "Shaders can ask the driver for a few values in constant bank c0: point size, base "
                             "instance, dispatch size and storage sizes. On gives the real values, off gives zeros.",
     [UI_MENU_FIX_ZERO] = "Zero new GPU memory",
-    [UI_MENU_FIX_ZERO_DESC] = "New GPU memory pools start zero-filled, as Switch memory does.",
+    [UI_MENU_FIX_ZERO_DESC] = "Clear each new GPU memory pool to zero to match the Switch.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Particles after DLAA",
     [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "In the Native upscaling mode (DLAA), dust and other particles are drawn over "
                                         "the picture DLSS has already smoothed, as the game draws them without DLSS: "
@@ -2947,8 +2947,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SPLIT_DRAWS_DESC] = "Sends the GPU its work in pieces of about this many draws, cut between passes, so "
                                  "that it can begin sooner. 0 sends it all at once.",
     [UI_MENU_VK_VALIDATION] = "Validation layer",
-    [UI_MENU_VK_VALIDATION_DESC] = "Checks every Vulkan call and slows the game down a lot.",
-    [UI_MENU_VK_VALIDATION_MISSING] = "The validation layer is not installed.",
+    [UI_MENU_VK_VALIDATION_DESC] = "Vulkan checks each call for errors. Expect a large drop in frame rate.",
+    [UI_MENU_VK_VALIDATION_MISSING] = "Install the Vulkan validation layer first.",
     [UI_MENU_VK_DYN_VERTEX] = "Dynamic vertex state",
     [UI_MENU_VK_DYN_VERTEX_DESC] = "Dynamic vertex input always on or always off. If you leave it, your GPU decides.",
     [UI_MENU_VK_DYN_A2C] = "Dynamic alpha to coverage",
@@ -2963,20 +2963,21 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TRACE_DESC] = "Adds frame timing lines (CPU, GPU and waiting time) to totk.log in the log folder, for "
                            "performance reports.",
     [UI_MENU_FLIGHT] = "Flight recorder",
-    [UI_MENU_FLIGHT_DESC] = "Keeps a short history and saves it when a frame freezes.",
+    [UI_MENU_FLIGHT_DESC] = "Save a short record of the events leading up to a stalled frame.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Freeze threshold (ms)",
-    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Frame time that counts as a freeze.",
+    [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Set how long a frame can take before it triggers a freeze report.",
     [UI_MENU_PASS_CRUMBS] = "GPU pass marks",
     [UI_MENU_PASS_CRUMBS_DESC] = "Writes to the log which render pass the GPU was in when it crashed. Automatic does "
                                  "this on AMD only; On also does it on NVIDIA and costs a little speed.",
     [UI_MENU_INPUT_RECORD] = "Input recording",
-    [UI_MENU_INPUT_RECORD_DESC] = "Writes your inputs to a file for bug reports.",
-    [UI_MENU_OPEN_LOG] = "Open log folder", [UI_MENU_OPEN_LOG_DESC] = "Shows the folder with the log files.",
+    [UI_MENU_INPUT_RECORD_DESC] = "Record button presses and other input for a bug report.",
+    [UI_MENU_OPEN_LOG] = "Open log folder", [UI_MENU_OPEN_LOG_DESC] = "Open the folder containing the logs.",
     [UI_MENU_COPY_INFO] = "Copy system info",
-    [UI_MENU_COPY_INFO_DESC] = "Copies GPU, driver, CPU, RAM and changed settings to the clipboard.",
+    [UI_MENU_COPY_INFO_DESC] = "Put hardware details (GPU, driver, CPU and RAM) and non-default settings on the "
+                               "clipboard.",
     [UI_MENU_COPY_INFO_DONE] = "Copied", [UI_MENU_ACTION_FAILED] = "did not work",
-    [UI_MENU_RESET] = "Reset all settings to defaults", [UI_MENU_RESET_DESC] = "Applies to every page, the key and button bindings included. Bigger dream home stays as it is, because a house with more than 15 rooms needs it: only its own row changes it.",
-    [UI_MENU_RESET_CONFIRM] = "Reset every setting to its default?", [UI_MENU_RESET_YES] = "Reset",
+    [UI_MENU_RESET] = "Restore default settings", [UI_MENU_RESET_DESC] = "Applies to every page, the key and button bindings included. Bigger dream home stays as it is, because a house with more than 15 rooms needs it: only its own row changes it.",
+    [UI_MENU_RESET_CONFIRM] = "Restore the defaults for all settings?", [UI_MENU_RESET_YES] = "Reset",
     [UI_MENU_RESET_NO] = "Cancel",
 
     [UI_MENU_OV_FPS] = "%.0f FPS", [UI_MENU_OV_FRAME_MS] = "%.1f ms", [UI_MENU_OV_GAME_PCT] = "game %.0f%%",
@@ -2998,7 +2999,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OV_FMT_SIZE] = "%ux%u", [UI_MENU_OV_FMT_SCENE] = "%ux%u, %.0f%%",
     [UI_MENU_OV_FMT_FSR] = "AMD FSR 1, sharpness %d%%", [UI_MENU_OV_SCALE_NONE] = "none (1:1)",
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
-    [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR only enlarges)",
+    [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR only scales up)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
     [UI_MENU_TAB_QOL] = "Quality of life",
     [UI_MENU_DREAM_HOME] = "Bigger dream home",
@@ -3039,11 +3040,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                             "starts. If a cheat changes the game's code, the game is built again at that start, "
                             "which takes a few minutes.",
     [UI_MENU_CHEATS_MOD] = "%s: %d cheats",
-    [UI_MENU_CHEAT_CODE_DESC] = "Changes the game's code. Switches at once.",
-    [UI_MENU_CHEAT_KEY_DESC] = "Changes the game's code while you hold %s. Switches at once.",
-    [UI_MENU_CHEAT_DATA_DESC] = "Writes the game's memory every frame while it is on.",
+    [UI_MENU_CHEAT_CODE_DESC] = "Toggle this code change immediately.",
+    [UI_MENU_CHEAT_KEY_DESC] = "Hold %s to apply the code change. Release to undo it immediately.",
+    [UI_MENU_CHEAT_DATA_DESC] = "Update game memory once per frame until you turn this off.",
     [UI_MENU_CHEAT_MASTER] = "always on",
-    [UI_MENU_CHEAT_MASTER_DESC] = "The file's master code: it is always on.",
+    [UI_MENU_CHEAT_MASTER_DESC] = "This file keeps its master code active at all times.",
     [UI_MENU_CHEAT_RESTORE] = "not needed",
     [UI_MENU_CHEAT_RESTORE_DESC] = "You do not need this one: it puts the game's own code back, which also happens "
                                    "when you switch a cheat off.",
@@ -3052,7 +3053,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                    "edited it. It is built in at the next start (a few minutes), or now with Rebuild "
                                    "the game now.",
     [UI_MENU_CHEAT_UNSUPPORTED] = "not supported",
-    [UI_MENU_CHEAT_UNSUPPORTED_DESC] = "This cheat cannot be used with this version of the game:",
+    [UI_MENU_CHEAT_UNSUPPORTED_DESC] = "This game version does not support the cheat below:",
     [UI_LW_STAGE_START] = "Getting ready",
     [UI_LW_STAGE_GPU] = "Starting the graphics",
     [UI_LW_STAGE_FILES] = "Loading game files",
@@ -3093,14 +3094,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_EXEFS_UNSUPPORTED] = "The port cannot apply this mod's changes to the game's code (exefs), so all "
                                        "of the mod is off. To use the rest of it, turn on \"Use ... without its "
                                        "code\" below. %s",
-    [UI_MENU_MODS_EXEFS_OTHER] = "Its code patches (exefs) are made for another game version.",
-    [UI_MENU_MODS_EXEFS_ON] = "Code patches in use: %d files.",
+    [UI_MENU_MODS_EXEFS_OTHER] = "These exefs patches target a different game version.",
+    [UI_MENU_MODS_EXEFS_ON] = "Active code patch files: %d.",
     [UI_MENU_MODS_REPLACES_BUILTIN] = "%d files with code patches are in use. As long as this mod is on, they take "
                                       "the place of the port's own patch %s.",
     [UI_MENU_MODS_CODE_SKIPPED] = "The mod is used without its own game code (%s), which the port does not load. If "
                                   "the game acts strangely, switch the mod off.",
-    [UI_MENU_MODS_PLUGIN_ON] = "Its plugin runs: %d hooks into the game code.",
-    [UI_MENU_MODS_PLUGIN_REFUSED] = "Its plugin %s cannot run in the port: %s.",
+    [UI_MENU_MODS_PLUGIN_ON] = "Active plugin with %d hooks in game code.",
+    [UI_MENU_MODS_PLUGIN_REFUSED] = "Cannot run plugin %s in this port. Reason: %s.",
     [UI_MENU_MODS_PLUGIN_STAYS_OFF] = "All of the mod is off. To use the rest of it, turn on \"Use ... without its "
                                       "code\" below.",
     [UI_MENU_MODS_PLUGIN_OFF] = "The plugin did not start the way it did in the build (%s), so it is off until the "
@@ -3112,7 +3113,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                        "cheats and the code patches that do fit. Those files may count on the code "
                                        "that is missing, so switch this off if the game acts strangely. Used from the "
                                        "next start.",
-    [UI_MENU_MODS_WITHOUT_CODE_ALL] = "On for every mod: mods_without_code = 1 in totk.ini.",
+    [UI_MENU_MODS_WITHOUT_CODE_ALL] = "Enabled globally by mods_without_code = 1 in totk.ini.",
     [UI_MENU_MODS_PATCH] = "Patch: %s",
     [UI_MENU_MODS_PATCH_DESC] = "A fix the setup made from your own copy of the mod above. It loads directly above that "
                                 "mod, whatever the order. Applies at the next start.",
@@ -3177,14 +3178,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CEL_SHADING_PATCH_RESTART] = "ZGW's Zelda changes apply after restart",
     [UI_MENU_MODS_EXEFS_SKIPPED] = "%u of its files with code patches (exefs) do not work here. The mod is used "
                                    "without them. %s",
-    [UI_MENU_MODS_OVERRIDES_FILES] = "%u of its files replace those of %s, which is lower in the list.",
+    [UI_MENU_MODS_OVERRIDES_FILES] = "%u files take priority over those from %s further down the list.",
     [UI_MENU_MODS_DATA_OVERRIDDEN] = "%u bytes of what it changes in the game data are taken from %s instead, because "
                                      "that mod is higher in the list.",
     [UI_MENU_MODS_OVERRIDES_DATA] = "%u bytes of what it changes in the game data are used instead of those from %s, "
                                     "because that mod is lower in the list.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "At %u places in the code the patches of %s are used instead, because that mod "
                                      "is higher in the list.",
-    [UI_MENU_MODS_OVERRIDES_CODE] = "It overrides %u code patch sites of %s, which is lower in the list.",
+    [UI_MENU_MODS_OVERRIDES_CODE] = "Patches at %u locations take priority over those from %s further down the list.",
     [UI_MENU_NATIVE_GROUP] = "Native cheats",
     [UI_MENU_NATIVE_UNAVAILABLE] = "not in this build",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "This game version's build carries no code site for this switch, so it cannot be turned on.",

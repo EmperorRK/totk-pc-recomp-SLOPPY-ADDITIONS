@@ -212,7 +212,8 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Gezichtsveld",
     [UI_MENU_FOV_DESC] = "Hoeveel van de spelwereld de camera toont, uitgedrukt als een percentage van de originele spelweergave. Versies 1.1.0, 1.2.1 en 1.4.3.",
     [UI_MENU_VERT_PLUS] = "16:9-breedte behouden",
-    [UI_MENU_VERT_PLUS_DESC] = "Op schermen die smaller zijn dan 16:9 (Steam Deck, 16:10, 4:3) toont de camera dezelfde breedte van de wereld als bij 16:9, en meer erboven en eronder. Geen effect bij 16:9 of breder.",
+    [UI_MENU_VERT_PLUS_DESC] = "Op smallere schermen zoals 16:10 en 4:3 zie je boven en onder meer, met hetzelfde "
+                               "zicht opzij als bij 16:9. Vanaf 16:9 blijft het beeld gelijk.",
     [UI_MENU_SHADOW_RES] = "Grootte van de schaduwkaart",
     [UI_MENU_SHADOW_RES_DESC] = "De grootte waarin het spel de schaduwkaart van de zon tekent. De eigen grootte van "
                                 "het spel verandert met het beeld, vlak bij de grond tot ongeveer 400, dus "
@@ -318,7 +319,9 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_CEL_SHADING_DESC] = "De gestileerde cel-/toon-shading van het spel op personages, uitrusting en vijanden. "
                                  "Uit schakelt live over op vloeiende belichting zonder gloed of schaduwen te breken.",
     [UI_MENU_REFLEX] = "Lage latentie",
-    [UI_MENU_REFLEX_DESC] = "Verlaagt de systeemlatentie. Aan gebruikt NVIDIA Reflex (VK_NV_low_latency2); Aan + Boost houdt bovendien de klokfrequenties van de NVIDIA-GPU hoog in scènes die door de CPU beperkt zijn. Automatisch gebruikt Reflex op NVIDIA en AMD Anti-Lag 2 (VK_AMD_anti_lag) op AMD. Geldt na een herstart.",
+    [UI_MENU_REFLEX_DESC] = "Automatisch verkort de invoervertraging met Reflex op NVIDIA en Anti-Lag 2 op AMD. Aan "
+                            "gebruikt NVIDIA Reflex. Met Boost blijft de GPU-klok hoog als de CPU de snelheid "
+                            "beperkt. Herstart om dit toe te passen.",
     [UI_MENU_REFLEX_AUTO] = "Automatisch",
     [UI_MENU_REFLEX_OFF] = "Uit",
     [UI_MENU_REFLEX_ON] = "Aan",
@@ -331,11 +334,12 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: vereist een NVIDIA RTX-GPU",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: " DLSS_FILE " ontbreekt",
     [UI_MENU_FSR_SHARPNESS] = "FSR-scherpte",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Verscherping van de 3D-scène na AMD FSR 3.1 of FSR 4; 0 schakelt het uit.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Stel de scherpte in na het opschalen met AMD FSR 3.1 of FSR 4. Bij 0 staat het "
+                                   "filter uit.",
     [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: niet beschikbaar voor deze GPU",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: de FSR-bibliotheken van AMD ontbreken",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: alleen op Windows",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "Deze GPU ondersteunt FSR 4 niet",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "Installeer de AMD FSR-bibliotheken voor FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 vereist Windows",
     [UI_MENU_FPS_LIMIT] = "Beeldsnelheidslimiet",
     [UI_MENU_FPS_LIMIT_DESC] = "Het hoogste aantal beelden per seconde dat het spel tekent: een van de gebruikelijke waarden of de frequentie van de monitor. Exacte beeldsnelheid hieronder accepteert elke waarde van 30 tot 360. Boven 60 is experimenteel en vereist Spelsnelheid volgt de klok (Mods, Ingebouwde correcties; standaard aan). Zonder beeldgeneratie is 240 het maximum.",
     [UI_MENU_FPS_30] = "30 FPS",
@@ -789,9 +793,11 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_TIMER_1MS] = "Windows-timer van 1 ms",
     [UI_MENU_TIMER_1MS_DESC] = "Verhoogt de resolutie van de systeemtimer naar 1 ms voor een gelijkmatiger beeldritme.",
     [UI_MENU_SYNC_AHEAD] = "Eén beeld voor op de GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "Het spel bouwt het volgende beeld terwijl de videokaart het vorige nog tekent. Meer beelden per seconde, één beeld meer invoervertraging.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "Terwijl de GPU een beeld tekent, bereidt het spel het volgende voor. Zo haal je meer "
+                                "beelden per seconde, maar reageert de besturing één beeld later.",
     [UI_MENU_HOST_CHECKPOINT] = "Snelle kernoverdracht",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "Een spelthread geeft zijn virtuele kern aan een belangrijkere thread zodra hij de code van de port verlaat, niet pas bij zijn volgende systeemaanroep.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "Zodra de spelthread de code van de port verlaat, krijgt een thread met hogere "
+                                     "prioriteit de virtuele kern al vóór de volgende systeemaanroep.",
     [UI_MENU_PIPE_WAIT] = "Afhandeling van wachtende draws",
     [UI_MENU_PIPE_WAIT_DESC] = "Standaard houdt de huidige planning met een gereserveerde worker voor wachtende "
                                "draws; Oud (draw) gebruikt de vorige planning.",
@@ -4226,7 +4232,9 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_FOV] = "Trường nhìn (FOV)",
     [UI_MENU_FOV_DESC] = "Camera cho thấy bao nhiêu thế giới, tính theo phần trăm của game gốc. Game phiên bản 1.1.0, 1.2.1 và 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Giữ bề ngang 16:9",
-    [UI_MENU_VERT_PLUS_DESC] = "Trên màn hình hẹp hơn 16:9 (Steam Deck, 16:10, 4:3), camera cho thấy thế giới rộng ngang như ở 16:9, và nhiều hơn ở phía trên và dưới. Không có tác dụng ở 16:9 hoặc rộng hơn.",
+    [UI_MENU_VERT_PLUS_DESC] = "Trên màn hình hẹp hơn 16:9 như 16:10 hay 4:3, mở rộng tầm nhìn phía trên và dưới mà "
+                               "vẫn giữ chiều ngang của khung hình 16:9. Màn hình từ 16:9 trở lên giữ nguyên góc "
+                               "nhìn.",
     [UI_MENU_SHADOW_RES] = "Kích thước bản đồ bóng",
     [UI_MENU_SHADOW_RES_DESC] = "Kích thước game dùng để vẽ bản đồ bóng của mặt trời. Kích thước gốc của game thay "
                                 "đổi theo góc nhìn, gần mặt đất xuống còn khoảng 400, nên bóng lá trông vỡ khối và "
@@ -4315,7 +4323,9 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "Phong cách đồ họa cel-shading/toon shading đặc trưng của trò chơi được áp dụng cho nhân vật, áo giáp, vũ khí và kẻ thù. Khi tắt, hiệu ứng sẽ chuyển sang kiểu ánh sáng mượt mà hơn, đồng thời vẫn giữ nguyên các hiệu ứng phát sáng và bóng đổ.",
     [UI_MENU_REFLEX] = "Độ trễ thấp",
-    [UI_MENU_REFLEX_DESC] = "Giảm độ trễ hệ thống. Bật dùng NVIDIA Reflex (VK_NV_low_latency2); Bật + Boost còn giữ xung nhịp GPU NVIDIA ở mức cao trong các cảnh bị giới hạn bởi CPU. Tự động dùng Reflex trên NVIDIA và AMD Anti-Lag 2 (VK_AMD_anti_lag) trên AMD. Áp dụng sau khi khởi động lại.",
+    [UI_MENU_REFLEX_DESC] = "Chế độ tự động giảm độ trễ bằng Reflex trên NVIDIA và Anti-Lag 2 trên AMD. Bật dùng "
+                            "NVIDIA Reflex. Boost còn giữ xung GPU ở mức cao khi CPU giới hạn hiệu năng. Khởi động "
+                            "lại để áp dụng.",
     [UI_MENU_REFLEX_AUTO] = "Tự động",
     [UI_MENU_REFLEX_OFF] = "Tắt",
     [UI_MENU_REFLEX_ON] = "Bật",
@@ -4327,11 +4337,12 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: cần GPU NVIDIA RTX",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: thiếu " DLSS_FILE,
     [UI_MENU_FSR_SHARPNESS] = "Độ sắc nét FSR",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Làm nét cảnh 3D sau AMD FSR 3.1 hoặc FSR 4; 0 là tắt.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "Chỉnh độ nét sau khi phóng to cảnh bằng AMD FSR 3.1 hoặc FSR 4. Đặt về 0 để tắt "
+                                   "bộ lọc.",
     [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: không hỗ trợ GPU này",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: thiếu thư viện FSR của AMD",
-    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: chỉ trên Windows",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "GPU này không hỗ trợ FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "Cần cài thư viện FSR của AMD để dùng FSR 4",
+    [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 cần Windows",
 
     [UI_MENU_FPS_LIMIT] = "Giới hạn tốc độ khung hình",
     [UI_MENU_FPS_LIMIT_DESC] = "Số khung hình mỗi giây tối đa game vẽ: một trong các mức thường dùng hoặc theo màn hình. Tốc độ khung hình chính xác bên dưới nhận mức từ 30 đến 360. Trên 60 là thử nghiệm và cần Tốc độ game theo đồng hồ (Mod, Bản sửa tích hợp; mặc định bật). Tối đa là 240 nếu không tạo khung hình.",
@@ -4669,9 +4680,11 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_TIMER_1MS] = "Bộ hẹn giờ Windows 1 ms",
     [UI_MENU_TIMER_1MS_DESC] = "Nâng độ phân giải bộ hẹn giờ hệ thống lên 1 ms để nhịp khung hình đều hơn.",
     [UI_MENU_SYNC_AHEAD] = "Đi trước GPU một khung hình",
-    [UI_MENU_SYNC_AHEAD_DESC] = "Game dựng khung hình tiếp theo trong khi card đồ họa vẫn vẽ khung hình trước. Nhiều khung hình mỗi giây hơn, thêm một khung hình độ trễ điều khiển.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "Trò chơi chuẩn bị khung hình kế tiếp trong lúc GPU vẽ khung hiện tại. Tốc độ khung "
+                                "hình tăng nhưng thao tác phản hồi chậm thêm một khung hình.",
     [UI_MENU_HOST_CHECKPOINT] = "Nhường lõi nhanh",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "Một luồng game nhường lõi ảo cho luồng quan trọng hơn ngay khi rời khỏi mã của bản port, không đợi đến lời gọi hệ thống tiếp theo.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "Khi thoát khỏi mã của bản chuyển thể, luồng trò chơi nhường ngay lõi ảo cho "
+                                     "luồng có độ ưu tiên cao hơn mà không cần đợi lệnh gọi hệ thống tiếp theo.",
     [UI_MENU_PIPE_WAIT] = "Xử lý lệnh vẽ đang chờ",
     [UI_MENU_PIPE_WAIT_DESC] = "Mặc định giữ cách lập lịch hiện tại, có một luồng xử lý dành riêng cho các lệnh vẽ đang chờ; Cũ (lệnh vẽ) dùng cách lập lịch trước đó.",
     [UI_MENU_PIPE_WAIT_DEFAULT] = "Mặc định", [UI_MENU_PIPE_WAIT_DRAW] = "Cũ (lệnh vẽ)",
